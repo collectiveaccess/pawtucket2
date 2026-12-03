@@ -2377,6 +2377,10 @@ class SearchResult extends BaseObject {
 						$va_return_values[(int)$vn_id][] = $o_value->getValueID();
 						continue;
 					}
+					if ($vb_return_value_id && (($va_path_components['field_name'] === $vs_element_code)) && ($va_path_components['mse'] === 'value_id')) {
+						$va_return_values[(int)$vn_id][] = $o_value->getValueID();
+						continue;
+					}
 					
 					if(($vn_attr_type == 0) && $va_path_components['subfield_name'] && ($vs_element_code != $va_path_components['subfield_name'])) {
 					    continue;
