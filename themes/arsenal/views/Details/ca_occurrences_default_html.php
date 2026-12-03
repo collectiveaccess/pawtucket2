@@ -206,8 +206,15 @@ $t_item = $this->getVar("item");
 			if(strlen($t_item->get('ca_occurrences.forum_year'))>0){
 				print "<div class='unit'><label>".$t_item->getAttributeLabel('forum_year')."</label>".$t_item->get('ca_occurrences.forum_year', array('delimiter' => ', '))."</div><!-- end unit -->";
 			}
-			if(strlen($murl = $t_item->get('ca_occurrences.forum_catalogue_pdf.original.url'))>0){
-				print "<div class='unit'><label>".$t_item->getAttributeLabel('forum_catalogue_pdf')."</label><a href='{$murl}' target='_new'>"._t('PDF')."</a></div><!-- end unit -->";  
+			
+			$pdf_info = $t_item->get('ca_occurrences.forum_catalogue_pdf', ['returnWithStructure' => true, 'returnAllLocales' => true, 'includeValueIDs' => true]);
+			if(is_array($pdf_info) && sizeof($pdf_info)){
+				$pdf_info = array_shift($pdf_info);
+				foreach($pdf_info as $locale_id => $pdf_attr) {
+					foreach($pdf_attr as $attr_id => $pdf) {
+						print "<div class='unit'><label>".$t_item->getAttributeLabel('forum_catalogue_pdf')." [".preg_replace("!_[a-z]+!i", "", ca_locales::IDToCode($locale_id))."]</label>".caNavLink($this->request, 'PDF', '', '*', '*', 'DownloadAttributeMedia', ['table' => 'ca_occurrences', 'value_id' => $pdf['forum_catalogue_pdf_value_id']])."</div><!-- end unit -->";  	
+					}
+				}
 			}
 			
 			// TODO: need final text and formatting for link
@@ -294,6 +301,13 @@ $t_item = $this->getVar("item");
 
 					if($vs_version = $t_rel->get("ca_objects.version", array("convertCodesToDisplayText" => true))){
 						$va_display_parts[] = $vs_version;
+					}	
+					if($duration = $t_rel->get("ca_objects.duration", array("convertCodesToDisplayText" => true))){
+						$va_display_parts[] = "{$duration} min";
+					}	
+						
+					if($codecs = $t_rel->get("ca_objects.codec_list", array("delimiter" => ", ", "convertCodesToDisplayText" => true))){
+						$va_display_parts[] = $codecs;
 					}					
 
 					if(strlen(trim($t_rel->get('ca_objects.lang_sub', array("convertCodesToDisplayText" => true, 'delimiter' => ', '))))>0){
