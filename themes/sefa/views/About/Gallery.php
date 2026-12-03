@@ -4,11 +4,11 @@
 <div class="row">
 	<div class="col-sm-6 fullWidthImg">
 		<?php print caGetThemeGraphic($this->request, 'SEFA-HUDSON.jpg', array('alt' => 'Exterior of Susan Eley Fine Art Hudson NY')); ?>
-		<small>Hudson, NY</small>
+		<small>Installation View of Rachel Burgess and Rachelle Krieger, This Land., 2021, SEFA Hudson</small>
 	</div>
 	<div class="col-sm-6 fullWidthImg">
-		<?php print caGetThemeGraphic($this->request, 'SEFA_NYC_2022.JPG', array('alt' => 'Exterior of Susan Eley Fine Art NYC')); ?>
-		<small>NYC</small>
+		<?php print caGetThemeGraphic($this->request, 'interiorHester1.jpg', array('alt' => 'Installation View of Redefine at SEFA Hudso')); ?>
+		<small>Francie Hester, Installation View of Redefine at SEFA Hudson, 2021, Image by Greg Staley</small>
 	</div>
 </div>
 <div class="row contentbody_sub aboutPages">
@@ -39,10 +39,7 @@
 				<H1>Accessibility Statement</H1>
 				{{{accessibility_text}}}
 				<div class="row" style="margin-top:50px;">
-					<div class="col-xs-2"></div>
-					<div class="col-xs-2 fullWidthImg" style="padding-top:30px;">
-						<a href="https://www.hudsongallerycrawl.com" target="_blank"><?php print caGetThemeGraphic($this->request, '2econdSaturday.png', array('alt' => '2econd Saturday Hudson Gallery Crawl')); ?></a>
-					</div>
+					<div class="col-xs-3"></div>
 					<div class="col-xs-2 fullWidthImg" style="padding-top:30px;">
 						<a href="https://www.arttable.org/" target="_blank"><?php print caGetThemeGraphic($this->request, 'arttable-logo.png', array('alt' => 'Art Table')); ?></a>
 					</div>

@@ -1128,10 +1128,10 @@ a.readmore-js-toggle{
 	display: block;
 	position: relative;
 }
-.listing-content.printersBooksellersList{
+.listing-content.printersBooksellersList, .listing-content.womenPrintersBooksellersList, .listing-content.outsideSpainList{
 	padding-right:0px;
 }
-.listing-content.printersBooksellersList a.readmore-js-toggle{
+.listing-content.printersBooksellersList a.readmore-js-toggle, .listing-content.womenPrintersBooksellersList a.readmore-js-toggle, .listing-content.outsideSpainList a.readmore-js-toggle{
 	top: 0px;
 	padding-top:10px;
 }
@@ -1169,6 +1169,17 @@ a.readmore-js-toggle{
     font-size: 20px;
     color: #7f4539;
     font-family: 'Lusitana', serif;
+}
+#distribution .distributionIntro {
+    margin-bottom: 25px;
+    line-height: 1.5em;
+    font-size: 20px;
+    color: #7f4539;
+    font-family: 'Lusitana', serif;
+}
+#distribution img{
+	width:100%;
+	height:auto;
 }
 .close{
 	position: absolute;
