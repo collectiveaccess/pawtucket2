@@ -60,6 +60,9 @@ body{
 	padding-left: 25px; /* Indents the entire block to the right */
 	text-indent: -25px;
 }
+.no-text-indent{
+	text-indent:0px !important;
+}
 @media(min-width: 992px){
 	.text-col-2{
 		column-count: 2;
@@ -80,6 +83,22 @@ dd {
 }
 .noDelay.collapsing {
 	transition: none !important;
+}
+.text-small{
+	font-size: 0.75rem !important;
+}
+.facet-description{
+	ol li::marker {
+		font-variant-numeric: oldstyle-nums;
+	}
+	ol{
+		margin-left:0px;
+		padding-left:0px;
+		li {
+			list-style-position: inside;
+			font-size: 0.75rem !important;
+		}
+	}	
 }
 /* ------------------------- navbar -------------------------- */
 nav{
@@ -125,6 +144,13 @@ nav{
 		margin-bottom:1rem;
 		margin-top:2rem;
 	}
+	.chronology{
+		H2 {
+			margin-bottom: 1.5rem;
+			margin-top: 1.5rem;
+			font-style: normal;
+		}
+	}
 	p, p.text-indent-first {
 		text-indent: 1.5rem;
 		margin-bottom:0px;
@@ -158,6 +184,16 @@ nav{
 	@media(max-width: 1119px){
 		.w-25, .w-50, .w-75 {
 			width:100% !important;
+		}
+	}
+	@media(max-width: 424px){
+		.thisIsWhatColorText{
+			font-size:15px
+		}
+	}
+	@media(min-width: 425px){
+		.thisIsWhatColorText{
+			width: 425px;
 		}
 	}
 }
@@ -223,18 +259,12 @@ nav{
 			}
 		}
 	}
-	#detailViewerCaption{
-		min-height:2rem;
-	}
 	#overlayViewerCaption{
 		display:none;
 	}
 	#mediaviewer-overlay{
 		#overlayViewerCaption{
 			display:block;
-		}	
-		#detailViewerCaption{
-			display:none;
 		}	
 	}
 }

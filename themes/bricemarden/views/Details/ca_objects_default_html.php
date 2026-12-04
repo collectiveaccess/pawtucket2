@@ -109,18 +109,9 @@ if($show_nav){
 					<ifdef code="ca_objects.inscription_text"><br/>^ca_objects.inscription_text</ifdef>
 				</div>
 				<ifdef code='ca_objects.sort_number'><div class="pb-4 fullHeightNumbers"><div class='fst-italic'>Catalogue Number</div>^ca_objects.sort_number</div></ifdef>
-				<ifdef code="ca_objects.creation_location">
-					<div class='pb-4'><div class='fst-italic'>Studio (list field)</div>
-<?php
-					if($creation_location = caGetBrowseLinks($t_object, 'ca_objects.creation_location', ['template' => '<div><l>^ca_objects.creation_location</l></div>', 'linkTemplate' => '^LINK'])) {
-						print join("", $creation_location);
-					}
-?>
-					</div>
-				</ifdef>
 				<ifcount code="ca_places" restrictToRelationshipTypes="created" min="1">
 					<dt><?= _t('Studio'); ?></dt>
-					<unit relativeTo="ca_places" delimiter="" restrictToRelationshipTypes="created"><dd><l>^ca_places.preferred_labels</l></dd></unit>
+					<unit relativeTo="ca_places" delimiter="" restrictToRelationshipTypes="created"><dd class="mb-0"><l>^ca_places.preferred_labels</l></dd></unit>
 				</ifcount>
 			}}}
 		</div>
@@ -171,11 +162,11 @@ if($show_nav){
 				<dl>
 					<ifcount code="ca_occurrences" min="1" restrictToTypes="exhibition" restrictToRelationshipTypes="includes">
 						<if rule="^ca_occurrences.solo_group =~ /solo/i"><dt class='pt-3 mb-2'><?= _t('Solo Exhibitions'); ?></dt></if>
-						<unit relativeTo="ca_occurrences" delimiter="" restrictToTypes="exhibition" restrictToRelationshipTypes="includes" skipIfExpression="^ca_occurrences.solo_group =~ /group/i"><dd class="mb-2"><l><i>^ca_occurrences.preferred_labels</i><ifdef code='ca_occurrences.exhibition_year'>, ^ca_occurrences.exhibition_year</ifdef><ifcount code='ca_entities' min='1' restrictToRelationshipTypes='venue'>, <unit relativeTo='ca_entities_x_occurrences' restrictToRelationshipTypes='venue' delimiter='; '>^ca_entities.preferred_labels<if rule='^ca_entities.location_display.city_display =~ /yes/'><ifdef code='ca_entities.address.city'>, ^ca_entities.address.city</ifdef></if><if rule='^ca_entities.location_display.state_display =~ /yes/'><ifdef code='ca_entities.address.stateprovence'>, ^ca_entities.address.stateprovence</ifdef></if><if rule='^ca_entities.location_display.country_display =~ /yes/'><ifdef code='ca_entities.address.country'>, ^ca_entities.address.country</ifdef></if><ifdef code='ca_entities_x_occurrences.common_date'>, ^ca_entities_x_occurrences.common_date</ifdef></unit></ifcount></l></dd></unit>
+						<unit relativeTo="ca_objects_x_occurrences" delimiter="" restrictToTypes="exhibition" restrictToRelationshipTypes="includes" skipIfExpression="^ca_occurrences.solo_group =~ /group/i"><dd class="mb-2"><l><i>^ca_occurrences.preferred_labels</i><ifdef code='ca_occurrences.exhibition_year'>, ^ca_occurrences.exhibition_year</ifdef><unit relativeTo='ca_occurrences'><ifcount code='ca_entities' min='1' restrictToRelationshipTypes='venue'>, <unit relativeTo='ca_entities_x_occurrences' restrictToRelationshipTypes='venue' delimiter='; '>^ca_entities.preferred_labels<if rule='^ca_entities.location_display.city_display =~ /yes/'><ifdef code='ca_entities.address.city'>, ^ca_entities.address.city</ifdef></if><if rule='^ca_entities.location_display.state_display =~ /yes/'><ifdef code='ca_entities.address.stateprovence'>, ^ca_entities.address.stateprovence</ifdef></if><if rule='^ca_entities.location_display.country_display =~ /yes/'><ifdef code='ca_entities.address.country'>, ^ca_entities.address.country</ifdef></if><ifdef code='ca_entities_x_occurrences.common_date'>, ^ca_entities_x_occurrences.common_date</ifdef></unit></ifcount></unit><ifdef code='ca_objects_x_occurrences.interstitial_notes'> (^ca_objects_x_occurrences.interstitial_notes)</ifdef></l></dd></unit>
 					</ifcount>
 					<ifcount code="ca_occurrences" min="1" restrictToTypes="exhibition" restrictToRelationshipTypes="includes">
 						<if rule="^ca_occurrences.solo_group =~ /group/i"><dt class='pt-3 mb-2'><?= _t('Group Exhibitions'); ?></dt></if>
-						<unit relativeTo="ca_occurrences" delimiter="" restrictToTypes="exhibition" restrictToRelationshipTypes="includes" skipIfExpression="^ca_occurrences.solo_group =~ /solo/i"><dd class="mb-2"><l><i>^ca_occurrences.preferred_labels</i><ifdef code='ca_occurrences.exhibition_year'>, ^ca_occurrences.exhibition_year</ifdef><ifcount code='ca_entities' min='1' restrictToRelationshipTypes='venue'>, <unit relativeTo='ca_entities_x_occurrences' restrictToRelationshipTypes='venue' delimiter='; '>^ca_entities.preferred_labels<if rule='^ca_entities.location_display.city_display =~ /yes/'><ifdef code='ca_entities.address.city'>, ^ca_entities.address.city</ifdef></if><if rule='^ca_entities.location_display.state_display =~ /yes/'><ifdef code='ca_entities.address.stateprovence'>, ^ca_entities.address.stateprovence</ifdef></if><if rule='^ca_entities.location_display.country_display =~ /yes/'><ifdef code='ca_entities.address.country'>, ^ca_entities.address.country</ifdef></if><ifdef code='ca_entities_x_occurrences.common_date'>, ^ca_entities_x_occurrences.common_date</ifdef></unit></ifcount></l></dd></unit>
+						<unit relativeTo="ca_objects_x_occurrences" delimiter="" restrictToTypes="exhibition" restrictToRelationshipTypes="includes" skipIfExpression="^ca_occurrences.solo_group =~ /solo/i"><dd class="mb-2"><l><i>^ca_occurrences.preferred_labels</i><ifdef code='ca_occurrences.exhibition_year'>, ^ca_occurrences.exhibition_year</ifdef><unit relativeTo='ca_occurrences'><ifcount code='ca_entities' min='1' restrictToRelationshipTypes='venue'>, <unit relativeTo='ca_entities_x_occurrences' restrictToRelationshipTypes='venue' delimiter='; '>^ca_entities.preferred_labels<if rule='^ca_entities.location_display.city_display =~ /yes/'><ifdef code='ca_entities.address.city'>, ^ca_entities.address.city</ifdef></if><if rule='^ca_entities.location_display.state_display =~ /yes/'><ifdef code='ca_entities.address.stateprovence'>, ^ca_entities.address.stateprovence</ifdef></if><if rule='^ca_entities.location_display.country_display =~ /yes/'><ifdef code='ca_entities.address.country'>, ^ca_entities.address.country</ifdef></if><ifdef code='ca_entities_x_occurrences.common_date'>, ^ca_entities_x_occurrences.common_date</ifdef></unit></ifcount></unit><ifdef code='ca_objects_x_occurrences.interstitial_notes'> (^ca_objects_x_occurrences.interstitial_notes)</ifdef></l></dd></unit>
 					</ifcount>
 				</dl>
 			</div>
@@ -187,7 +178,7 @@ if($show_nav){
 			<div id="readMoreCol3" class="readMore">
 				<dl>
 					<dt class='pt-3 mb-2'><?= _t('Literature'); ?></dt>
-					<?php print str_replace(array("<p>", "</p>"), array("", ""), $t_object->getWithTemplate('<unit relativeTo="ca_objects_x_occurrences" delimiter="" restrictToTypes="literature" restrictToRelationshipTypes="references"><dd class="mb-2"><l>^ca_occurrences.lit_citation<ifdef code="ca_objects_x_occurrences.citation">, ^ca_objects_x_occurrences.citation</ifdef><if rule="^ca_objects_x_occurrences.illustrated =~ /yes/"> (Illustrated)</if></l></dd></unit>')); ?>
+					<?php print str_replace(array("<p>", "</p>"), array("", ""), $t_object->getWithTemplate('<unit relativeTo="ca_objects_x_occurrences" delimiter="" restrictToTypes="literature" restrictToRelationshipTypes="references"><dd class="mb-2"><l>^ca_occurrences.lit_citation<ifdef code="ca_objects_x_occurrences.citation">, ^ca_objects_x_occurrences.citation</ifdef><if rule="^ca_objects_x_occurrences.illustrated =~ /yes/"> (illustrated</if><ifdef code="ca_objects_x_occurrences.bib_notes"><if rule="^ca_objects_x_occurrences.illustrated =~ /yes/">; </if><if rule="^ca_objects_x_occurrences.illustrated !~ /yes/"> (</if>^ca_objects_x_occurrences.bib_notes<if rule="^ca_objects_x_occurrences.illustrated !~ /yes/">)<if></ifdef><if rule="^ca_objects_x_occurrences.illustrated =~ /yes/">)</if></l></dd></unit>')); ?>
 				</dl>
 			</div>			
 			<div><button id="readMoreCol3Btn" class="btn btn-white btn-sm px-0 mt-2 readMoreButton d-none" hx-on:click="htmx.toggleClass(htmx.find('#readMoreCol3'), 'readMoreExpanded'); htmx.toggleClass(htmx.find('#readMoreCol3Btn'), 'readMoreButtonExpanded');" aria-label="Read More / Less"></button></div>	
@@ -217,10 +208,10 @@ window.addEventListener('load', function(evt) {
     }   
 });
 </script>
-{{{<ifcount code="ca_objects.related" min="1">
+{{{<ifcount code="ca_objects.related" min="1" restrictToType="artwork">
 	<div class="row mt-5"><div class="col"><h2>Related Artwork<ifcount code="ca_objects.related" min="s">s</ifcount></h2></div></div>
 	<div class="row" id="browseResultsContainer">
-		<unit relativeTo="ca_objects.related" delimiter="">
+		<unit relativeTo="ca_objects.related" delimiter="" restrictToType="artwork">
 			<div class="col-md-6 col-lg-4 d-flex">
 				<div class="card flex-grow-1 width-100 rounded-0 border-0 mb-4 px-0">
 					<l>^ca_object_representations.media.large%class=card-img-top,object-fit-contain,pt-3,rounded-0</l>
