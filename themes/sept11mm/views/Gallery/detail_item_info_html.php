@@ -81,18 +81,17 @@
 			$t_list_item = new ca_list_items();
 			foreach($va_subjects as $va_subject){
 				$t_list_item->load($va_subject["item_id"]);
-				$va_popover = array();
-				if($t_list_item->get("ca_list_item_labels.description")){
-					#$va_popover = array("data-container" => "body", "data-toggle" => "popover", "data-placement" => "auto", "data-html" => "true", "data-title" => $va_subject["name_singular"], "data-content" => $t_list_item->get("ca_list_item_labels.description"),  "data-trigger" => "hover");
-					#$va_popover = array("data-container" => "body", "data-toggle" => "popover", "data-placement" => "auto", "data-html" => "true", "data-content" => $t_list_item->get("ca_list_item_labels.description"),  "data-trigger" => "hover");							
-					$va_popover = array("data-bs-toggle" => "tooltip", "data-bs-placement" => "top", "data-bs-html" => "true", "title" => $t_list_item->get("ca_list_item_labels.description"));													
-				}
-				$va_subjects_sorted[$va_subject["name_singular"]] = caNavLink($this->request, $va_subject["name_singular"], "", "", "Browse", "objects", array("facet" => "term_facet", "id" => $va_subject["item_id"]), $va_popover);
+				#$va_popover = array();
+				#if($t_list_item->get("ca_list_item_labels.description")){
+				#	$va_popover = array("data-bs-toggle" => "tooltip", "data-bs-placement" => "top", "data-bs-html" => "true", "title" => $t_list_item->get("ca_list_item_labels.description"));													
+				#}
+				#$va_subjects_sorted[$va_subject["name_singular"]] = caNavLink($this->request, $va_subject["name_singular"], "", "", "Browse", "objects", array("facet" => "term_facet", "id" => $va_subject["item_id"]), $va_popover);
+				$va_subjects_sorted[$va_subject["name_singular"]] = caNavLink($this->request, $va_subject["name_singular"], "", "", "Browse", "objects", array("facet" => "term_facet", "id" => $va_subject["item_id"]));
 				$va_list_ids[] = $va_subject["item_id"];
 			}
 			ksort($va_subjects_sorted);
 			print "<dt class='pt-3'>";
-			print "Keyword".((sizeof($va_subjects) > 1) ? "s" : "")."</dt>";
+			print "Keyword".((sizeof($va_subjects) > 1) ? "s" : "")." ".caNavLink($this->request, "<i class='bi bi-info-circle' role='img' aria-label='Keyword definitions'></i>", "", "", "About", "keywords", null, array("target" => "_blank"))."</dt>";
 			print "<dd>".join(", ", $va_subjects_sorted)."</dd>";
 		}
 	}

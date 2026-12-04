@@ -121,7 +121,6 @@ if($show_nav){
 	<div class="row">
 		<div class="col-md-6 offset-md-6 text-center">
 			<div class="pt-4">
-				{{{<ifdef code="ca_objects.curators_comment"><span id="curatorCommentsButton" class="curatorCommentsShowHide collapse show"><button class="btn btn-primary me-4 mb-2" type="button" data-bs-toggle="collapse" data-bs-target=".curatorCommentsShowHide" aria-expanded="false" aria-controls="curatorComments curatorCommentsButton"><i class='bi bi-justify'></i> Curator's Comment</button></span></ifdef>}}}
 <?php
 				if($inquire_enabled) {
 					print caNavLink($this->request, "<i class='bi bi-chat-left'></i> "._t("Feedback"), "btn btn-primary me-4 mb-2", "", "Contact", "Form", array("inquire_type" => "item_inquiry", "table" => "ca_objects", "id" => $id));
@@ -133,15 +132,6 @@ if($show_nav){
 			</div>
 		</div>
 	</div>
-{{{<ifdef code="ca_objects.curators_comment">
-	<div id="curatorComments" class="row curatorCommentsShowHide collapse pt-3">
-		<div class="fw-bold">Curator's Comment</div>
-		<div class="pt-2 externalLinks">
-			^ca_objects.curators_comment
-			<div class="pt-2"><button class="btn btn-primary" type="button" data-bs-toggle="collapse" data-bs-target=".curatorCommentsShowHide" aria-expanded="false" aria-controls="curatorCommentsLabel curatorComments curatorCommentsButton">Hide</button></div>
-		</div>
-	</div>
-</ifdef>}}}
 	<div class="row mb-5">
 		<div class="col-md-6 mt-4">
 			<div class="bg-light py-3 px-4 mb-3">
@@ -222,21 +212,30 @@ if($show_nav){
 							#$va_popover = array("data-container" => "body", "data-toggle" => "popover", "data-placement" => "auto", "data-html" => "true", "data-title" => $va_subject["name_singular"], "data-content" => $t_list_item->get("ca_list_item_labels.description"),  "data-trigger" => "hover");
 							$va_popover = array("data-container" => "body", "data-bs-toggle" => "tooltip", "data-bs-placement" => "top", "data-bs-html" => "true", "title" => $t_list_item->get("ca_list_item_labels.description"));							
 						}
-						$va_subjects_sorted[$va_subject["name_singular"]] = caNavLink($this->request, $va_subject["name_singular"], "btn btn-small btn-light me-2 mb-2", "", "Browse", "objects", array("facet" => "term_facet", "id" => $va_subject["item_id"]), $va_popover);
+						#$va_subjects_sorted[$va_subject["name_singular"]] = caNavLink($this->request, $va_subject["name_singular"], "btn btn-small btn-light me-2 mb-2", "", "Browse", "objects", array("facet" => "term_facet", "id" => $va_subject["item_id"]), $va_popover);
+						$va_subjects_sorted[$va_subject["name_singular"]] = caNavLink($this->request, $va_subject["name_singular"], "btn btn-small btn-light me-2 mb-2", "", "Browse", "objects", array("facet" => "term_facet", "id" => $va_subject["item_id"]));
 						$va_list_ids[] = $va_subject["item_id"];
 					}
 					ksort($va_subjects_sorted);
-					print "<div class='pb-3'><div class='fw-bold mb-2'>Keyword".((sizeof($va_subjects) > 1) ? "s" : "")." ".caNavLink($this->request, "<i class='bi bi-info-circle'></i>", "", "", "About", "keywords", null, array("target" => "_blank", "data-container" => "body", "data-toggle" => "popover", "data-placement" => "auto", "data-html" => "true", "data-content" => _t("Click for keyword definitions"),  "data-trigger" => "hover"))."</div>";
+					print "<div class='pb-3'><div class='fw-bold mb-2'>Keyword".((sizeof($va_subjects) > 1) ? "s" : "")." ".caNavLink($this->request, "<i class='bi bi-info-circle' role='img' aria-label='Keyword definitions'></i>", "", "", "About", "keywords", null, array("target" => "_blank", "data-container" => "body", "data-toggle" => "popover", "data-placement" => "auto", "data-html" => "true", "data-content" => _t("Click for keyword definitions"),  "data-trigger" => "hover"))."</div>";
 					print join("", $va_subjects_sorted);
 					print "</div>";
 				}
 			}
 ?>								
-			<div><div class='fw-bold mb-2'>This item is protected by copyright and/or related rights. <a data-bs-toggle="collapse" href="#rightsStatement" role="button" aria-expanded="false" aria-controls="rightsStatement"><i class='bi bi-info-circle'></i></a></div>
+			<div><div class='fw-bold mb-2'>This item is protected by copyright and/or related rights. <a data-bs-toggle="collapse" href="#rightsStatement" role="button" aria-expanded="false" aria-controls="rightsStatement"><i class='bi bi-info-circle' role='img' aria-label='Copyright and rights information'></i></a></div>
 				<div id="rightsStatement" class="collapse">{{{detail_rights_statement}}}</div>
 			</div>
 		</div>
 	</div>
+	{{{<ifdef code="ca_objects.curators_comment">
+		<div id="curatorComments" class="row mb-5">
+			<div class="fw-bold">Curator's Comment</div>
+			<div class="pt-2 externalLinks">
+				^ca_objects.curators_comment
+			</div>
+		</div>
+	</ifdef>}}}
 <?php
 	# --- Related Items
 	# --- items from same donor (source set above) - if not anonymous

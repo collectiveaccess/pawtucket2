@@ -98,7 +98,7 @@ if (!$ajax) {	// !ajax
 							print "<li class='list-inline-item me-2'><span aria-hidden='true'>|</span></li>";
 						}
 					}
-					print "<li class='list-inline-item'>".caNavLink($this->request, '<i class="bi bi-sort-down'.(($sort_dir == 'desc') ? '' : '-alt').'" aria-label="direction"></i>', '', '*', '*', '*', array('view' => $current_view, 'key' => $browse_key, 'direction' => (($sort_dir == 'asc') ? "desc" : "asc"), '_advanced' => $is_advanced ? 1 : 0))."</li>";
+					print "<li class='list-inline-item'>".caNavLink($this->request, '<i class="bi bi-sort-down'.(($sort_dir == 'desc') ? '' : '-alt').'" aria-label="Change sort direction: '.(($sort_dir == 'desc') ?  'Ascending' : 'Descending').'"></i>', '', '*', '*', '*', array('view' => $current_view, 'key' => $browse_key, 'direction' => (($sort_dir == 'asc') ? "desc" : "asc"), '_advanced' => $is_advanced ? 1 : 0))."</li>";
 					print "</ul>\n";
 					print "</li>\n";
 				}

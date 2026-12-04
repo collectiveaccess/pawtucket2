@@ -94,11 +94,10 @@ if (!$ajax) {	// !ajax
 			</div>
 			<div class="col-md-12 col-lg-7 text-lg-end">
 
-				<ul class="list-group list-group-horizontal justify-content-lg-end small">
 <?php
 				if(is_array($va_sorts = $this->getVar('sortBy')) && sizeof($va_sorts)) {
-					print "<li class='list-group-item border-0 px-0 pt-1'>\n";
-					print "<ul class='list-inline p-0 me-2'><li class='list-inline-item fw-medium text-uppercase me-1'>"._t("Sort by:")."</li>\n";
+					#print "<li class='list-group-item border-0 px-0 pt-1'>\n";
+					print "<ul class='list-inline p-0 me-2 small d-inline-block'><li class='list-inline-item fw-medium text-uppercase me-1'>"._t("Sort by:")."</li>\n";
 					$i = 0;
 					foreach($va_sorts as $sort => $sort_flds) {
 						$i++;
@@ -111,14 +110,14 @@ if (!$ajax) {	// !ajax
 							print "<li class='list-inline-item me-2'><span aria-hidden='true'>|</span></li>";
 						}
 					}
-					print "<li class='list-inline-item'>".caNavLink($this->request, '<i class="bi bi-sort-down'.(($sort_dir == 'desc') ? '' : '-alt').'" aria-label="direction"></i>', '', '*', '*', '*', array('view' => $current_view, 'key' => $browse_key, 'direction' => (($sort_dir == 'asc') ? "desc" : "asc"), '_advanced' => $is_advanced ? 1 : 0))."</li>";
+					print "<li class='list-inline-item'>".caNavLink($this->request, '<i class="bi bi-sort-down'.(($sort_dir == 'desc') ? '' : '-alt').'" aria-label="Change sort direction: '.(($sort_dir == 'desc') ?  'Ascending' : 'Descending').'"></i>', '', '*', '*', '*', array('view' => $current_view, 'key' => $browse_key, 'direction' => (($sort_dir == 'asc') ? "desc" : "asc"), '_advanced' => $is_advanced ? 1 : 0))."</li>";
 					print "</ul>\n";
-					print "</li>\n";
+					#print "</li>\n";
 				}
 
 				if(is_array($va_views) && (sizeof($va_views) > 1)){
-					print "<li class='list-group-item border-0 px-0 pt-0'>\n";
-					print "<ul class='list-inline p-0 me-2 text-nowrap'>\n";
+					#print "<li class='list-group-item border-0 px-0 pt-0'>\n";
+					print "<ul class='list-inline p-0 me-2 text-nowrap small'>\n";
 					foreach($va_views as $view => $va_view_info) {
 						print "<li class='list-inline-item me-1'>";
 						if ($current_view === $view) {
@@ -129,16 +128,16 @@ if (!$ajax) {	// !ajax
 						print "</li>\n";
 					}
 					print "</ul>\n";
-					print "</li>\n";
+					#print "</li>\n";
 				}
 
 				if(is_array($va_all_facets) && sizeof($va_all_facets)){
 ?>
-					<li class='list-group-item border-0 px-0 pt-0 d-md-none'><button class="btn btn-light btn-sm small ms-1" type="button" aria-expanded="false" aria-controls="bRefine" data-bs-toggle="collapse" data-bs-target="#bRefine" aria-label="<?php print _t("Filter Results"); ?>"><i class="bi bi-sliders"></i></button></li>
+					<button class="btn btn-light btn-sm small ms-1 d-md-none" type="button" aria-expanded="false" aria-controls="bRefine" data-bs-toggle="collapse" data-bs-target="#bRefine" aria-label="<?php print _t("Filter Results"); ?>"><i class="bi bi-sliders"></i></button>
 <?php
 				}
 ?>
-				</ul>
+				
 <?php
 			if(($table == 'ca_objects') && caDisplayLightbox($this->request)){
 ?>
@@ -199,6 +198,7 @@ if(($o_config->get("cache_timeout") > 0) && ExternalCache::contains($cache_key,'
 if (!$ajax) {	// !ajax
 ?>
 			
+				<div id="sr-announcer" role="status" aria-live="polite"></div>
 			</div><!-- end row -->
 		</div><!-- end browseResultsContainer -->
 	</div><!-- end col-8 -->

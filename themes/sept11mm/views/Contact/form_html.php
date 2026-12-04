@@ -137,12 +137,48 @@ if($id && $t_item->getPrimaryKey()){
 	<div class="row mt-2">
 		<div class="col-md-5 mb-4">
 			<label for="name" class="form-label"><?= _t("Name"); ?>*</label>
-			<input type="text" class="form-control<?= (($errors["name"]) ? " is-invalid" : ""); ?>" aria-label="enter name" placeholder="Enter name" name="name" value="{{{name}}}" id="name">
+			<input type="text" class="form-control<?= (($errors["name"]) ? " is-invalid" : ""); ?>"<?= (($errors["name"]) ? " aria-invalid=\"true\"" : ""); ?> aria-label="enter name" placeholder="Enter name" name="name" autocomplete="name" value="{{{name}}}" id="name">
 		</div><!-- end col -->
+
+<?php
+if($errors["name"]){
+?>
+	<script>
+	  const inputField = document.getElementById('name');
+	
+	  inputField.addEventListener('input', (e) => {
+		if (e.target.value.trim().length > 0) {
+		  inputField.removeAttribute('aria-invalid');
+		  inputField.classList.remove('is-invalid');
+		}
+	  });
+	</script>
+<?php
+}
+?>
 		<div class="col-md-5 mb-4">
 			<label for="email" class="form-label"><?= _t("Email address"); ?>*</label>
-			<input type="text" class="form-control<?= (($errors["email"]) ? " is-invalid" : ""); ?>" id="email" placeholder="Enter email" name="email" value="{{{email}}}">
+			<input type="text" class="form-control<?= (($errors["email"]) ? " is-invalid" : ""); ?>"<?= (($errors["email"]) ? " aria-invalid=\"true\"" : ""); ?> id="email" placeholder="Enter email" name="email" autocomplete="email" value="{{{email}}}">
 		</div><!-- end col -->
+<?php
+if($errors["email"]){
+?>
+	<script>
+		const emailInput = document.getElementById('email');
+		const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+	
+		emailInput.addEventListener('input', (e) => {
+			const value = e.target.value.trim();
+			if (emailRegex.test(value)) {
+			  emailInput.removeAttribute('aria-invalid');
+			  emailInput.classList.remove('is-invalid');
+			}
+		});
+	</script>
+<?php
+}
+?>
+
 	</div>
 	<div class="row mt-2">
 <?php

@@ -201,7 +201,7 @@ if($show_nav){
 	<div class="row">
 		<div class="col-md-6 offset-md-6 text-center">
 			<div class="pt-4">
-				{{{<ifdef code="ca_objects.curators_comment"><span id="curatorCommentsButton" class="curatorCommentsShowHide collapse show"><button class="btn btn-primary me-4 mb-2" type="button" data-bs-toggle="collapse" data-bs-target=".curatorCommentsShowHide" aria-expanded="false" aria-controls="curatorComments curatorCommentsButton"><i class='bi bi-justify'></i> <?= ($locale == 'es_ES') ? "Comentario del curador" :  "Curator's Comment"; ?></button></span></ifdef>}}}<?php
+<?php
 				if($inquire_enabled) {
 					print caNavLink($this->request, "<i class='bi bi-chat-left'></i> ".(($locale == 'es_ES') ? "Las Reacciones" : "Feedback"), "btn btn-primary me-4 mb-2", "", "Contact", "Form", array("inquire_type" => "item_inquiry", "table" => "ca_objects", "id" => $id));
 				}
@@ -212,16 +212,7 @@ if($show_nav){
 			</div>
 		</div>
 	</div>
-{{{<ifdef code="ca_objects.curators_comment">
-	<div id="curatorComments" class="row curatorCommentsShowHide collapse pt-3">
-		<div class="fw-bold"><?= ($locale == 'es_ES') ? "Comentario del curador" :  "Curator's Comment"; ?></div>
-		<div class="pt-2 externalLinks">
-			^ca_objects.curators_comment%locale=<?= $locale; ?>
-			<div class="pt-2"><button class="btn btn-primary" type="button" data-bs-toggle="collapse" data-bs-target=".curatorCommentsShowHide" aria-expanded="false" aria-controls="curatorCommentsLabel curatorComments curatorCommentsButton">Hide</button></div>
-		</div>
-	</div>
-</ifdef>}}}
-	<div class="row mb-5">
+	<div class="row mb-4">
 		<div class="col-md-6 mt-4">
 			<div class="bg-light py-3 px-4 mb-3">
 				<ul class="list-group small">
@@ -298,26 +289,34 @@ if($show_nav){
 					$t_list_item = new ca_list_items();
 					foreach($va_subjects as $va_subject){
 						$t_list_item->load($va_subject["item_id"]);
-						$va_popover = array();
-						if($t_list_item->get("ca_list_item_labels.description")){
-							#$va_popover = array("data-container" => "body", "data-toggle" => "popover", "data-placement" => "auto", "data-html" => "true", "data-title" => $va_subject["name_singular"], "data-content" => $t_list_item->get("ca_list_item_labels.description"),  "data-trigger" => "hover");
-							$va_popover = array("data-bs-toggle" => "tooltip", "data-bs-placement" => "top", "data-bs-html" => "true", "title" => $t_list_item->get("ca_list_item_labels.description"));							
-						}
-						$va_subjects_sorted[$va_subject["name_singular"]] = caNavLink($this->request, $va_subject["name_singular"], "btn btn-small btn-light me-2 mb-2", "", "Browse", "objects", array("facet" => "term_facet", "id" => $va_subject["item_id"]), $va_popover);
+						#$va_popover = array();
+						#if($t_list_item->get("ca_list_item_labels.description")){
+						#	$va_popover = array("data-bs-toggle" => "tooltip", "data-bs-placement" => "top", "data-bs-html" => "true", "title" => $t_list_item->get("ca_list_item_labels.description"));							
+						#}
+						#$va_subjects_sorted[$va_subject["name_singular"]] = "<li class='me-2 mb-2 list-inline-item'>".caNavLink($this->request, $va_subject["name_singular"], "btn btn-small btn-light", "", "Browse", "objects", array("facet" => "term_facet", "id" => $va_subject["item_id"]), $va_popover)."</li>";
+						$va_subjects_sorted[$va_subject["name_singular"]] = "<li class='me-2 mb-2 list-inline-item'>".caNavLink($this->request, $va_subject["name_singular"], "btn btn-small btn-light", "", "Browse", "objects", array("facet" => "term_facet", "id" => $va_subject["item_id"]))."</li>";
 						$va_list_ids[] = $va_subject["item_id"];
 					}
 					ksort($va_subjects_sorted);
-					print "<div class='pb-3'><div class='fw-bold mb-2'>".(($locale === 'es_ES') ? "Las palabras claves" : "Keywords")." ".caNavLink($this->request, "<i class='bi bi-info-circle'></i>", "", "", "About", "keywords", null, array("target" => "_blank", "data-container" => "body", "data-toggle" => "popover", "data-placement" => "auto", "data-html" => "true", "data-content" => _t("Click for keyword definitions"),  "data-trigger" => "hover"))."</div>";
-					print join("", $va_subjects_sorted);
+					print "<div class='pb-3'><H3 class='fs-5 mb-2'>".(($locale === 'es_ES') ? "Las palabras claves" : "Keywords")." ".caNavLink($this->request, "<i class='bi bi-info-circle' role='img' aria-label='Keyword definitions'></i>", "", "", "About", "keywords", null, array("target" => "_blank"))."</H3>";
+					print "<ul class='list-inline'>".join("", $va_subjects_sorted)."</ul>";
 					print "</div>";
 				}
 			}
 ?>								
-			<div><div class='fw-bold mb-2'>This item is protected by copyright and/or related rights. <a data-bs-toggle="collapse" href="#rightsStatement" role="button" aria-expanded="false" aria-controls="rightsStatement"><i class='bi bi-info-circle'></i></a></div>
+			<div><div class='fw-bold mb-2'>This item is protected by copyright and/or related rights. <a data-bs-toggle="collapse" href="#rightsStatement" role="button" aria-expanded="false" aria-controls="rightsStatement"><i class='bi bi-info-circle' role='img' aria-label='Copyright and rights information'></i></a></div>
 				<div id="rightsStatement" class="collapse">{{{detail_rights_statement}}}</div>
 			</div>
 		</div>
 	</div>
+	{{{<ifdef code="ca_objects.curators_comment">
+		<div id="curatorComments" class="row mb-5">
+			<div class="fw-bold"><?= ($locale == 'es_ES') ? "Comentario del curador" :  "Curator's Comment"; ?></div>
+			<div class="pt-2 externalLinks">
+				^ca_objects.curators_comment%locale=<?= $locale; ?>
+			</div>
+		</div>
+	</ifdef>}}}
 <?php
 	# --- Related Items
 	# --- items from same donor (source set above) - if not anonymous
@@ -421,6 +420,12 @@ if(sizeof($va_related_ids)){
 		// Iterate over the selected links and set the target attribute
 		links.forEach(link => {
 			link.setAttribute('target', '_blank');
+		});
+		
+		document.addEventListener('keydown', (event) => {
+		  if (event.key === 'Escape') {
+			tooltipList.forEach(tooltip => tooltip.hide());
+		  }
 		});
 	});
 </script>
