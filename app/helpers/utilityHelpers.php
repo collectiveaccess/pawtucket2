@@ -3815,8 +3815,8 @@ function caFileIsIncludable($ps_file) {
             $token = md5(uniqid(rand(), TRUE));   // this is not very good, and is only used if one of the more secure options above is available (one of them should be in almost all cases)
 	    }
 	    if ($request) {
-	        if (!is_array($tokens = PersistentCache::fetch("csrf_tokens_{$session_id}", "csrf_tokens"))) { $tokens = []; }
-	        if (!is_array($used_tokens = PersistentCache::fetch("csrf_used_tokens_{$session_id}", "csrf_tokens"))) { $used_tokens = []; }
+	        if (!is_array($tokens = ExternalCache::fetch("csrf_tokens_{$session_id}", "csrf_tokens", ))) { $tokens = []; }
+	        if (!is_array($used_tokens = ExternalCache::fetch("csrf_used_tokens_{$session_id}", "csrf_tokens"))) { $used_tokens = []; }
 	    
 	    	if(caGetOption('removeUsedTokens', $options, false)) {
 				foreach($used_tokens as $ut => $t) {
@@ -3830,11 +3830,11 @@ function caFileIsIncludable($ps_file) {
 	    
 	        $tokens[$token] = time();
 	        
-	        PersistentCache::save("csrf_tokens_{$session_id}", $tokens, "csrf_tokens");
+	        ExternalCache::save("csrf_tokens_{$session_id}", $tokens, "csrf_tokens", null);
 	        
 	         if (sizeof($used_tokens) > 1024) { 
 	        	$used_tokens = array_filter($used_tokens, function($v) { return ($v > (time() - 86400)); });	// delete any token older than eight hours
-	    		PersistentCache::save("csrf_used_tokens_{$session_id}", $used_tokens, "csrf_tokens");
+	    		ExternalCache::save("csrf_used_tokens_{$session_id}", $used_tokens, "csrf_tokens", null);
 	    	}
 	    }
 	    return $token;
@@ -4995,15 +4995,27 @@ function caFileIsIncludable($ps_file) {
 	}
     # ----------------------------------------
 	/**
+	 * Return the HTML purifier used for the current request.
 	 *
+	 * The instance is created once and then reused.
+	 *
+	 * @param array $options Not used to configure the purifier.
+	 * @return HTMLPurifier
 	 */
 	function caGetHTMLPurifier(?array $options=null) : HTMLPurifier {
+		static $o_purifier = null;
+
+		if ($o_purifier instanceof HTMLPurifier) {
+			return $o_purifier;
+		}
+
 		#$config = HTMLPurifier_Config::createDefault();
 		# Swapping out config with html5 compatiable config
 		$config = HTMLPurifier_HTML5Config::createDefault();
 		$config->set('URI.DisableExternalResources', !Configuration::load()->get('purify_allow_external_references'));
 		$config->set('Cache.SerializerPath', Configuration::load()->get('purify_serializer_path'));
-		return new HTMLPurifier($config); 
+
+		return $o_purifier = new HTMLPurifier($config);
 	}
 	# ----------------------------------------
 	/**
@@ -5312,4 +5324,41 @@ function caFileIsIncludable($ps_file) {
 			}
 			return $sheet->getCell($coordinate);
 		};
+	# ----------------------------------------
+	/**
+	 * Returns list of file extensions that are not allowed for upload, as configured in the 
+	 * media_uploader_exclude_file_extensions list in app.conf. All extensions are returned as
+	 * lowercase, regardless how they are recorded in app.conf.
+	 *
+	 * @return array List of file extensions.
+	 */
+	function caGetExcludedFileExtensions() : array {
+		static $excluded_extensions = null;
+		
+		if(is_null($excluded_extensions)) {
+			$config = Configuration::load();
+			$excluded_extensions = $config->getList('media_uploader_exclude_file_extensions') ?? [];
+			$excluded_extensions = array_map('trim', array_map('strtolower', $excluded_extensions));
+		}
+		return $excluded_extensions;
+	}
+	# ----------------------------------------
+	/**
+	 * Check the extensions on one or more file names or paths and return false if any of them
+	 * use extensions that are not allowed for upload. Files/paths are passed as function parameters. Any
+	 * number of parameters may be passed.
+	 *
+	 * @return bool True if at least one file or path uses an exclused file extension.
+	 */
+	function caUsesExcludedFileExtension() : bool {
+		$files = func_get_args();
+		if(!is_array($files)) { return false; }
+		
+		$excluded_extensions = caGetExcludedFileExtensions();
+		foreach($files as $f) {
+			$e = trim(strtolower(pathinfo($f, PATHINFO_EXTENSION)));
+			if(in_array($e, $excluded_extensions, true)) { return true; }
+		}
+		return false;
+	}
 	# ----------------------------------------
