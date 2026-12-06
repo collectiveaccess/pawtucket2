@@ -409,6 +409,7 @@ let mediaViewerManager = function(options=null) {
 					for(let i=0; i < indices.length; i++) {
 						let x = parseInt(indices[i]);
 						selector_items[i].className = that.options.media_selector_item_class + ((x === index) ? ' ' + that.options.media_selector_item_class_active : '');
+						selector_items[i].ariaCurrent = ((x === index) ? 'true' : 'false');
 					}
 				}
 			}

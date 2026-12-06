@@ -114,6 +114,16 @@ b, strong {
 .bg-xlight{
 	background-color: #f8f8f8;
 }
+.accordion-button:focus{
+	box-shadow: 0 0 2px 2px rgba(0, 0, 0, 0.5);
+}
+.contact, .detail, .gallery{
+	.bg-light{
+		a{
+			color: #0076a9;
+		}
+	}
+}
 /* ------------- Navbar ---------------- */
 @media(min-width:576px){
 	.navbar-expand-sm .dropdown-menu{
@@ -152,7 +162,8 @@ b, strong {
 	}
 	@media(min-width:1200px){
 		.navbar-brand {
-			width: 258px;
+			width: 308px;
+			/*width: 258px;*/
 			padding-top:0;
 			padding-bottom:.5rem;
 		}
@@ -298,6 +309,9 @@ footer{
     	width:170px;
     }
 }
+#carouselButton{
+	top:-1.5rem;
+}
 /* ------------------------- forms -------------------------- */
 .advancedSearch{
 	.attributeListItem{
@@ -319,4 +333,20 @@ footer{
 .gallery .card img {
   height: auto;
   width: 100%;
+}
+/* ------------------------- contact -------------------------- */
+.contact{
+	.form-control, .form-select{
+		border-color: #5d5e5f;
+	}
+}
+/* ------------------------- results -------------------------- */
+.htmx-indicator{
+	display:none !important;
+	opacity: 0;
+}
+.htmx-request .htmx-indicator {
+	display:flex !important;
+	opacity: 1;
+	transition: opacity 200ms ease-in;
 }
