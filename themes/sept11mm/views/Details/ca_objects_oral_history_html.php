@@ -89,7 +89,7 @@ if($show_nav){
 
 	<div class="row">
 		<div class="col-md-6 py-3">
-			{{{<ifdef code="ca_objects.ts_storyid"><iframe width="100%" height="720" src="https://share.theirstory.io/story/^ca_objects.ts_storyid?autoscroll=true" title="Karen Sandler interview with FOSSDA" frameborder="0" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share" allowfullscreen></iframe></ifdef>}}}
+			{{{<ifdef code="ca_objects.ts_storyid"><iframe width="100%" height="720" src="^ca_objects.ts_storyid?autoscroll=true" title="Karen Sandler interview with FOSSDA" frameborder="0" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share" allowfullscreen></iframe></ifdef>}}}
 		</div>
 		<div class="col-md-6 pt-3">
 			<div class="bg-light py-3 px-4 mb-3 h-100"><!-- height is to make the gray background of box same height as the containing row -->			
