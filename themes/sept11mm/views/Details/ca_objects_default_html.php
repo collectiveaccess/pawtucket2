@@ -82,10 +82,14 @@ if($show_nav){
 	</div>
 <?php
 }
+
+$title = $t_object->get('ca_objects.preferred_labels.name', ['locale' => $locale]);
+$public_title = $t_object->get('ca_objects.public_title', ['locale' => $locale]);
+$curators_comment = $t_object->get('ca_objects.curators_comment', ['locale' => $locale]);
 ?>
 	<div class="row">
 		<div class="col-md-12">
-			<H1>{{{^ca_objects.preferred_labels.name%locale=<?= $locale; ?>}}}</H1>
+			<H1><?= $title; ?></H1>
 			<hr class="mb-0">
 		</div>
 	</div>
@@ -114,7 +118,7 @@ if($show_nav){
 		</div>
 		<div class="col-md-6 pt-3">
 			<div class="bg-light py-3 px-4 mb-3 h-100"><!-- height is to make the gray background of box same height as the containing row -->			
-				{{{<ifdef code="ca_objects.public_title"><H2 class="fs-3 mb-2"><i>^ca_objects.public_title%locale=<?= $locale; ?></i></H2></ifdef>}}}	
+				{{{<ifdef code="ca_objects.public_title"><H2 class="fs-3 mb-2"><i><?= $public_title; ?></i></H2></ifdef>}}}	
 				{{{<dl class="mb-0">
 					<ifdef code="ca_objects.submission_num">
 						<dt class="pt-3">Submission Number</dt>
@@ -150,14 +154,14 @@ if($show_nav){
 						<dt class="pt-3"><?= ($locale == 'es_ES') ? "Descripción" : "Description"; ?></dt>
 						<dd class="externalLinks">
 <?php
-						if(mb_strlen($t_object->get("ca_objects.public_description")) > 800){
+						if(mb_strlen($desc = $t_object->get("ca_objects.public_description", ['locale' => $locale])) > 800){
 ?>
-							<div id="readMoreDiv_public_description" class="readMore">^ca_objects.public_description%locale=<?= $locale; ?></div>
+							<div id="readMoreDiv_public_description" class="readMore"><?= $desc; ?></div>
 							<button id="readMoreBtn" class="btn btn-white btn-sm mt-2 readMoreButton" hx-on:click="htmx.toggleClass(htmx.find('#readMoreDiv_public_description'), 'readMoreExpanded'); htmx.toggleClass(htmx.find('#readMoreBtn'), 'readMoreButtonExpanded');" aria-label="Read More / Less"></button>		
 <?php
 						}else{
 ?>
-							^ca_objects.public_description%locale=<?= $locale; ?>	
+							<?= $desc; ?>	
 <?php						
 						}
 ?>
@@ -167,14 +171,14 @@ if($show_nav){
 						<dt class="pt-3"><?= ($locale == 'es_ES') ? "Notas históricas" : "Historical Notes"; ?></dt>
 						<dd class="externalLinks">
 <?php
-						if(mb_strlen($t_object->get("ca_objects.public_historical_notes")) > 800){
+						if(mb_strlen($notes = $t_object->get("ca_objects.public_historical_notes", ['locale' => $locale])) > 800){
 ?>
-							<div id="readMoreDiv_public_historical_notes" class="readMore">^ca_objects.public_historical_notes%locale=<?= $locale; ?></div>
+							<div id="readMoreDiv_public_historical_notes" class="readMore"><?= $notes; ?></div>
 							<button id="readMoreBtn" class="btn btn-white btn-sm mt-2 readMoreButton" hx-on:click="htmx.toggleClass(htmx.find('#readMoreDiv_public_historical_notes'), 'readMoreExpanded'); htmx.toggleClass(htmx.find('#readMoreBtn'), 'readMoreButtonExpanded');" aria-label="Read More / Less"></button>		
 <?php
 						}else{
 ?>
-							^ca_objects.public_historical_notes%locale=<?= $locale; ?>	
+							<?= $notes; ?>	
 <?php						
 						}
 ?>
@@ -313,7 +317,7 @@ if($show_nav){
 		<div id="curatorComments" class="row mb-5">
 			<div class="fw-bold"><?= ($locale == 'es_ES') ? "Comentario del curador" :  "Curator's Comment"; ?></div>
 			<div class="pt-2 externalLinks">
-				^ca_objects.curators_comment%locale=<?= $locale; ?>
+				<?= $curators_comment; ?>
 			</div>
 		</div>
 	</ifdef>}}}
