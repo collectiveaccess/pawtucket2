@@ -183,7 +183,7 @@ $curators_comment = $t_object->get('ca_objects.curators_comment', ['locale' => $
 						}
 ?>
 						</dd>
-					</ifdef>
+					<?php } ?>
 				</dl>
 				<div class="text-center pt-3">
 <?php
