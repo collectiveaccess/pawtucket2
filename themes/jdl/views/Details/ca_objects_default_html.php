@@ -139,7 +139,7 @@ if($show_nav){
 					</ifdef>}}}
 					<ifdef code="ca_objects.rights.copyright_logo|ca_objects.rights.rights_holder|ca_objects.rights.statement">
 <?php
-					if($t_object->get('ca_objects.rights.copyright_logo') || $t_object->get('ca_objects.rights.rights_holder') || $t_object->get('ca_objects.rights.statement') || ) {
+					if($t_object->get('ca_objects.rights.copyright_logo') || $t_object->get('ca_objects.rights.rights_holder') || $t_object->get('ca_objects.rights.statement') ) {
 						$vo_cc_rights_list = new ca_list_items($t_object->get("ca_objects.rights.statement"));
 						$cc_rights_icon = $vo_cc_rights_list->get("ca_list_items.icon.original");
 						$cc_rights_url = $vo_cc_rights_list->get("ca_list_items.item_value");
