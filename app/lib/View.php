@@ -309,6 +309,13 @@ class View extends BaseObject {
 				$vn_count = 0;
 				$vs_buf = str_replace('{{{'.$vs_var.'}}}', $vm_val, $vs_buf, $vn_count);				
 			}
+			
+			// Replace ~~~xxx~~~ tags with view vars
+			foreach($va_vars as $var => $val) {
+				if(preg_match("!~~~[A-Za-z0-9_]+~~~$!", $var)) {
+					$vs_buf = str_replace($var, $val, $vs_buf);	
+				}
+			}
 		}
 		
 		return $vs_buf;
