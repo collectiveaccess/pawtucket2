@@ -100,63 +100,63 @@ $top_level_collection_id = array_shift($t_item->get('ca_collections.hierarchy.co
 </ifdef>}}}
 	<div class="row row-cols-1">
 		<div class="col">				
-			{{{<dl class="mb-0">
-				<ifdef code="ca_collections.parent_id">
+			<dl class="mb-0">
+				{{{<ifdef code="ca_collections.parent_id">
 					<dt>Part of</dt>
 					<dd><unit relativeTo="ca_collections.hierarchy" delimiter=" &gt; "><l>^ca_collections.preferred_labels.name</l></unit></dd>
-				</ifdef>
-				<ifdef code="ca_collections.formats">
+				</ifdef>}}}
+				{{{<ifdef code="ca_collections.formats">
 					<dt><?= _t('Formats'); ?></dt>
 					<dd>^ca_collections.formats%delimiter=,_</dd>
-				</ifdef>
-				<ifdef code="ca_collections.extent_medium">
+				</ifdef>}}}
+				{{{<ifdef code="ca_collections.extent_medium">
 					<dt><?= _t('Extent and Medium'); ?></dt>
 					<dd>^ca_collections.extent_medium</dd>
-				</ifdef>
-				<ifdef code="ca_collections.abstract">
+				</ifdef>}}}
+				{{{<ifdef code="ca_collections.abstract">
 					<dt><?= _t('Abstract'); ?></dt>
 					<dd>^ca_collections.abstract</dd>
-				</ifdef>
-				<ifdef code="ca_collections.description">
+				</ifdef>}}}
+				{{{<ifdef code="ca_collections.description">
 					<dt><?= _t('Scope and Content'); ?></dt>
 					<dd>^ca_collections.description</dd>
-				</ifdef>
-				<ifdef code="ca_collections.bio_history">
+				</ifdef>}}}
+				{{{<ifdef code="ca_collections.bio_history">
 					<dt><?= _t('Biography / History'); ?></dt>
 					<dd>^ca_collections.bio_history</dd>
-				</ifdef>
-				<ifdef code="ca_collections.date.date_value">
+				</ifdef>}}}
+				{{{<ifdef code="ca_collections.date.date_value">
 					<dt><?= _t('Date'); ?></dt>
 					<dd>^ca_collections.date.date_value<ifdef code="ca_collections.date.date_type"> (^ca_collections.date.date_type)</ifdef></dd>
-				</ifdef>
+				</ifdef>}}}
 				<?= $this->render("Details/snippets/related_entities_by_rel_type_html.php"); ?>
-				<ifdef code="ca_collections.language">
+				{{{<ifdef code="ca_collections.language">
 					<dt><?= _t('Language'); ?></dt>
 					<dd>^ca_collections.language</dd>
-				</ifdef>
-				<ifdef code="ca_collections.arrangement">
+				</ifdef>}}}
+				{{{<ifdef code="ca_collections.arrangement">
 					<dt><?= _t('Arrangement'); ?></dt>
 					<dd>^ca_collections.arrangement</dd>
-				</ifdef>
-				<ifdef code="ca_collections.finging_aid">
+				</ifdef>}}}
+				{{{<ifdef code="ca_collections.finging_aid">
 					<dt><?= _t('Finging Aid Authors'); ?></dt>
 					<dd>^ca_collections.finging_aid</dd>
-				</ifdef>
-				<ifdef code="ca_collections.citation">
+				</ifdef>}}}
+				{{{<ifdef code="ca_collections.citation">
 					<dt><?= _t('Preferred Citation'); ?></dt>
 					<dd>^ca_collections.citation</dd>
-				</ifdef>
+				</ifdef>}}}
 				
-				<ifcount code="ca_collections" min="1">
+				{{{<ifcount code="ca_collections" min="1">
 					<dt><ifcount code="ca_collections.related" min="1" max="1"><?= _t('Related Collection'); ?></ifcount><ifcount code="ca_collections.related" min="2"><?= _t('Related Collections'); ?></ifcount></dt>
 					<unit relativeTo="ca_collections.related" delimiter=""><dd><unit relativeTo="ca_collections.hierarchy" delimiter="<span aria-hidden='true'> > </span>"><l>^ca_collections.preferred_labels.name</l></unit></dd></unit>
-				</ifcount>
+				</ifcount>}}}
 	
-				<ifcount code="ca_places" min="1">
+				{{{<ifcount code="ca_places" min="1">
 					<dt><ifcount code="ca_places" min="1" max="1"><?= _t('Related Place'); ?></ifcount><ifcount code="ca_places" min="2"><?= _t('Related Places'); ?></ifcount></dt>
 					<unit relativeTo="ca_places" delimiter=""><dd><l>^ca_places.preferred_labels</l> (^relationship_typename)</dd></unit>
-				</ifcount>
-			</dl>}}}
+				</ifcount>}}}
+			</dl>
 		</div>
 	</div>
 <?php
