@@ -152,9 +152,9 @@ if($show_nav){
 								?>
 							</ifdef>
 							<ifnotdef code="ca_objects.rights.statement">
-								<ifdef code="ca_objects.rights.copyright_logo">^ca_objects.rights.copyright_logo<ifdef code="ca_objects.rights.rights_holder"><br/></ifdef></ifdef>
+								<ifdef code="ca_objects.rights.copyright_logo">{{{{^ca_objects.rights.copyright_logo}}}<ifdef code="ca_objects.rights.rights_holder"><br/></ifdef></ifdef>
 							</ifnotdef>
-							<ifdef code="ca_objects.rights.rights_holder">Rights Holder: ^ca_objects.rights.rights_holder</ifdef>
+							<ifdef code="ca_objects.rights.rights_holder">Rights Holder: {{{^ca_objects.rights.rights_holder}}}</ifdef>
 						</dd>
 					<?php } ?>
 					{{{<ifdef code="ca_objects.citation">
@@ -191,13 +191,13 @@ if($show_nav){
 					{{{<ifcount code="ca_collections" min="1">
 						<dt><ifcount code="ca_collections" min="1" max="1"><?= _t('Related Collection'); ?></ifcount><ifcount code="ca_collections" min="2"><?= _t('Related Collections'); ?></ifcount></dt>
 						<unit relativeTo="ca_collections" delimiter=""><dd><unit relativeTo="ca_collections.hierarchy" delimiter="<span aria-hidden='true'> > </span>"><l>^ca_collections.preferred_labels.name</l></unit></dd></unit>
-					</ifcount>{{{
+					</ifcount>}}}
 		
 					{{{<ifcount code="ca_places" min="1">
 						<dt><ifcount code="ca_places" min="1" max="1"><?= _t('Related Place'); ?></ifcount><ifcount code="ca_places" min="2"><?= _t('Related Places'); ?></ifcount></dt>
 						<unit relativeTo="ca_places" delimiter=""><dd><l>^ca_places.preferred_labels</l> (^relationship_typename)</dd></unit>
-					</ifcount>{{{
-				</dl>}}}
+					</ifcount>}}}
+				</dl>
 				<div><div id="map" class="map">{{{map}}}</div></div>
 			</div>
 			
