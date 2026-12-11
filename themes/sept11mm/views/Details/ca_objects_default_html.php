@@ -118,17 +118,17 @@ $curators_comment = $t_object->get('ca_objects.curators_comment', ['locale' => $
 		</div>
 		<div class="col-md-6 pt-3">
 			<div class="bg-light py-3 px-4 mb-3 h-100"><!-- height is to make the gray background of box same height as the containing row -->			
-				{{{<ifdef code="ca_objects.public_title"><H2 class="fs-3 mb-2"><i><?= $public_title; ?></i></H2></ifdef>}}}	
-				{{{<dl class="mb-0">
-					<ifdef code="ca_objects.submission_num">
+				<?php if ($public_title) { ?><H2 class="fs-3 mb-2"><i><?= $public_title; ?></i></H2><?php } ?>	
+				<dl class="mb-0">
+					<?php if($subnum = $t_object->get('ca_objects.submission_num')) { ?>
 						<dt class="pt-3">Submission Number</dt>
-						<dd>^ca_objects.submission_num</dd>
-					</ifdef>
-					<ifdef code="ca_objects.submission_name.submission_fname|ca_objects.submission_name.submission_lname">
+						<dd><?= $subnum; ?> </dd>
+					<?php } ?>
+					<?php if($t_object->get('ca_objects.submission_name.submission_lname') || $t_object->get('ca_objects.submission_name.submission_fname')) { ?>
 						<dt class="pt-3">Submitter Name</dt>
-						<dd><unit relativeTo="ca_objects.submission_name" delimiter=", "><ifdef code="ca_objects.submission_name.submission_fname">^ca_objects.submission_name.submission_fname </ifdef>^ca_objects.submission_name.submission_lname</unit></dd>
-					</ifdef>
-					<ifdef code="ca_objects.teammates">
+						<dd><?= $t_object->getWithTemplate('<unit relativeTo="ca_objects.submission_name" delimiter=", "><ifdef code="ca_objects.submission_name.submission_fname">^ca_objects.submission_name.submission_fname </ifdef>^ca_objects.submission_name.submission_lname</unit>'); ?></dd>
+					<?php } ?>
+					<?php if($team = $t_object->get('ca_objects.teammates')) { ?>
 						<dt class="pt-3">Teammate(s)</dt>
 						<dd><?php 
 									$tmp = $t_object->get("ca_objects.teammates", array("returnAsArray" => 1));
@@ -143,18 +143,18 @@ $curators_comment = $t_object->get('ca_objects.curators_comment', ['locale' => $
 										}
 									}
 						?></dd>
-					</ifdef>
-					<ifdef code="ca_objects.submission_place.submission_city|ca_objects.submission_place.submission_state|ca_objects.submission_place.submission_country">
+					<?php } ?>
+					<?= $t_object->getWithTemplate('<ifdef code="ca_objects.submission_place.submission_city|ca_objects.submission_place.submission_state|ca_objects.submission_place.submission_country">
 						<dt class="pt-3">Submitter Location</dt>
 						<dd>^ca_objects.submission_place.submission_city<ifdef code="ca_objects.submission_place.submission_state"><ifdef code="ca_objects.submission_place.submission_city">, </ifdef>^ca_objects.submission_place.submission_state</ifdef><ifdef code="ca_objects.submission_place.submission_country"><ifdef code="ca_objects.submission_place.submission_city|ca_objects.submission_place.submission_state">, </ifdef>^ca_objects.submission_place.submission_country</ifdef></dd>
-					</ifdef>
+					</ifdef>'); ?>
 					
 					
-					<ifdef code="ca_objects.public_description">
+					<?php if($desc = $t_object->get("ca_objects.public_description", ['locale' => $locale])) { ?>
 						<dt class="pt-3"><?= ($locale == 'es_ES') ? "Descripción" : "Description"; ?></dt>
 						<dd class="externalLinks">
 <?php
-						if(mb_strlen($desc = $t_object->get("ca_objects.public_description", ['locale' => $locale])) > 800){
+						if(mb_strlen($desc) > 800){
 ?>
 							<div id="readMoreDiv_public_description" class="readMore"><?= $desc; ?></div>
 							<button id="readMoreBtn" class="btn btn-white btn-sm mt-2 readMoreButton" hx-on:click="htmx.toggleClass(htmx.find('#readMoreDiv_public_description'), 'readMoreExpanded'); htmx.toggleClass(htmx.find('#readMoreBtn'), 'readMoreButtonExpanded');" aria-label="Read More / Less"></button>		
@@ -166,12 +166,12 @@ $curators_comment = $t_object->get('ca_objects.curators_comment', ['locale' => $
 						}
 ?>
 						</dd>
-					</ifdef>
-					<ifdef code="ca_objects.public_historical_notes">
+					<?php } ?>
+					<?php if($notes = $t_object->get("ca_objects.public_historical_notes", ['locale' => $locale])) { ?>
 						<dt class="pt-3"><?= ($locale == 'es_ES') ? "Notas históricas" : "Historical Notes"; ?></dt>
 						<dd class="externalLinks">
 <?php
-						if(mb_strlen($notes = $t_object->get("ca_objects.public_historical_notes", ['locale' => $locale])) > 800){
+						if(mb_strlen($notes) > 800){
 ?>
 							<div id="readMoreDiv_public_historical_notes" class="readMore"><?= $notes; ?></div>
 							<button id="readMoreBtn" class="btn btn-white btn-sm mt-2 readMoreButton" hx-on:click="htmx.toggleClass(htmx.find('#readMoreDiv_public_historical_notes'), 'readMoreExpanded'); htmx.toggleClass(htmx.find('#readMoreBtn'), 'readMoreButtonExpanded');" aria-label="Read More / Less"></button>		
@@ -183,8 +183,8 @@ $curators_comment = $t_object->get('ca_objects.curators_comment', ['locale' => $
 						}
 ?>
 						</dd>
-					</ifdef>
-				</dl>}}}
+					<?php } ?>
+				</dl>
 				<div class="text-center pt-3">
 <?php
 	if($has_spanish) {
@@ -313,14 +313,14 @@ $curators_comment = $t_object->get('ca_objects.curators_comment', ['locale' => $
 			</div>
 		</div>
 	</div>
-	{{{<ifdef code="ca_objects.curators_comment">
+	<?php if($curators_comment) { ?>
 		<div id="curatorComments" class="row mb-5">
 			<div class="fw-bold"><?= ($locale == 'es_ES') ? "Comentario del curador" :  "Curator's Comment"; ?></div>
 			<div class="pt-2 externalLinks">
 				<?= $curators_comment; ?>
 			</div>
 		</div>
-	</ifdef>}}}
+	<?php } ?>
 <?php
 	# --- Related Items
 	# --- items from same donor (source set above) - if not anonymous

@@ -45,6 +45,9 @@ $in_lightboxes = $this->getVar('inLightboxes') ?? [];
 $media_options = array_merge($media_options, [
 	'id' => 'mediaviewer'
 ]);
+
+
+$curators_comment = $t_object->get('ca_objects.curators_comment', ['locale' => $locale]);
 ?>
 <script>
 	pawtucketUIApps['geoMapper'] = <?= json_encode($map_options); ?>;
@@ -89,16 +92,16 @@ if($show_nav){
 
 	<div class="row">
 		<div class="col-md-6 py-3">
-			{{{<ifdef code="ca_objects.ts_storyid"><iframe width="100%" height="720" src="^ca_objects.ts_storyid?autoscroll=true" title="Karen Sandler interview with FOSSDA" frameborder="0" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share" allowfullscreen></iframe></ifdef>}}}
+			{{{<ifdef code="ca_objects.ts_storyid"><iframe width="100%" height="720" src="^ca_objects.ts_storyid?autoscroll=true" title="Interview" frameborder="0" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share" allowfullscreen></iframe></ifdef>}}}
 		</div>
 		<div class="col-md-6 pt-3">
 			<div class="bg-light py-3 px-4 mb-3 h-100"><!-- height is to make the gray background of box same height as the containing row -->			
-				{{{<dl class="mb-0">
-					<ifdef code="ca_objects.public_description">
+				<dl class="mb-0">
+					<?php if($desc = $t_object->get("ca_objects.public_description")) { ?>
 						<dt>Description</dt>
 						<dd class="externalLinks">
 <?php
-						if(mb_strlen($desc = $t_object->get("ca_objects.public_description")) > 1650){
+						if(mb_strlen($desc) > 1650){
 ?>
 							<div id="readMoreDiv_public_description" class="readMore readMoreOralHistory"><?= $desc; ?></div>
 							<button id="readMoreBtn" class="btn btn-white btn-sm mt-2 readMoreButton" hx-on:click="htmx.toggleClass(htmx.find('#readMoreDiv_public_description'), 'readMoreExpanded'); htmx.toggleClass(htmx.find('#readMoreBtn'), 'readMoreButtonExpanded');" aria-label="Read More / Less"></button>		
@@ -108,8 +111,8 @@ if($show_nav){
 						}
 ?>
 						</dd>
-					</ifdef>
-				</dl>}}}
+					<?php } ?>
+				</dl>
 
 
 			</div>
@@ -226,14 +229,14 @@ if($show_nav){
 			</div>
 		</div>
 	</div>
-	{{{<ifdef code="ca_objects.curators_comment">
+	<?php if($curators_comment) { ?>
 		<div id="curatorComments" class="row mb-5">
-			<div class="fw-bold">Curator's Comment</div>
+			<div class="fw-bold"><?= ($locale == 'es_ES') ? "Comentario del curador" :  "Curator's Comment"; ?></div>
 			<div class="pt-2 externalLinks">
-				^ca_objects.curators_comment
+				<?= $curators_comment; ?>
 			</div>
 		</div>
-	</ifdef>}}}
+	<?php } ?>
 <?php
 	# --- Related Items
 	# --- items from same donor (source set above) - if not anonymous
