@@ -1,0 +1,400 @@
+@font-face {
+  font-family:WGSHeadlineRegular;
+  font-display:swap;
+  src:url(fonts/wgsheadline-regular/WG&SHeadline-Regular.eot);
+  src:url(fonts/wgsheadline-regular/WG&SHeadline-Regular.woff2) format("woff2"),
+  url(fonts/wgsheadline-regular/WG&SHeadline-Regular.woff) format("woff"),
+  url(fonts/wgsheadline-regular/WG&SHeadline-Regular.ttf) format("truetype");
+  font-weight:400;
+  font-style:normal;
+}
+@font-face {
+  font-family:WGSHeadlineBold;
+  font-display:swap;
+  src:url(fonts/wgsheadline-bold/WG&SHeadline-Bold.eot);
+  src:url(fonts/wgsheadline-bold/WG&SHeadline-Bold.woff2) format("woff2"),
+  url(fonts/wgsheadline-bold/WG&SHeadline-Bold.woff) format("woff"),
+  url(fonts/wgsheadline-bold/WG&SHeadline-Bold.ttf) format("truetype");
+  font-weight:700;
+  font-style:normal;
+}
+@font-face {
+  font-family:WGSHeadlineLight;
+  font-display:swap;
+  src:url(fonts/wgsheadline-light/WG&SHeadline-Light.eot);
+  src:url(fonts/wgsheadline-light/WG&SHeadline-Light.woff2) format("woff2"),
+  url(fonts/wgsheadline-light/WG&SHeadline-Light.woff) format("woff"),
+  url(fonts/wgsheadline-light/WG&SHeadline-Light.ttf) format("truetype");
+  font-style:normal;
+}
+@font-face {
+  font-family:Anton;
+  font-display:swap;
+  src:url(fonts/Anton-Regular.ttf) format("truetype");
+  font-style:normal;
+}
+.anton{
+	font-family:Anton;
+	text-transform: uppercase;
+}
+@font-face {
+  font-family:SourceSans;
+  font-display:swap;
+  src:url(fonts/SourceSans/SourceSansPro-Regular.otf);
+  font-weight:400;
+  font-style: normal;
+}
+@font-face {
+  font-family:SourceSans;
+  font-display:swap;
+  src:url(fonts/SourceSans/SourceSansPro-It.otf);
+  font-weight:400;
+  font-style: italic;
+}
+@font-face {
+  font-family:SourceSans;
+  font-display:swap;
+  src:url(fonts/SourceSans/SourceSansPro-Light.otf);
+  font-weight:300;
+  font-style: normal;
+}
+@font-face {
+  font-family:SourceSans;
+  font-display:swap;
+  src:url(fonts/SourceSans/SourceSansPro-LightIt.otf);
+  font-weight:300;
+  font-style: italic;
+}
+@font-face {
+  font-family:SourceSans;
+  font-display:swap;
+  src:url(fonts/SourceSans/SourceSansPro-Semibold.otf);
+  font-weight:600;
+  font-style: normal;
+}
+@font-face {
+  font-family:SourceSans;
+  font-display:swap;
+  src:url(fonts/SourceSans/SourceSansPro-SemiboldIt.otf);
+  font-weight:600;
+  font-style: italic;
+}
+@font-face {
+  font-family:SourceSans;
+  font-display:swap;
+  src:url(fonts/SourceSans/SourceSansPro-Bold.otf);
+  font-weight:700;
+  font-style: normal;
+}
+@font-face {
+  font-family:SourceSans;
+  font-display:swap;
+  src:url(fonts/SourceSans/SourceSansPro-BoldIt.otf);
+  font-weight:700;
+  font-style: italic;
+}
+@font-face {
+  font-family:EBGaramond;
+  font-display:swap;
+  src:url(fonts/eb-garamond/EBGaramond-Regular.ttf) format("truetype");
+  font-weight:400;
+  font-style:normal
+}
+@font-face {
+  font-family:EBGaramond;
+  font-display:swap;
+  src:url(fonts/eb-garamond/EBGaramond-Italic.ttf) format("truetype");
+  font-weight:400;
+  font-style:italic
+}
+@font-face {
+  font-family:EBGaramond;
+  font-display:swap;
+  src:url(fonts/eb-garamond/EBGaramond-SemiBold.ttf) format("truetype");
+  font-weight:600;
+  font-style:normal
+}
+@font-face {
+  font-family:EB Garamond;
+  font-display:swap;
+  src:url(fonts/eb-garamond/EBGaramond-SemiBoldItalic.ttf) format("truetype");
+  font-weight:600;
+  font-style:italic
+}
+$light: #f6f5f4;
+$dark-blue: #1e1a34;
+$orange: #de7748;
+.orange{
+	color: $orange;
+}
+body{
+	/*background-color:#f8f6ef;*/
+	background-color:#ffffff;
+	margin-top:183px;
+}
+H1, h1, H2, h2, H3, H3, .display-1, .display-2, .display-3, .display-4, .display-5, .display-6 {
+	text-transform:uppercase;
+}
+H1, h1{
+	text-align:center;
+}
+a:hover .card-title{
+	text-decoration:underline;
+}
+.btn, .btn-primary, .btn-secondary, .btn-white{
+	text-transform: uppercase;
+}
+.btn-white {
+  color: $orange;
+  background-color: #fff;
+}
+/* ----------------- WG styles for header --------------------- */
+.header {
+  position:fixed;
+  top:0;
+  left:0;
+  width:100%;
+  height:120px;
+  z-index:1000;
+  transition:height .5s ease
+}
+.header.fixed {
+	height:80px;
+  	.site-header {
+		margin-bottom:0;
+		height:80px;
+		.site-header-brand {
+			-webkit-transform:translate(-50%,-32%);
+			transform:translate(-50%,-32%);
+			div {
+			  opacity:0;
+			}
+		}
+		@media (min-width:768px) and (max-width:991px) {
+		  .site-header-brand {
+			-webkit-transform:translate(-50%,-50%);
+			transform:translate(-50%,-50%)
+		  }
+		}
+		@media (min-width:992px) and (max-width:1199px) {
+		  .site-header-brand {
+			-webkit-transform:translate(-50%,-50%);
+			transform:translate(-50%,-50%)
+		  }
+		}
+		@media (min-width:1200px) {
+		  .site-header-brand {
+			-webkit-transform:translate(-50%,-50%);
+			transform:translate(-50%,-50%)
+		  }
+		}
+		.wgs__logo {
+		  margin-top:2.1em
+		}
+		@media (max-width:767px) {
+		  .wgs__logo {
+			margin-top:0
+		  }
+		}
+	}
+}
+.site-header div {
+  opacity:1;
+  transition:opacity .5s ease
+}
+.site-header-brand {
+  overflow:visible;
+  float:left
+}
+.site-header-brand a {
+  font-size:1.75rem;
+  font-weight:500;
+  line-height:1em
+}
+.site-header-brand-tagline {
+  display:block
+}
+.site-header-brand-link,
+.site-header-brand-link-default,
+.site-header-brand-link-default:focus,
+.site-header-brand-link-default:hover,
+.site-header-brand-link:focus,
+.site-header-brand-link:hover {
+  color:inherit;
+  text-decoration:none
+}
+.site-header-brand {
+  font-family:WGSHeadlineBold,sans-serif
+}
+.site-header-brand {
+  text-transform:uppercase;
+  text-align:center;
+  position:absolute;
+  left:50%;
+  top:50%;
+  -webkit-transform:translate(-50%,-50%);
+  transform:translate(-50%,-50%);
+  margin-top:-2px
+}
+@media (min-width:768px) and (max-width:991px) {
+  .site-header-brand {
+    -webkit-transform:translate(-50%,-50%);
+    transform:translate(-50%,-50%)
+  }
+}
+@media (min-width:992px) and (max-width:1199px) {
+  .site-header-brand {
+    -webkit-transform:translate(-50%,-50%);
+    transform:translate(-50%,-50%)
+  }
+}
+@media (min-width:1200px) {
+  .site-header-brand {
+    -webkit-transform:translate(-50%,-50%);
+    transform:translate(-50%,-50%)
+  }
+}
+.site-header-brand a {
+  font-size:1rem
+}
+@media (max-width:767px) {
+  .site-header-brand a {
+    font-size:.9rem
+  }
+}
+.site-header {
+  position:relative
+}
+.site-header {
+  background:#e7e6e4;
+  height:100%;
+  transition:height .5s ease
+}
+@media (min-width:768px) and (max-width:991px) {
+  .site-header {
+    height:120px
+  }
+}
+@media (min-width:992px) and (max-width:1199px) {
+  .site-header {
+    height:120px
+  }
+}
+@media (min-width:1200px) {
+  .site-header {
+    height:120px
+  }
+}
+.site-header .wgs__logo {
+  max-width:50px;
+  margin-bottom:10px;
+  margin-top:5px
+}
+@media (max-width:767px) {
+  .site-header .wgs__logo {
+    margin-top:0
+  }
+}
+.navbar{
+	.navbar-brand{
+		font-family: WGSHeadlineBold;
+		color: #de7748;
+		text-transform:uppercase;
+	}
+	@media (min-width:992px){
+		.navbar-brand{
+			margin-right:48px;
+		}
+	}
+	.nav-link:hover, .nav-link:focus, .nav-link.active {
+		text-decoration: underline;
+	}
+}
+
+/* ----------------- footer ----------------- */
+footer{
+	@media (min-width:992px) {
+	  .logo img {
+		max-width:972px;
+	  }
+	}
+	small{
+		font-size: 80%;
+	}
+}
+/* ------------------------- Front ------------------------- */
+.front{
+	h1, H1, H2, H2{
+		font-family: "WGSHeadlineBold";
+		color: $orange;
+	}
+	h1, H1{
+		font-size:2.2em;
+	}
+	.parallax {
+		position: relative;
+		background: linear-gradient(0deg,rgba(0,0,0,0.5),rgba(0,0,0,0.8)),url("../assets/graphics/ACE_Away_Day_Dufftwon_67.jpg");
+	
+		/* Full height */
+		height: 100vh;
+	
+		/* Create the parallax scrolling effect */
+		background-attachment: fixed;
+		background-position: center center;
+		background-repeat: no-repeat;
+		background-size: cover;
+	
+		.hero1, .hero2, .hero3 {
+			background-image: url("../assets/graphics/ACE_Away_Day_Dufftwon_67-2.jpg");
+		}
+		.divide{
+			width:170px;
+		}
+	}
+	.hpExplore{
+		img{
+			height:300px;
+		}
+	}
+	
+	@media (max-device-width:1024px) {
+		/* ipad and mobile disable background-attachment: fixed; fallback to no parallax so at least see image */
+		.parallax {
+			background-attachment: scroll;
+		}
+	}
+}
+/* ------------------------- Collections + Gallery ------------------------- */
+.collections .card img, .gallery .card img {
+	height: 300px;
+	width: 100%;
+}
+.collections .brands .card img {
+	height: 150px;
+	width: 100%;
+}
+#collectionsWrapper{
+	.fw-medium{
+		font-family: "WGSHeadlineRegular";
+		text-transform: uppercase;
+		font-size: 1em;
+	}
+	.fs-3{
+		font-size: 1.2em !important;
+	}
+}
+/* ------------------------- Results -------------------------- */
+#bRefine.fixed{
+	top:160px;
+}
+.results.events {
+	#browseResultsContainer {
+		.card {
+			img {
+  				min-height: 200px;
+ 				width: 100%;
+  				height: 100%;
+  			}
+  		}
+  	}
+}
