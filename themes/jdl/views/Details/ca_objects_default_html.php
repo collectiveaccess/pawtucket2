@@ -152,7 +152,7 @@ if($show_nav){
 									}
 								?>
 							{{{<ifnotdef code="ca_objects.rights.statement">
-								<ifdef code="ca_objects.rights.copyright_logo">{{{{^ca_objects.rights.copyright_logo}}}<ifdef code="ca_objects.rights.rights_holder"><br/></ifdef></ifdef>
+								<ifdef code="ca_objects.rights.copyright_logo">{ca_objects.rights.copyright_logo<ifdef code="ca_objects.rights.rights_holder"><br/></ifdef></ifdef>
 							</ifnotdef>}}}
 							{{{<ifdef code="ca_objects.rights.rights_holder">Rights Holder: {{{^ca_objects.rights.rights_holder</ifdef>}}}
 						</dd>
