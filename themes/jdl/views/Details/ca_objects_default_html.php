@@ -146,15 +146,15 @@ if($show_nav){
 ?>
 						<dt><?= _t('Rights'); ?></dt>
 						<dd>
-							<ifdef code="ca_objects.rights.statement">
 								<?php
-									print "<div class='img-fluid w-25'><a href='".$cc_rights_url."' target='_blank'>".$cc_rights_icon."</a></div>";
+									if($t_object->get('ca_objects.rights.statement')) { 
+										print "<div class='img-fluid w-25'><a href='".$cc_rights_url."' target='_blank'>".$cc_rights_icon."</a></div>";
+									}
 								?>
-							</ifdef>
-							<ifnotdef code="ca_objects.rights.statement">
+							{{{<ifnotdef code="ca_objects.rights.statement">
 								<ifdef code="ca_objects.rights.copyright_logo">{{{{^ca_objects.rights.copyright_logo}}}<ifdef code="ca_objects.rights.rights_holder"><br/></ifdef></ifdef>
-							</ifnotdef>
-							<ifdef code="ca_objects.rights.rights_holder">Rights Holder: {{{^ca_objects.rights.rights_holder}}}</ifdef>
+							</ifnotdef>}}}
+							{{{<ifdef code="ca_objects.rights.rights_holder">Rights Holder: {{{^ca_objects.rights.rights_holder</ifdef>}}}
 						</dd>
 					<?php } ?>
 					{{{<ifdef code="ca_objects.citation">
