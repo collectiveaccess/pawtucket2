@@ -166,7 +166,9 @@ $top_level_collection_id = array_shift($t_item->get('ca_collections.hierarchy.co
 <?php				
 	}									
 ?>				
-{{{<ifcount code="ca_objects" min="1">
+<?php
+	if($t_item->get('ca_objects.object_id')) { 
+?>
 <div class="row mt-4">
 	<div class="col-sm-12 col-md-6"><h2 class="fs-3">Related Objects</h2></div>
 	<div class="col-sm-12 col-md-6 text-md-end"><?php print caNavLink($this->request, 'Browse All', 'btn btn-primary', '', 'Browse', 'objects', array('facet' => 'collection_facet', 'id' => $t_item->get("ca_collections.collection_id"), '_advanced' => 0)); ?></div>
@@ -178,4 +180,7 @@ $top_level_collection_id = array_shift($t_item->get('ca_collections.hierarchy.co
 	<div hx-trigger='load' hx-swap='outerHTML' hx-get="<?php print caNavUrl($this->request, '', 'Search', 'objects', array('search' => 'ca_collections.collection_id:'.$t_item->get("ca_collections.collection_id"), '_advanced' => 0)); ?>">
 		<div class="spinner-border htmx-indicator m-3" role="status" class="text-center"><span class="visually-hidden">Loading...</span></div>
 	</div>
-</ifcount>}}}
+</ifcount>
+<?php
+	}
+

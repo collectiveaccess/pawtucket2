@@ -125,10 +125,12 @@ $map_options = $this->getVar('mapOptions') ?? [];
 			</dl>}}}					
 		</div>
 	</div>
-{{{<ifcount code="ca_objects" min="1">
+<?php
+	if($t_item->get('ca_objects.object_id')) { 
+?>
 	<div class="row mt-4">
 		<div class="col-sm-12 col-md-6"><h2 class="fs-3">Related Objects</h2></div>
-		<div class="col-sm-12 col-md-6 text-md-end"><?php print caNavLink($this->request, 'Browse All', 'btn btn-primary', '', 'Browse', 'objects', array('facet' => 'entity_facet', 'id' => $t_item->get("ca_entities.entity_id"), '_advanced' => 0)); ?></div>
+		<div class="col-sm-12 col-md-6 text-md-end"><?= caNavLink($this->request, 'Browse All', 'btn btn-primary', '', 'Browse', 'objects', array('facet' => 'entity_facet', 'id' => $t_item->get("ca_entities.entity_id"), '_advanced' => 0)); ?></div>
 	</div>
 	<div class="row">
 		<div class="col-12"><hr/></div>
@@ -138,4 +140,7 @@ $map_options = $this->getVar('mapOptions') ?? [];
 			<div class="spinner-border htmx-indicator m-3" role="status" class="text-center"><span class="visually-hidden">Loading...</span></div>
 		</div>
 	</div>
-</ifcount>}}}
+</ifcount>
+<?php
+	}
+?>

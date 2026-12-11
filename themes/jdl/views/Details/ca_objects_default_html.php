@@ -99,49 +99,50 @@ if($show_nav){
 		</div>
 		<div class="col-md-6 mb-5">
 			<div class="bg-light py-3 px-4 mb-3 h-100"><!-- height is to make the gray background of box same height as the containing row -->			
-				{{{<dl class="mb-0">
-					<ifdef code="ca_objects.serial_name">
+				<dl class="mb-0">
+					{{{<ifdef code="ca_objects.serial_name">
 						<dt><?= _t('Serial Name'); ?></dt>
 						<dd>^ca_objects.serial_name</dd>
-					</ifdef>
-					<ifdef code="ca_objects.vol_issue">
+					</ifdef>}}}
+					{{{<ifdef code="ca_objects.vol_issue">
 						<dt><?= _t('Volume-Issue'); ?></dt>
 						<dd>^ca_objects.vol_issue</dd>
-					</ifdef>
-					<ifdef code="ca_objects.ephemera_type">
+					</ifdef>}}}
+					{{{<ifdef code="ca_objects.ephemera_type">
 						<dt><?= _t('Ephemera Type'); ?></dt>
 						<dd>^ca_objects.ephemera_type</dd>
-					</ifdef>
-					<ifdef code="ca_objects.extent_medium">
+					</ifdef>}}}
+					{{{<ifdef code="ca_objects.extent_medium">
 						<dt><?= _t('Extent and Medium'); ?></dt>
 						<dd>^ca_objects.extent_medium</dd>
-					</ifdef>
-					<ifdef code="ca_objects.dimensions.height|ca_objects.dimensions.width|ca_objects.dimensions.depth">
+					</ifdef>}}}
+					{{{<ifdef code="ca_objects.dimensions.height|ca_objects.dimensions.width|ca_objects.dimensions.depth">
 						<dt><?= _t('Dimensions'); ?></dt>
 						<dd>
 							<ifdef code="ca_objects.dimensions.height">^ca_objects.dimensions.height<ifdef code="ca_objects.dimensions.width|ca_objects.dimensions.depth"> X </ifdef></ifdef>
 							<ifdef code="ca_objects.dimensions.width">^ca_objects.dimensions.width<ifdef code="ca_objects.dimensions.depth"> X </ifdef></ifdef>
 							<ifdef code="ca_objects.dimensions.depth">^ca_objects.dimensions.depth</ifdef>
 						</dd>
-					</ifdef>
-					<ifdef code="ca_objects.description">
+					</ifdef>}}}
+					{{{<ifdef code="ca_objects.description">
 						<dt><?= _t('Scope and Content'); ?></dt>
 						<dd>^ca_objects.description</dd>
-					</ifdef>
-					<ifdef code="ca_objects.date.date_value">
+					</ifdef>}}}
+					{{{<ifdef code="ca_objects.date.date_value">
 						<dt><?= _t('Date'); ?></dt>
 						<dd>^ca_objects.date.date_value<ifdef code="ca_objects.date.date_type"> (^ca_objects.date.date_type)</ifdef></dd>
-					</ifdef>
+					</ifdef>}}}
 					<?= $this->render("Details/snippets/related_entities_by_rel_type_html.php"); ?>
-					<ifdef code="ca_objects.language">
+					{{{<ifdef code="ca_objects.language">
 						<dt><?= _t('Ephemera Language'); ?></dt>
 						<dd>^ca_objects.language</dd>
-					</ifdef>
+					</ifdef>}}}
 					<ifdef code="ca_objects.rights.copyright_logo|ca_objects.rights.rights_holder|ca_objects.rights.statement">
 <?php
-	$vo_cc_rights_list = new ca_list_items($t_object->get("ca_objects.rights.statement"));
-	$cc_rights_icon = $vo_cc_rights_list->get("ca_list_items.icon.original");
-	$cc_rights_url = $vo_cc_rights_list->get("ca_list_items.item_value");
+					if($t_object->get('ca_objects.rights.copyright_logo') || $t_object->get('ca_objects.rights.rights_holder') || $t_object->get('ca_objects.rights.statement') || ) {
+						$vo_cc_rights_list = new ca_list_items($t_object->get("ca_objects.rights.statement"));
+						$cc_rights_icon = $vo_cc_rights_list->get("ca_list_items.icon.original");
+						$cc_rights_url = $vo_cc_rights_list->get("ca_list_items.item_value");
 ?>
 						<dt><?= _t('Rights'); ?></dt>
 						<dd>
@@ -155,11 +156,11 @@ if($show_nav){
 							</ifnotdef>
 							<ifdef code="ca_objects.rights.rights_holder">Rights Holder: ^ca_objects.rights.rights_holder</ifdef>
 						</dd>
-					</ifdef>
-					<ifdef code="ca_objects.citation">
+					<?php } ?>
+					{{{<ifdef code="ca_objects.citation">
 						<dt><?= _t('Preferred Citation'); ?></dt>
 						<dd>^ca_objects.citation</dd>
-					</ifdef>
+					</ifdef>}}}
 <?php
 					if($t_object->get("ca_objects.tgm_terms")){
 						if($links = caGetBrowseLinks($t_object, 'ca_objects.tgm_terms', ['template' => '<l>^ca_objects.tgm_terms</l>', 'linkTemplate' => '^LINK'])) {
@@ -187,15 +188,15 @@ if($show_nav){
 					}
 
 ?>					
-					<ifcount code="ca_collections" min="1">
+					{{{<ifcount code="ca_collections" min="1">
 						<dt><ifcount code="ca_collections" min="1" max="1"><?= _t('Related Collection'); ?></ifcount><ifcount code="ca_collections" min="2"><?= _t('Related Collections'); ?></ifcount></dt>
 						<unit relativeTo="ca_collections" delimiter=""><dd><unit relativeTo="ca_collections.hierarchy" delimiter="<span aria-hidden='true'> > </span>"><l>^ca_collections.preferred_labels.name</l></unit></dd></unit>
-					</ifcount>
+					</ifcount>{{{
 		
-					<ifcount code="ca_places" min="1">
+					{{{<ifcount code="ca_places" min="1">
 						<dt><ifcount code="ca_places" min="1" max="1"><?= _t('Related Place'); ?></ifcount><ifcount code="ca_places" min="2"><?= _t('Related Places'); ?></ifcount></dt>
 						<unit relativeTo="ca_places" delimiter=""><dd><l>^ca_places.preferred_labels</l> (^relationship_typename)</dd></unit>
-					</ifcount>
+					</ifcount>{{{
 				</dl>}}}
 				<div><div id="map" class="map">{{{map}}}</div></div>
 			</div>
