@@ -25,7 +25,6 @@
  *
  * ----------------------------------------------------------------------
  */
- 
 $t_item = 		$this->getVar("item");
 $access_values = 	$this->getVar("access_values");
 $options = 			$this->getVar("config_options");
@@ -38,6 +37,12 @@ $copy_link_enabled = 	$this->getVar("copyLinkEnabled");
 $id =				$t_item->get('ca_entities.entity_id');
 $show_nav = 		($this->getVar("previousLink") || $this->getVar("resultsLink") || $this->getVar("nextLink")) ? true : false;
 $map_options = $this->getVar('mapOptions') ?? [];
+
+# Set dynamic content
+$this->setVar('~~~browse_all_link~~~', caNavLink($this->request, 'Browse All', 'btn btn-light ms-3 mt-n3', '', 'Browse', 'files', array('facet' => 'entity_school_facet', 'id' => $t_item->get("ca_entities.entity_id"), 'view' => 'images')));
+$this->setVar('~~~related_content_url~~~', caNavUrl($this->request, '', 'Browse', 'files', array('facet' => 'entity_school_facet', 'id' => $t_item->get("ca_entities.entity_id"), 'view' => 'images', 'sort' => 'Identifier')));
+
+
 ?>
 <script>
 	pawtucketUIApps['geoMapper'] = <?= json_encode($map_options); ?>;
@@ -132,13 +137,13 @@ $map_options = $this->getVar('mapOptions') ?? [];
 </ifcount>}}}
 {{{<ifcount code="ca_collections" restrictToTypes="file" min="1" restrictToSources="SRSC">
 	<div class="row">
-		<div class="col"><h2 class="d-inline">Related Files</h2> <?php print caNavLink($this->request, 'Browse All', 'btn btn-light ms-3 mt-n3', '', 'Browse', 'files', array('facet' => 'entity_school_facet', 'id' => $t_item->get("ca_entities.entity_id"), 'view' => 'images')); ?></div>
+		<div class="col"><h2 class="d-inline">Related Files</h2> ~~~browse_all_link~~~</div>
 	</div>
 	<div class="row">
 		<div class="col"><hr></div>
 	</div>
 	<div class="row" id="browseResultsContainer">	
-		<div hx-trigger='load' hx-swap='outerHTML' hx-get="<?php print caNavUrl($this->request, '', 'Browse', 'files', array('facet' => 'entity_school_facet', 'id' => $t_item->get("ca_entities.entity_id"), 'view' => 'images', 'sort' => 'Identifier')); ?>">
+		<div hx-trigger='load' hx-swap='outerHTML' hx-get="~~~related_content_url~~~">
 			<div class="spinner-border htmx-indicator m-3" role="status" class="text-center"><span class="visually-hidden">Loading...</span></div>
 		</div>
 	</div>

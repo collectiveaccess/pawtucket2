@@ -109,17 +109,17 @@ $top_level_collection_id = array_shift($t_item->get('ca_collections.hierarchy.co
 </ifdef>}}}
 	<div class="row row-cols-1 row-cols-md-2 mb-4">
 		<div class="col">				
-			{{{<dl class="mb-0">
-				<ifdef code="ca_collections.parent_id">
+			<dl class="mb-0">
+				{{{<ifdef code="ca_collections.parent_id">
 					<dt>Part of</dt>
 					<dd><unit relativeTo="ca_collections.hierarchy" delimiter=" &gt; "><l>^ca_collections.preferred_labels.name</l></unit></dd>
-				</ifdef>
+				</ifdef>}}}
 <?php
 					$this->setVar("restrict_to_relationship_types", array("contributor", "creator"));
 					print $this->render("Details/snippets/related_entities_by_rel_type_html.php");
 ?>
 							
-				<ifdef code="ca_collections.date.date_value">
+				{{{<ifdef code="ca_collections.date.date_value">
 					<dt><?= _t('Date'); ?></dt>
 					<unit relativeTo="ca_collections.date" delimiter=" ">
 						<dd>
@@ -191,9 +191,9 @@ $top_level_collection_id = array_shift($t_item->get('ca_collections.hierarchy.co
 					<dd>
 						^ca_collections.rights.rights_note
 					</dd>
-				</ifdef>
+				</ifdef>}}}
 				
-			</dl>}}}
+			</dl>
 <?php
 			if($t_item->get("ca_collections.tk_permissions.tk_permissions_label")){
 				$t_list_item = new ca_list_items($t_item->get("ca_collections.tk_permissions.tk_permissions_label"));
