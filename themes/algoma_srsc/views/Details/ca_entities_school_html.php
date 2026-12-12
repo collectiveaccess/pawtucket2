@@ -41,7 +41,7 @@ $map_options = $this->getVar('mapOptions') ?? [];
 # Set dynamic content
 $this->setVar('~~~browse_all_link~~~', caNavLink($this->request, 'Browse All', 'btn btn-light ms-3 mt-n3', '', 'Browse', 'files', array('facet' => 'entity_school_facet', 'id' => $t_item->get("ca_entities.entity_id"), 'view' => 'images')));
 $this->setVar('~~~related_content_url~~~', caNavUrl($this->request, '', 'Browse', 'files', array('facet' => 'entity_school_facet', 'id' => $t_item->get("ca_entities.entity_id"), 'view' => 'images', 'sort' => 'Identifier')));
-
+$this->setVar('~~~related_collections~~~', caNavLink($this->request, 'Browse All', 'btn btn-light ms-3 mt-n3', '', 'Browse', 'collections_non_files', array('facet' => 'entity_facet', 'id' => $t_item->get("ca_entities.entity_id"))));
 
 ?>
 <script>
@@ -131,7 +131,7 @@ $this->setVar('~~~related_content_url~~~', caNavUrl($this->request, '', 'Browse'
 	</div>
 {{{<ifcount code="ca_collections" excludeTypes="file" min="1" restrictToSources="SRSC">
 	<dl class="row">
-		<dt class="col-12 mt-3 mb-2"><H2 class="d-inline"><?= _t('Related Collections, Sous-Fonds, & Series'); ?></H2> <ifcount code="ca_collections" excludeTypes="file" min="9" restrictToSources="SRSC"><?php print caNavLink($this->request, 'Browse All', 'btn btn-light ms-3 mt-n3', '', 'Browse', 'collections_non_files', array('facet' => 'entity_facet', 'id' => $t_item->get("ca_entities.entity_id"))); ?></ifcount></dt>
+		<dt class="col-12 mt-3 mb-2"><H2 class="d-inline"><?= _t('Related Collections, Sous-Fonds, & Series'); ?></H2> <ifcount code="ca_collections" excludeTypes="file" min="9" restrictToSources="SRSC">~~~related_collections~~~</ifcount></dt>
 		<unit relativeTo="ca_collections" excludeTypes="file" unique="1" delimiter="" limit="8" restrictToSources="SRSC"><dd class="col-12 col-sm-6 col-md-4 col-lg-3 mb-4 text-center"><l class="pt-3 pb-4 d-flex align-items-center justify-content-center bg-body-tertiary h-100 w-100 text-black px-2">^ca_collections.preferred_labels</l></dd></unit>
 	</dl>
 </ifcount>}}}

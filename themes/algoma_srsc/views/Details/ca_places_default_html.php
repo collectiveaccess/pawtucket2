@@ -37,6 +37,11 @@ $copy_link_enabled = 	$this->getVar("copyLinkEnabled");
 $id =				$t_item->get('ca_places.place_id');
 $show_nav = 		($this->getVar("previousLink") || $this->getVar("resultsLink") || $this->getVar("nextLink")) ? true : false;
 $map_options = $this->getVar('mapOptions') ?? [];
+
+$this->setVar('~~~browse_non_files~~~', caNavLink($this->request, 'Browse All', 'btn btn-light ms-3 mt-n3', '', 'Browse', 'collections_non_files', array('facet' => 'place_facet', 'id' => $t_item->get("ca_places.place_id"))));
+$this->setVar('~~~related_files_link~~~', caNavLink($this->request, 'Browse All', 'btn btn-light ms-3 mt-n3', '', 'Browse', 'files', array('facet' => 'place_facet', 'id' => $t_item->get("ca_places.place_id"), 'view' => 'images')));
+$this->setVar('~~~related_places~~~', caNavUrl($this->request, '', 'Browse', 'files', array('facet' => 'place_facet', 'id' => $t_item->get("ca_places.place_id"), 'view' => 'images', 'sort' => 'Identifier')));
+
 ?>
 <script>
 	pawtucketUIApps['geoMapper'] = <?= json_encode($map_options); ?>;
@@ -102,19 +107,19 @@ $map_options = $this->getVar('mapOptions') ?? [];
 	</div>
 {{{<ifcount code="ca_collections" excludeTypes="file" min="1" restrictToSources="SRSC">
 	<dl class="row">
-		<dt class="col-12 mt-3 mb-2"><H2 class="d-inline"><?= _t('Related Collections, Sous-Fonds, & Series'); ?></H2> <ifcount code="ca_collections" excludeTypes="file" min="9" restrictToSources="SRSC"><?php print caNavLink($this->request, 'Browse All', 'btn btn-light ms-3 mt-n3', '', 'Browse', 'collections_non_files', array('facet' => 'place_facet', 'id' => $t_item->get("ca_places.place_id"))); ?></ifcount></dt>
+		<dt class="col-12 mt-3 mb-2"><H2 class="d-inline"><?= _t('Related Collections, Sous-Fonds, & Series'); ?></H2> <ifcount code="ca_collections" excludeTypes="file" min="9" restrictToSources="SRSC">~~~browse_non_files~~~</ifcount></dt>
 		<unit relativeTo="ca_collections" excludeTypes="file" unique="1" delimiter="" limit="8" restrictToSources="SRSC"><dd class="col-12 col-sm-6 col-md-4 col-lg-3 mb-4 text-center"><l class="pt-3 pb-4 d-flex align-items-center justify-content-center bg-body-tertiary h-100 w-100 text-black px-2">^ca_collections.preferred_labels</l></dd></unit>
 	</dl>
 </ifcount>}}}
 {{{<ifcount code="ca_collections" restrictToTypes="file" min="1" restrictToSources="SRSC">
 	<div class="row">
-		<div class="col"><h2 class="d-inline">Related Files</h2> <?php print caNavLink($this->request, 'Browse All', 'btn btn-light ms-3 mt-n3', '', 'Browse', 'files', array('facet' => 'place_facet', 'id' => $t_item->get("ca_places.place_id"), 'view' => 'images')); ?></div>
+		<div class="col"><h2 class="d-inline">Related Files</h2> ~~~related_files_link~~~</div>
 	</div>
 	<div class="row">
 		<div class="col"><hr></div>
 	</div>
 	<div class="row" id="browseResultsContainer">	
-		<div hx-trigger='load' hx-swap='outerHTML' hx-get="<?php print caNavUrl($this->request, '', 'Browse', 'files', array('facet' => 'place_facet', 'id' => $t_item->get("ca_places.place_id"), 'view' => 'images', 'sort' => 'Identifier')); ?>">
+		<div hx-trigger='load' hx-swap='outerHTML' hx-get="~~~related_places~~~">
 			<div class="spinner-border htmx-indicator m-3" role="status" class="text-center"><span class="visually-hidden">Loading...</span></div>
 		</div>
 	</div>

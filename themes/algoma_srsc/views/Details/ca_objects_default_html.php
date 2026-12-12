@@ -46,6 +46,7 @@ $media_options = array_merge($media_options, [
 # Set dynamic content
 $this->setVar("restrict_to_relationship_types", array("contributor", "creator"));
 $this->setVar('~~~entities_by_rel_type~~~', $this->render("Details/snippets/related_entities_by_rel_type_html.php"));
+
 ?>
 <script>
 	pawtucketUIApps['geoMapper'] = <?= json_encode($map_options); ?>;
@@ -112,8 +113,8 @@ if($t_object->get("ca_objects.content_warning.check", array("convertCodesToDispl
 								<dt><ifcount code="ca_collections" min="1" restrict_to_relationship_types="part_of"><?= _t('Part of'); ?></ifcount></dt>
 								<unit relativeTo="ca_collections" delimiter="" restrict_to_relationship_types="part_of"><dd><unit relativeTo="ca_collections.hierarchy" delimiter=" ➔ "><l>^ca_collections.preferred_labels.name</l></unit></dd></unit>
 							</ifcount>
-							
-			 				~~~entities_by_rel_type~~~
+								
+							~~~entities_by_rel_type~~~
 										
 							<ifdef code="ca_objects.date.date_value">
 								<dt><?= _t('Date'); ?></dt>
