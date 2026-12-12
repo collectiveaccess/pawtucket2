@@ -46,6 +46,7 @@ $media_options = array_merge($media_options, [
 $this->setVar("restrict_to_relationship_types", array("contributor", "creator"));
 $this->setVar('~~~entities_by_rel_type~~~', $this->render("Details/snippets/related_entities_by_rel_type_html.php"));
 $this->setVar('~~~related_content_url~~~', caNavUrl($this->request, '', 'Search', 'files', array('search_refine' => 'ca_collections.parent_id:'.$t_item->get("ca_collections.collection_id"), 'sort' => 'Identifier', '_advanced' => 0)));
+$this->setVar('~~~media_viewer~~~', $this->getVar('media_viewer'));
 
 # --- get collections configuration
 $collections_config = caGetCollectionsConfig();
@@ -117,7 +118,7 @@ $top_level_collection_id = array_shift($t_item->get('ca_collections.hierarchy.co
 {{{<ifdef code="ca_object_representations.media.large">
 	<div class="row justify-content-center mb-3 py-3 bg-light">
 		<div class="col-sm-12 col-md-6 bg-white">
-			<div><{{{media_viewer}}}</div>
+			<div>~~~media_viewer~~~</div>
 		</div>
 	</div>
 </ifdef>}}}
