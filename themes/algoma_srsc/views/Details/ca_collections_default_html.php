@@ -50,6 +50,12 @@ if($collections_config->get("do_not_display_collection_browser")){
 }
 # --- get the collection hierarchy parent to use for exportin finding aid
 $top_level_collection_id = array_shift($t_item->get('ca_collections.hierarchy.collection_id', array("returnWithStructure" => true)));
+
+# Set dynamic content
+$this->setVar("restrict_to_relationship_types", array("contributor", "creator"));
+$this->setVar('~~~entities_by_rel_type~~~', $this->render("Details/snippets/related_entities_by_rel_type_html.php"));
+$this->setVar('~~~related_content_url~~~', caNavUrl($this->request, '', 'Search', 'files', array('search_refine' => 'ca_collections.parent_id:'.$t_item->get("ca_collections.collection_id"), 'sort' => 'Identifier', '_advanced' => 0)));
+
 ?>
 <script>
 	pawtucketUIApps['mediaViewerManager'] = <?= json_encode($media_options); ?>;
@@ -109,17 +115,15 @@ $top_level_collection_id = array_shift($t_item->get('ca_collections.hierarchy.co
 </ifdef>}}}
 	<div class="row row-cols-1 row-cols-md-2 mb-4">
 		<div class="col">				
-			<dl class="mb-0">
-				{{{<ifdef code="ca_collections.parent_id">
+			{{{<dl class="mb-0">
+				<ifdef code="ca_collections.parent_id">
 					<dt>Part of</dt>
 					<dd><unit relativeTo="ca_collections.hierarchy" delimiter=" &gt; "><l>^ca_collections.preferred_labels.name</l></unit></dd>
-				</ifdef>}}}
-<?php
-					$this->setVar("restrict_to_relationship_types", array("contributor", "creator"));
-					print $this->render("Details/snippets/related_entities_by_rel_type_html.php");
-?>
+				</ifdef>
+				
+				~~~entities_by_rel_type~~~
 							
-				{{{<ifdef code="ca_collections.date.date_value">
+				<ifdef code="ca_collections.date.date_value">
 					<dt><?= _t('Date'); ?></dt>
 					<unit relativeTo="ca_collections.date" delimiter=" ">
 						<dd>
@@ -191,9 +195,9 @@ $top_level_collection_id = array_shift($t_item->get('ca_collections.hierarchy.co
 					<dd>
 						^ca_collections.rights.rights_note
 					</dd>
-				</ifdef>}}}
+				</ifdef>
 				
-			</dl>
+			</dl>}}}
 <?php
 			if($t_item->get("ca_collections.tk_permissions.tk_permissions_label")){
 				$t_list_item = new ca_list_items($t_item->get("ca_collections.tk_permissions.tk_permissions_label"));
@@ -272,7 +276,7 @@ $top_level_collection_id = array_shift($t_item->get('ca_collections.hierarchy.co
 	<div class="col"><h2>Files in this ^ca_collections.type_id</h2><hr/></div>
 </div>
 <div class="row" id="browseResultsContainer">	
-	<div hx-trigger='load' hx-swap='outerHTML' hx-get="<?php print caNavUrl($this->request, '', 'Search', 'files', array('search_refine' => 'ca_collections.parent_id:'.$t_item->get("ca_collections.collection_id"), 'sort' => 'Identifier', '_advanced' => 0)); ?>">
+	<div hx-trigger='load' hx-swap='outerHTML' hx-get="~~~related_content_url~~~">
 		<div class="spinner-border htmx-indicator m-3" role="status" class="text-center"><span class="visually-hidden">Loading...</span></div>
 	</div>
 </ifcount>}}}
