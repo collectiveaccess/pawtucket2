@@ -117,7 +117,7 @@ $top_level_collection_id = array_shift($t_item->get('ca_collections.hierarchy.co
 {{{<ifdef code="ca_object_representations.media.large">
 	<div class="row justify-content-center mb-3 py-3 bg-light">
 		<div class="col-sm-12 col-md-6 bg-white">
-			<div><?= $this->getVar("media_viewer"); ?></div>
+			<div><{{{media_viewer}}}</div>
 		</div>
 	</div>
 </ifdef>}}}
