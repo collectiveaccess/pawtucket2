@@ -114,10 +114,16 @@
 <?php
 	}
 ?>
-		<div class="form-group">
-			<button type="submit" class="btn btn-default"><?= _t("Send"); ?></button>
-		</div><!-- end form-group -->
-		<input type="hidden" name="sum" value="<?= $vn_sum; ?>">
+		<div class="row">
+			<div class="col-lg-1"></div>
+			<div class="col-md-10">
+				<div class="form-group">
+					<button type="submit" class="btn btn-default"><?= _t("Send"); ?></button>
+				</div><!-- end form-group -->
+				<input type="hidden" name="sum" value="<?= $vn_sum; ?>">
+			</div>
+			<div class="col-lg-1"></div>
+		</div>
 	</form>
 	
 </div><!-- end col --></div><!-- end row -->
