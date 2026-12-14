@@ -68,7 +68,7 @@ class WLPlugBanHammerUserAgent Extends BaseBanHammerPlugin  {
 		if(isset($ip_to_ua[$ip]) && ($ip_to_ua[$ip] !== $request_useragent) && !($config['disableUAChangeBan'] ?? false)) {
 			if($log) { $log->logInfo(_t('[BanHammer::UserAgent] Banned ip %1 because user agent changed from %2 to %3', $ip, $ip_to_ua[$ip], $request_useragent)); }
 			self::setDetails(['details' => _t('User agent changed from %1 to %2', $ip_to_ua[$ip], $request_useragent)]);
-			return 1.0;
+			return 2.0;		// permanent ban
 		}
 		$ip_to_ua[$ip] = $request_useragent;
 		if(sizeof($ip_to_ua) > 10000) {
@@ -86,14 +86,14 @@ class WLPlugBanHammerUserAgent Extends BaseBanHammerPlugin  {
 			if (preg_match("!{$u}!i", $request_useragent)) {
 				if($log) { $log->logInfo(_t('[BanHammer::UserAgent] Banned ip %1 because user agent %2 is on condemned list', $ip, $request_useragent)); }
 				self::setDetails(['details' => _t('User agent %1 is on condemned list', $request_useragent)]);
-				return 2.0;
+				return 2.0;		// permanent ban
 			}
 		}
 		foreach($banned_useragents as $u) {
 			if (preg_match("!{$u}!i", $request_useragent)) {
 				if($log) { $log->logInfo(_t('[BanHammer::UserAgent] Banned ip %1 because user agent %2 is on ban list', $ip, $request_useragent)); }
 				self::setDetails(['details' => _t('User agent %1 is on ban list', $request_useragent)]);
-				return 1.0;
+				return 1.0;		// temporary ban
 			}
 		}
 		
@@ -101,7 +101,7 @@ class WLPlugBanHammerUserAgent Extends BaseBanHammerPlugin  {
 		if($cd->isCrawler($_SERVER["HTTP_USER_AGENT"])) {
 			if($log) { $log->logInfo(_t('[BanHammer::UserAgent] Banned ip %1 because user agent %2 is on CrawlerDetect list', $ip, $request_useragent)); }
 			self::setDetails(['details' => _t('User agent %1 is on CrawlerDetect list', $request_useragent)]);
-			return 1.0;
+			return 1.0;		// temporary ban
 		}
 		
 		return 0;
