@@ -48,6 +48,7 @@ class WLPlugBanHammerUserAgent Extends BaseBanHammerPlugin  {
 		self::init($request, $options);
 		$config = self::$config->get('plugins.UserAgent');
 		$banned_useragents = caGetOption('banned_useragents', $config, []);
+		$condemned_useragents = caGetOption('condemned_useragents', $config, []);
 		
 		$request_useragent = $_SERVER["HTTP_USER_AGENT"];
 		$ip = RequestHTTP::ip();
@@ -86,6 +87,13 @@ class WLPlugBanHammerUserAgent Extends BaseBanHammerPlugin  {
 				if($log) { $log->logInfo(_t('[BanHammer::UserAgent] Banned ip %1 because user agent %2 is on ban list', $ip, $request_useragent)); }
 				self::setDetails(['details' => _t('User agent %1 is on ban list', $request_useragent)]);
 				return 1.0;
+			}
+		}
+		foreach($condemned_useragents as $u) {
+			if (preg_match("!{$u}!i", $request_useragent)) {
+				if($log) { $log->logInfo(_t('[BanHammer::UserAgent] Banned ip %1 because user agent %2 is on condemned list', $ip, $request_useragent)); }
+				self::setDetails(['details' => _t('User agent %1 is on condemned list', $request_useragent)]);
+				return 2.0;
 			}
 		}
 		
