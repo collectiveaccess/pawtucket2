@@ -7,7 +7,7 @@
  * ----------------------------------------------------------------------
  *
  * Software by Whirl-i-Gig (http://www.whirl-i-gig.com)
- * Copyright 2024 Whirl-i-Gig
+ * Copyright 2024-2026 Whirl-i-Gig
  *
  * For more information visit http://www.CollectiveAccess.org
  *
@@ -27,6 +27,7 @@
  */
 if($this->request->isAjax()) { return; }
 $errors = $this->getVar('errors');
+$ban = $this->getVar('ban');
 
 if(is_array($errors)) {
 	foreach($errors as $e) {
@@ -36,7 +37,7 @@ if(is_array($errors)) {
 ?>
 <?= caFormTag($this->request, 'confirm', 'banCaptcha', 'Ban', 'post', 'multipart/form-data', '_top', ['disableUnsavedChangesWarning' => true]); ?>
 <?php
-	if(defined("__CA_GOOGLE_RECAPTCHA_KEY__") && __CA_GOOGLE_RECAPTCHA_KEY__){
+	if(defined("__CA_GOOGLE_RECAPTCHA_KEY__") && __CA_GOOGLE_RECAPTCHA_KEY__ && ($ban !== 'PERM')){
 ?>
 		<script type="text/javascript">
 			var gCaptchaRender = function(){
