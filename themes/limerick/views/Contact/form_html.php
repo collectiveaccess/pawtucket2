@@ -34,7 +34,8 @@
 	if($pn_id && $t_item->getPrimaryKey()){
 ?>
 		<div class="row">
-			<div class="col-sm-12">
+			<div class="col-lg-1"></div>
+			<div class="col-sm-10">
 				<p><b>Title: </b><?= $vs_name; ?>
 				<br/><b>Regarding this URL: </b><a href="<?= $vs_url; ?>" class="purpleLink"><?= $vs_url; ?></a>
 				</p>
@@ -46,12 +47,14 @@
 				<hr/><br/><br/>
 	
 			</div>
+			<div class="col-lg-1"></div>
 		</div>
 <?php
 	}
 ?>
 		<div class="row">
-			<div class="col-md-9">
+			<div class="col-lg-1"></div>
+			<div class="col-md-10">
 				<div class="row">
 					<div class="col-sm-4">
 						<div class="form-group<?= (($va_errors["name"]) ? " has-error" : ""); ?>">
@@ -80,14 +83,17 @@
 					</div><!-- end col -->
 				</div><!-- end row -->
 			</div><!-- end col -->
+			<div class="col-lg-1"></div>
 		</div><!-- end row -->
 		<div class="row">
-			<div class="col-md-9">
+			<div class="col-lg-1"></div>
+			<div class="col-md-10">
 				<div class="form-group<?= (($va_errors["message"]) ? " has-error" : ""); ?>">
 					<label for="message"><?= _t("Message"); ?></label>
 					<textarea class="form-control input-sm" id="message" name="message" rows="5">{{{message}}}</textarea>
 				</div>
 			</div><!-- end col -->
+			<div class="col-lg-1"></div>
 		</div><!-- end row -->
 <?php
 	if(!$this->request->isLoggedIn() && defined("__CA_GOOGLE_RECAPTCHA_KEY__") && __CA_GOOGLE_RECAPTCHA_KEY__){
