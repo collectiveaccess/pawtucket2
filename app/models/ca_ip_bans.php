@@ -200,7 +200,7 @@ class ca_ip_bans extends BaseModel {
 		$ip = RequestHTTP::ip();
 		if($entries = self::find(['ip_addr' => $ip, 'expires_on' => ['>', time()]], ['returnAs' => 'array'])) {
 			$is_permanent = false;	
-		} elseif($entries = self::find(['ip_addr' => $ip, 'expires_on' => null], ['returnAs' => 'array']) {
+		} elseif($entries = self::find(['ip_addr' => $ip, 'expires_on' => null], ['returnAs' => 'array'])) {
 			$is_permanent = true;
 		}
 		
@@ -310,8 +310,8 @@ class ca_ip_bans extends BaseModel {
 			}
 		}
 		
-		if(!($entries = ca_ip_whitelist::find(['ip_addr' => $ip, 'expires_on' => ['>', time()]]], ['returnAs' => 'count']))) {
-			$entries = ca_ip_whitelist::find(['ip_addr' => $ip, 'expires_on' => null, ['returnAs' => 'count']);
+		if(!($entries = ca_ip_whitelist::find(['ip_addr' => $ip, 'expires_on' => ['>', time()]], ['returnAs' => 'count']))) {
+			$entries = ca_ip_whitelist::find(['ip_addr' => $ip, 'expires_on' => null], ['returnAs' => 'count']);
 		}
 		if($entries > 0) {
 			return true;
