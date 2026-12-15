@@ -62,7 +62,6 @@
 			<div class="row">
 				<div class="col-sm-12 footerPartnerLogos">
 					<a href="https://www.aartselaar.be/" target="_blank"><?php print caGetThemeGraphic($this->request, 'logos/Aartselaar.png'); ?></a> 
-					<a href="https://www.borsbeek.be/" target="_blank"><?php print caGetThemeGraphic($this->request, 'logos/Borsbeek.png'); ?></a>
 					<a href="https://www.edegem.be/" target="_blank"><?php print caGetThemeGraphic($this->request, 'logos/Edegembaseline.png'); ?></a>
 					<a href="https://www.hove.be/" target="_blank"><?php print caGetThemeGraphic($this->request, 'logos/hove_logo-cymk.jpg'); ?></a> 
 					<a href="https://www.kontich.be/" target="_blank"><?php print caGetThemeGraphic($this->request, 'logos/Kontich.png'); ?></a>
@@ -74,14 +73,7 @@
 			
 			</div>
 		</footer><!-- end footer -->
-<?php
-	//
-	// Output HTML for debug bar
-	//
-	if(Debug::isEnabled()) {
-		print Debug::$bar->getJavascriptRenderer()->render();
-	}
-?>
+
 	
 		<?php print TooltipManager::getLoadHTML(); ?>
 		<div id="caMediaPanel" role="complementary"> 

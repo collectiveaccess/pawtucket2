@@ -7,7 +7,7 @@
  * ----------------------------------------------------------------------
  *
  * Software by Whirl-i-Gig (http://www.whirl-i-gig.com)
- * Copyright 2007-2025 Whirl-i-Gig
+ * Copyright 2007-2026 Whirl-i-Gig
  *
  * For more information visit http://www.CollectiveAccess.org
  *
@@ -56,14 +56,14 @@ class MultipartIDNumber extends IDNumber {
 	}
 	# -------------------------------------------------------
 	/**
-	 * Determine if the specified format and type contain a SERIAL element its last element; that is, that the format and type 
+	 * Determine if the specified format and type contain a SERIAL element as its last element; that is, that the format and type 
 	 * is designed as an auto incrementing sequence with 0 or more prefix elements.
 	 *
 	 * @param string $format A format to test. If omitted the current format is used. [Default is null]
 	 * @param string $type A type to test. If omitted the current type is used. [Default is null]
 	 * @return bool
 	 */
-	public function isSerialFormat($format=null, $type=null) {
+	public function isSerialFormat(?string $format=null, ?string $type=null) : bool{
 		if(!$format) { $format = $this->getFormat(); }
 		if(!$type) { $type = $this->getType(); }
 		$format = mb_strtolower($format);
@@ -71,6 +71,23 @@ class MultipartIDNumber extends IDNumber {
 		
 		if (!$this->isValidType($type, $format)) { $type = '__default__'; }
 		return $this->formatHas('SERIAL', null, $format, $type, ['checkLastElementOnly' => true]);
+	}
+	# -------------------------------------------------------
+	/**
+	 * Determine if the specified format and type contain a PARENT element as its first element.
+	 *
+	 * @param string $format A format to test. If omitted the current format is used. [Default is null]
+	 * @param string $type A type to test. If omitted the current type is used. [Default is null]
+	 * @return bool
+	 */
+	public function isParentFormat(?string $format=null, ?string $type=null) : bool {
+		if(!$format) { $format = $this->getFormat(); }
+		if(!$type) { $type = $this->getType(); }
+		$format = mb_strtolower($format);
+		$type = mb_strtolower($type);
+		
+		if (!$this->isValidType($type, $format)) { $type = '__default__'; }
+		return $this->formatHas('PARENT', 0, $format, $type, []);
 	}
 	# -------------------------------------------------------
 	/**
@@ -84,7 +101,7 @@ class MultipartIDNumber extends IDNumber {
 	 * @param string $type [Default is __default__]
 	 * @return bool
 	 */
-	public function formatIsExtensionOf($format, $type='__default__') {
+	public function formatIsExtensionOf(?string $format, ?string $type='__default__') : bool {
 		$format = mb_strtolower($format);
 		$type = mb_strtolower($type);
 		
@@ -156,7 +173,7 @@ class MultipartIDNumber extends IDNumber {
 		$separator = $this->getSeparator();
 		if ($separator && $this->formatHas('PARENT', 0)) {
 			// starts with PARENT element so explode in reverse since parent value may include separators
-			$v_proc = preg_replace("!^".preg_quote($this->getParentValue(), '!')."!", "_PARENT_", $value);
+			$v_proc = preg_replace("!^".preg_quote($this->getParentValue(), '!')."!", "^PARENT^", $value);
 			$element_vals = explode($separator, $v_proc);
 
 			$i = 0;
@@ -171,7 +188,7 @@ class MultipartIDNumber extends IDNumber {
 				}
 				$i++;
 			}
-			$element_vals = array_map(function($v) { return preg_replace("!^_PARENT_!", '', $v); }, $element_vals);
+			$element_vals = array_map(function($v) { return preg_replace("!^\^PARENT\^!", '', $v); }, $element_vals);
 		} elseif ($separator) {
 			// Standard operation, use specified non-empty separator to split value
 			$element_vals = explode($separator, $value);
@@ -237,11 +254,14 @@ class MultipartIDNumber extends IDNumber {
 		$elements = $this->getElements();
 		if (!is_array($elements)) { return []; }
 
+		$sep = $this->getSeparator();
 		$pv = $this->getParentValue();
-		if((strlen($pv) > 0) && preg_match('!^'.preg_quote($pv, '!').'!u', $value)) {
-			$npv  = preg_replace('!^'.preg_quote($pv, '!').'!u', '', $value);
-			$element_vals = $this->explodeValue($npv);
-			array_unshift($element_vals, $npv);
+		$element_types = array_values(array_map(function($e) { return $e['type'] ?? null; }, $elements));
+		
+		if((strlen($pv) > 0) && preg_match('!^'.preg_quote($pv.$sep, '!').'!u', $value) && (in_array('PARENT', $element_types, true))) {
+			$npv  = preg_replace('!^'.preg_quote($pv.$sep, '!').'!u', '', $value);
+			$element_vals = $sep ? explode($sep, $npv) : [$npv];
+			array_unshift($element_vals, $pv);
 		} else {
 			$element_vals = $this->explodeValue($value);
 		}
@@ -338,7 +358,7 @@ class MultipartIDNumber extends IDNumber {
 							if(($v < 0) || ($v > 99)){
 								$element_errors[$ename] = _t("%1 must be a valid two-digit year", $info['description']);
 							}
-						} elseif ((($v < 1000) || ($v > ($tmp['year'] + 10))) || ($v != intval($v))) {
+						} elseif (($v != 0) && ((($v < 1000) || ($v > ($tmp['year'] + 10))) || ($v != intval($v)))) {	// Zero is allowed for "uncertain" years
 							$element_errors[$ename] = _t("%1 must be a valid year", $info['description']);
 						}
 					}
@@ -398,7 +418,7 @@ class MultipartIDNumber extends IDNumber {
 		$separator = $this->getSeparator();
 		$elements = $this->getElements();
 		
-		$is_parent = null;
+		$is_parent = $is_serial = null;
 
 		if ($value == null) {
 			$element_vals = [];
@@ -467,6 +487,7 @@ class MultipartIDNumber extends IDNumber {
 						$element_vals[$i] = $element_info['value'];
 						break;
 					case 'SERIAL':
+						$is_serial = true;
 						$element_vals[$i] = $value[$ename] ?? '';
 						break;
 					default:
@@ -493,6 +514,7 @@ class MultipartIDNumber extends IDNumber {
 						$element_vals[$i] = $element_info['value'];
 						break;
 					case 'SERIAL':
+						$is_serial = true;
 						if(!isset($element_vals[$i])) { $element_vals[$i] = ''; }
 						break;
 				}
@@ -531,6 +553,17 @@ class MultipartIDNumber extends IDNumber {
 		
 		if($stub === '') {
 			$field_limit_sql = "{$field} <> ''";
+		} elseif($is_serial) {
+			$enames = array_keys($elements);
+			$index = array_search($ename, $enames);
+			$field_limit_sql = "{$field} REGEXP ?";
+			
+			$l = sizeof($enames);
+			if(($index !== false) && ($index < ($l - 1))) {
+				$params = ['^'.preg_quote($stub.$separator, "!").'[0-9]+'.str_repeat($separator.'[^'.preg_quote($separator, '!').']', $l - $index - 1).'$'];
+			} else {
+				$params = ['^'.preg_quote($stub.$separator, "!").'[0-9]+$'];
+			}
 		} else {
 			$field_limit_sql = "{$field} LIKE ?";
 			$params = [$stub.$separator.'%'];
@@ -686,13 +719,19 @@ class MultipartIDNumber extends IDNumber {
 						$pad_len = $padding - mb_strlen($piece);
 
 						if ($pad_len >= 0) {
-							if (is_numeric($piece)) {
+							if(preg_match("!^([A-Za-z]+)([\d]+)([A-Za-z]+)$!u", $piece, $m)) {
+								$raw_output[] = str_pad(mb_substr($m[1], 0, 4), 4, ' ', STR_PAD_LEFT).str_pad($m[2], 10, 0, STR_PAD_LEFT).str_pad(mb_substr($m[3], 0, 4), 4, ' ', STR_PAD_LEFT);
+							} elseif(preg_match("!^([\d]+)([A-Za-z]+)$!u", $piece, $m)) {
+								$raw_output[] = str_pad($m[1], 10, 0, STR_PAD_LEFT).str_pad(mb_substr($m[2], 0, 4), 4, ' ', STR_PAD_LEFT);
+							} elseif(preg_match("!^([A-Za-z]+)([\d]+)$!u", $piece, $m)) {
+								$raw_output[] = str_pad(mb_substr($m[1], 0, 4), 4, ' ', STR_PAD_LEFT).str_pad($m[2], 10, 0, STR_PAD_LEFT);
+							} elseif (is_numeric($piece)) {
 								$raw_output[] = str_repeat(' ', $pad_len).$matches[1];
 							} else {
 								$raw_output[] = $piece.str_repeat(' ', $pad_len);
 							}
 						} else {
-							$raw_output[] = $piece;
+							$raw_output[] = mb_substr($piece, 0, $padding);
 						}
 					}
 					$output[] = join('', $raw_output); 
@@ -703,6 +742,9 @@ class MultipartIDNumber extends IDNumber {
 					
 					if($allow_prefix = (bool)($element_info['prefix'] ?? null)) {
 						$v = preg_replace("![^0-9]+$!", "", $v);
+					}
+					if($element_info['type'] === 'SERIAL') {
+						$v = (int)$v;
 					}
 					if($prefix) {
 						$tmp = mb_substr($v, mb_strlen($prefix));
@@ -1110,9 +1152,10 @@ class MultipartIDNumber extends IDNumber {
 	 * @return String Identifier from extracted from form and returned as string
 	 */
 	public function htmlFormValue($name, $value=null, $dont_mark_serial_value_as_used=false, $generate_for_search_form=false, $always_generate_serial_values=false) {
-		$tmp = $this->htmlFormValuesAsArray($name, $value, $dont_mark_serial_value_as_used, $generate_for_search_form, $always_generate_serial_values);
+		$tmp = $this->htmlFormValuesAsArray($name, $value, $dont_mark_serial_value_as_used, $generate_for_search_form, $always_generate_serial_values) ?? [];
 		if (!($separator = $this->getSeparator())) { $separator = ''; }
-
+		$last = end($tmp);
+		if(!strlen($last)) { array_pop($tmp); }
 		return (is_array($tmp)) ? join($separator, $tmp) : null;
 	}
 	# -------------------------------------------------------

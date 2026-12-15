@@ -7,7 +7,7 @@
  * ----------------------------------------------------------------------
  *
  * Software by Whirl-i-Gig (http://www.whirl-i-gig.com)
- * Copyright 2011-2024 Whirl-i-Gig
+ * Copyright 2011-2026 Whirl-i-Gig
  *
  * For more information visit http://www.CollectiveAccess.org
  *
@@ -31,7 +31,6 @@
  */
 require_once(__CA_LIB_DIR__.'/Search/Common/Parsers/LuceneSyntaxParser.php');
 require_once(__CA_MODELS_DIR__.'/ca_lists.php');
-
 
 # ---------------------------------------
 /**
@@ -158,7 +157,7 @@ function caSearchLink($po_request, $ps_content, $ps_classname, $ps_table, $ps_se
 	
 	$vs_tag = "<a href='".$vs_url."'";
 	
-	if ($ps_classname) { $vs_tag .= " class='$ps_classname'"; }
+	if ($ps_classname) { $vs_tag .= " class='{$ps_classname}'"; }
 	if (is_array($pa_attributes)) {
 		$vs_tag .= _caHTMLMakeAttributeString($pa_attributes);
 	}
@@ -220,6 +219,7 @@ function caFindControllerNameInfo($controller) {
 		$type_map = [
 			'Search' => caMakeTypeIDList($table, $config->get("{$table}_no_search_for_types")),
 			'SearchAdvanced' => caMakeTypeIDList($table, $config->get("{$table}_no_advanced_search_for_types")),
+			'SearchBuilder' => caMakeTypeIDList($table, $config->get("{$table}_no_search_builder_for_types")),
 			'Browse' => caMakeTypeIDList($table, $config->get("{$table}_no_browse_for_types")),
 		];
 	
@@ -232,6 +232,7 @@ function caFindControllerNameInfo($controller) {
 			'controller_names' => [
 				'Search' => "Search{$table_desc}",
 				'SearchAdvanced' => "Search{$table_desc}Advanced",
+				'SearchBuilder' => "Search{$table_desc}Builder",
 				'Browse' => "Browse{$table_desc}",
 				
 			]
@@ -257,72 +258,73 @@ function caSearchUrl($po_request, $ps_table, $ps_search=null, $pb_return_url_as_
 	}
 	
 	$vb_return_advanced = isset($pa_options['returnAdvanced']) && $pa_options['returnAdvanced'];
+	$vb_return_builder = isset($pa_options['returnBuilder']) && $pa_options['returnBuilder'];
 	
 	switch($ps_table) {
 		case 'ca_objects':
 		case 57:
 			$vs_module = 'find';
-			$vs_controller = ($vb_return_advanced) ? 'SearchObjectsAdvanced' : 'SearchObjects';
+			$vs_controller = ($vb_return_advanced) ? 'SearchObjectsAdvanced' : ($vb_return_builder ? 'SearchObjectsBuilder' : 'SearchObjects');
 			$vs_action = 'Index';
 			break;
 		case 'ca_object_lots':
 		case 51:
 			$vs_module = 'find';
-			$vs_controller = ($vb_return_advanced) ? 'SearchObjectLotsAdvanced' : 'SearchObjectLots';
+			$vs_controller = ($vb_return_advanced) ? 'SearchObjectLotsAdvanced' : ($vb_return_builder ? 'SearchObjectLotsBuilder' : 'SearchObjectLots');
 			$vs_action = 'Index';
 			break;
 		case 'ca_entities':
 		case 20:
 			$vs_module = 'find';
-			$vs_controller = ($vb_return_advanced) ? 'SearchEntitiesAdvanced' : 'SearchEntities';
+			$vs_controller = ($vb_return_advanced) ? 'SearchEntitiesAdvanced' : ($vb_return_builder ? 'SearchEntitiesBuilder' : 'SearchEntities');
 			$vs_action = 'Index';
 			break;
 		case 'ca_places':
 		case 72:
 			$vs_module = 'find';
-			$vs_controller = ($vb_return_advanced) ? 'SearchPlacesAdvanced' : 'SearchPlaces';
+			$vs_controller = ($vb_return_advanced) ? 'SearchPlacesAdvanced' : ($vb_return_builder ? 'SearchPlacesBuilder' : 'SearchPlaces');
 			$vs_action = 'Index';
 			break;
 		case 'ca_occurrences':
 		case 67:
 			$vs_module = 'find';
-			$vs_controller = ($vb_return_advanced) ? 'SearchOccurrencesAdvanced' : 'SearchOccurrences';
+			$vs_controller = ($vb_return_advanced) ? 'SearchOccurrencesAdvanced' : ($vb_return_builder ? 'SearchOccurrencesBuilder' : 'SearchOccurrences');
 			$vs_action = 'Index';
 			break;
 		case 'ca_collections':
 		case 13:
 			$vs_module = 'find';
-			$vs_controller = ($vb_return_advanced) ? 'SearchCollectionsAdvanced' : 'SearchCollections';
+			$vs_controller = ($vb_return_advanced) ? 'SearchCollectionsAdvanced' : ($vb_return_builder ? 'SearchCollectionsBuilder' : 'SearchCollections');
 			$vs_action = 'Index';
 			break;
 		case 'ca_storage_locations':
 		case 89:
 			$vs_module = 'find';
-			$vs_controller = ($vb_return_advanced) ? 'SearchStorageLocationsAdvanced' : 'SearchStorageLocations';
+			$vs_controller = ($vb_return_advanced) ? 'SearchStorageLocationsAdvanced' : ($vb_return_builder ? 'SearchStorageLocationsBuilder' : 'SearchStorageLocations');
 			$vs_action = 'Index';
 			break;
 		case 'ca_list_items':
 		case 33:
 			$vs_module = 'administrate/setup';
-			$vs_controller = ($vb_return_advanced) ? '' : 'Lists';
+			$vs_controller = ($vb_return_advanced) ? '' : ($vb_return_builder ? 'SearchListsBuilder' : 'Lists');
 			$vs_action = 'Index';
 			break;
 		case 'ca_object_representations':
 		case 56:
 			$vs_module = 'find';
-			$vs_controller = ($vb_return_advanced) ? 'SearchObjectRepresentationsAdvanced' : 'SearchObjectRepresentations';
+			$vs_controller = ($vb_return_advanced) ? 'SearchObjectRepresentationsAdvanced' : ($vb_return_builder ? 'SearchObjectRepresentationsBuilder' : 'SearchObjectRepresentations');
 			$vs_action = 'Index';
 			break;
 		case 'ca_representation_annotations':
 		case 82:
 			$vs_module = 'find';
-			$vs_controller = ($vb_return_advanced) ? 'SearchRepresentationAnnotationsAdvanced' : 'SearchRepresentationAnnotations';
+			$vs_controller = ($vb_return_advanced) ? 'SearchRepresentationAnnotationsAdvanced' : ($vb_return_builder ? 'SearchRepresentationAnnotationsBuilder' : 'SearchRepresentationAnnotations');
 			$vs_action = 'Index';
 			break;
 		case 'ca_user_representation_annotations':
 		case 219:
 			$vs_module = 'find';
-			$vs_controller = ($vb_return_advanced) ? 'SearchUserRepresentationAnnotationsAdvanced' : 'SearchUserRepresentationAnnotations';
+			$vs_controller = ($vb_return_advanced) ? 'SearchUserRepresentationAnnotationsAdvanced' : ($vb_return_builder ? 'SearchUserRepresentationAnnotationsBuilder' : 'SearchUserRepresentationAnnotations');
 			$vs_action = 'Index';
 			break;
 		case 'ca_relationship_types':
@@ -334,25 +336,25 @@ function caSearchUrl($po_request, $ps_table, $ps_search=null, $pb_return_url_as_
 		case 'ca_loans':
 		case 133:
 			$vs_module = 'find';
-			$vs_controller = ($vb_return_advanced) ? 'SearchLoansAdvanced' : 'SearchLoans';
+			$vs_controller = ($vb_return_advanced) ? 'SearchLoansAdvanced' : ($vb_return_builder ? 'SearchLoansBuilder' : 'SearchLoans');
 			$vs_action = 'Index';
 			break;
 		case 'ca_movements':
 		case 137:
 			$vs_module = 'find';
-			$vs_controller = ($vb_return_advanced) ? 'SearchMovementsAdvanced' : 'SearchMovements';
+			$vs_controller = ($vb_return_advanced) ? 'SearchMovementsAdvanced' : ($vb_return_builder ? 'SearchMovementsBuilder' : 'SearchMovements');
 			$vs_action = 'Index';
 			break;
 		case 'ca_tours':
 		case 153:
 			$vs_module = 'find';
-			$vs_controller = ($vb_return_advanced) ? 'SearchToursAdvanced' : 'SearchTours';
+			$vs_controller = ($vb_return_advanced) ? 'SearchToursAdvanced' : ($vb_return_builder ? 'SearchToursBuilder' :'SearchTours');
 			$vs_action = 'Index';
 			break;
 		case 'ca_tour_stops':
 		case 155:
 			$vs_module = 'find';
-			$vs_controller = ($vb_return_advanced) ? 'SearchTourStopsAdvanced' : 'SearchTourStops';
+			$vs_controller = ($vb_return_advanced) ? 'SearchTourStopsAdvanced' : ($vb_return_builder ? 'SearchTourStopsBuilder' :'SearchTourStops');
 			$vs_action = 'Index';
 			break;
 		default:
@@ -396,8 +398,8 @@ function caSearchGetAccessPoints($ps_search_expression) {
  */
 function caSearchGetTablesForAccessPoints($pa_access_points) {
 	$o_config = Configuration::load();
-	$o_search_config = Configuration::load(__CA_CONF_DIR__.'/search.conf');
-	$o_search_indexing_config = Configuration::load(__CA_CONF_DIR__.'/search_indexing.conf');	
+	$o_search_config = Configuration::load('search.conf');
+	$o_search_indexing_config = Configuration::load('search_indexing.conf');	
 		
 	$va_tables = $o_search_indexing_config->getAssocKeys();
 	
@@ -659,7 +661,7 @@ function caPuppySearch($po_request, $ps_search_expression, $pa_blocks, $pa_optio
 function caSplitSearchResultByType($pr_res, $pa_options=null) {
 	if (!($t_instance = Datamodel::getInstanceByTableName($pr_res->tableName(), true))) { return null; }
 	
-	$o_search_config = Configuration::load(__CA_CONF_DIR__.'/search.conf');
+	$o_search_config = Configuration::load('search.conf');
 	
 	if (!($vs_type_fld = $t_instance->getTypeFieldName())) { return null; }
 	$vs_table = $t_instance->tableName();
@@ -691,7 +693,7 @@ function caSplitSearchResultByType($pr_res, $pa_options=null) {
  * @return Configuration 
  */
 function caGetSearchConfig() : ?Configuration {
-	return Configuration::load(__CA_CONF_DIR__.'/search.conf');
+	return Configuration::load('search.conf');
 }
 # ---------------------------------------
 /**
@@ -700,7 +702,7 @@ function caGetSearchConfig() : ?Configuration {
  * @return Configuration 
  */
 function caGetSearchIndexingConfig() : ?Configuration {
-	return Configuration::load(__CA_CONF_DIR__.'/search_indexing.conf');
+	return Configuration::load('search_indexing.conf');
 }
 # ---------------------------------------
 /**
@@ -710,9 +712,9 @@ function caGetSearchIndexingConfig() : ?Configuration {
  */
 function caGetSearchBuilderConfig() : ?Configuration {
 	if(file_exists(__CA_CONF_DIR__.'/search_builder.conf')) {
-		return Configuration::load(__CA_CONF_DIR__.'/search_builder.conf');
+		return Configuration::load('search_builder.conf');
 	}
-	return Configuration::load(__CA_CONF_DIR__.'/search_query_builder.conf');
+	return Configuration::load('search_query_builder.conf');
 }
 # ---------------------------------------
 /**
@@ -764,6 +766,30 @@ function caGetInfoForSearchBuilderType($ps_search_type) {
 		return $va_search_types[$ps_search_type];
 	}
 	return null;
+}
+# ---------------------------------------
+/**
+ * 
+ *
+ * @return array 
+ */
+function caLoadSearchBuilderLocale(?string $locale=null) {
+	global $g_ui_locale;
+	if(!$locale) { $locale = $g_ui_locale; }
+	$config = caGetSearchBuilderConfig();
+	
+	$locale_map = $config->getAssoc('locale_map');
+	list($language, $country) = explode('_', $locale);
+	
+	if(isset($locale_map[$locale])) {
+		AssetLoadManager::register('jquery', 'querybuilderLocale_'.$locale);
+	} elseif(isset($locale_map[$language])) {
+		AssetLoadManager::register('jquery', 'querybuilderLocale_'.$language);
+	} else {
+		AssetLoadManager::register('jquery', 'querybuilderLocale_en');
+	}
+
+	return true;
 }
 # ---------------------------------------
 /**
@@ -836,8 +862,11 @@ function caGetQueryStringForHTMLFormInput($po_result_context, $pa_options=null) 
 		foreach($va_values as $vs_element => $va_value_list) {
 			foreach($va_value_list as $vn_i => $vs_value) {
 				if (!strlen(trim($vs_value))) { continue; }
-				if ((strpos($vs_value, ' ') !== false) && ($vs_value[0] != '[')) {
+				$quoted = preg_match('!^".*"$!', $vs_value);
+				if ((strpos($vs_value, ' ') !== false) && ($vs_value[0] != '[') && !$quoted) {
 					$vs_query_element = '"'.str_replace('"', '', $vs_value).'"';
+				} elseif($quoted) {
+					$vs_query_element = '"~'.str_replace('"', '', $vs_value).'"';
 				} else {
 					$vs_query_element = $vs_value;
 				}
@@ -1017,7 +1046,7 @@ function caGetDisplayStringForSearch($ps_search, $pa_options=null) {
 				}
 				
 				$vs_field_disp = caGetLabelForBundle($vs_field);
-				$va_query[] = ($vs_field_disp && !$pb_omit_field_names ? "{$vs_field_disp}: \"" : "").caGetDisplayValueForBundle($vs_field, join(" ", $va_terms))."\"";
+				$va_query[] = ($vs_field_disp && !$pb_omit_field_names ? "{$vs_field_disp}: \"" : "\"").caGetDisplayValueForBundle($vs_field, join(" ", $va_terms))."\"";
 				break;
 			case 'Zend_Search_Lucene_Index_Term':
 				$subquery = new Zend_Search_Lucene_Search_Query_Term($subquery);
@@ -1140,7 +1169,7 @@ function caGetLabelForBundle($ps_bundle) {
 	}
 	
 	// Maybe it's an access point?
-	if($indexing_config = Configuration::load(__CA_CONF_DIR__."/search_indexing.conf")) {
+	if($indexing_config = Configuration::load('search_indexing.conf')) {
 		$keys = $indexing_config->getAssocKeys();
 		
 		foreach($keys as $k) {
@@ -1163,24 +1192,32 @@ function caGetDisplayValueForBundle(?string $bundle, string $value) {
 	$va_tmp = explode(".", $bundle);
 	
 	if ($t_instance = Datamodel::getInstanceByTableName($va_tmp[0], true)) {
-		if ($t_instance->hasField($va_tmp[1])) {		// intrinsic
-			return $value;
-		} elseif($t_instance->hasElement($va_tmp[1])) {	// metadata element
-			if($t_element = ca_metadata_elements::getInstance($va_tmp[1])) {
-				switch(ca_metadata_elements::getElementDatatype($va_tmp[1])) {
-					case __CA_ATTRIBUTE_VALUE_LIST__:
-						if(is_numeric($value)) {
-							if(strlen($ret = caGetListItemByIDForDisplay((int)$value))) {
-								return $ret;
-							}
+		switch($va_tmp[1]) {
+			case 'preferred_labels':
+			case 'nonpreferred_labels':
+				return $value;
+				break;
+			default:
+				if ($t_instance->hasField($va_tmp[1])) {		// intrinsic
+					return $value;
+				} elseif(method_exists($t_instance, 'hasElement') && $t_instance->hasElement($va_tmp[1])) {	// metadata element
+					if($t_element = ca_metadata_elements::getInstance($va_tmp[1])) {
+						switch(ca_metadata_elements::getElementDatatype($va_tmp[1])) {
+							case __CA_ATTRIBUTE_VALUE_LIST__:
+								if(is_numeric($value)) {
+									if(strlen($ret = caGetListItemByIDForDisplay((int)$value))) {
+										return $ret;
+									}
+								}
+								return $value;
+								break;
+							default:
+								return $value;
+								break;
 						}
-						return $value;
-						break;
-					default:
-						return $value;
-						break;
+					}
 				}
-			}
+				break;
 		}
 	}
 	return $value;
@@ -1574,7 +1611,7 @@ function caGetAvailableSortFields($ps_table, $pn_type_id = null, $options=null) 
 					}
 					
 					if (isset($va_placement['settings']['label'])) {
-						if ($vs_label_tmp = isset($va_placement['settings']['label'][$g_ui_locale_id]) ? $va_placement['settings']['label'][$g_ui_locale_id] : array_shift($va_placement['settings']['label'])) {
+						if ($vs_label_tmp = isset($va_placement['settings']['label'][$g_ui_locale_id]) ? $va_placement['settings']['label'][$g_ui_locale_id] : (is_array($va_placement['settings']['label']) ? array_shift($va_placement['settings']['label']) : $va_placement['settings']['label'])) {
 							$ui_bundle_label_map[$vs_bundle_name] = $vs_label_tmp;
 						}
 					}
@@ -1758,7 +1795,12 @@ function caGetAvailableSortFields($ps_table, $pn_type_id = null, $options=null) 
 					$va_base_fields[$k] = $ui_bundle_label_map[$kp];
 				} elseif(sizeof($tmp = explode('.', $kp)) > 2) {
 					array_pop($tmp);
-					if (isset($ui_bundle_label_map[join('.', $tmp)])) { $va_base_fields[$k] = $ui_bundle_label_map[join('.', $tmp)]; }
+					if ($l = ($ui_bundle_label_map[join('.', $tmp)] ?? null)) { 
+						$vals = array_values($va_base_fields);
+						if(!in_array($l, $vals, true)) {	// don't rename two fields to the same label
+							$va_base_fields[$k] = $l; 
+						}
+					}
 				}
 			}
 		}
@@ -1982,6 +2024,23 @@ function caSearchIsForSets($ps_search, $pa_options=null) {
 function caFlattenContainers(ca_search_forms $t_search_form, string $table, Configuration $search_builder_config, ?array $options=null) {
 	$return_all = caGetOption('returnAll', $options, false);
 	
+	if(!isset($options['restrictToEditorUIs'])) { 		
+		$editor_ui_codes = [];
+		if($editor_ui_code = $search_builder_config->get('search_builder_restrict_to_editor_ui_'.$table)) {
+			$editor_ui_codes[] = $editor_ui_code;
+		}
+		if(is_array($types = caGetOption('restrictToTypes', $options, null))) {
+			if(is_array($type_codes = caMakeTypeList($table, $types))) {
+				foreach($type_codes as $t) {
+					if($editor_ui_code = $search_builder_config->get('search_builder_restrict_to_editor_ui_'.$table.'_'.$t)) {
+						$editor_ui_codes[] = $editor_ui_code;
+					}
+				}
+			}
+		}
+		$options['restrictToEditorUIs'] = $editor_ui_codes;
+	}
+	
 	$user_bundles = $return_all ? null : caGetUserBundlesForSearchBuilder($table, $search_builder_config, $options);
 	if(!is_array($user_bundles) || !sizeof($user_bundles)) { 
 		$user_bundles = null;
@@ -2003,7 +2062,8 @@ function caFlattenContainers(ca_search_forms $t_search_form, string $table, Conf
 	}, $user_bundles);
 	
 	$use_disambiguation_labels = caGetOption('useDisambiguationLabels', $options, false);
-	$bundles = $t_search_form->getAvailableBundles($table, ['useDisambiguationLabels' => $use_disambiguation_labels, 'omitGeneric' => true, 'omitBundles' => ['deleted'], 'restrictToTypes' => caGetOption('restrictToTypes', $options, null)]);
+	
+	$bundles = $t_search_form->getAvailableBundles($table, ['restrictToEditorUIs' => $options['restrictToEditorUIs'] ?? null, 'useDisambiguationLabels' => $use_disambiguation_labels, 'omitGeneric' => true, 'omitBundles' => ['deleted'], 'restrictToTypes' => caGetOption('restrictToTypes', $options, null)]);
 	
 	foreach($bundles as $id => $bundle_info) {
 		$b = $bundle_info['bundle'];
@@ -2027,17 +2087,17 @@ function caFlattenContainers(ca_search_forms $t_search_form, string $table, Conf
 					if ($sub_element['element_id'] == $sub_element['hier_element_id']) {	// is root
 						if(!is_array($b) && !is_array($bundles[$b])) { $bundles[$b] = []; }
 						$bundles[$b] = array_merge($bundles[$b], [
-							'id' => "{$bundle_info['bundle']}",
-							'bundle' => "{$bundle_info['bundle']}",
+							'id' => $bundle_info['bundle'],
+							'bundle' => $bundle_info['bundle'],
 							'label' => $sub_element['display_label'],
-							'description' => ['description']
+							'description' => $bundle_info['description'] ?? null
 						]);
 					} else {
 						$bundles[$b]['bundles'][] = [
 							'id' => "{$bundle_info['bundle']}.{$sub_element_code}",
 							'bundle' => "{$bundle_info['bundle']}.{$sub_element_code}",
 							'label' => $sub_element['display_label'],
-							'description' => ['description']
+							'description' => $bundle_info['description'] ?? null
 						];
 					}
 					
@@ -2110,7 +2170,7 @@ function caGetUserBundlesForSearchBuilder(string $table, Configuration $search_b
 	}
 	if(!is_array($user_bundles) || !sizeof($user_bundles)) {
 		$t_search_form = new ca_search_forms();
-	 	$user_bundles = array_values(array_map(function($v) { return $v['bundle']; }, $t_search_form->getAvailableBundles($table, ['useDisambiguationLabels' => true, 'omitGeneric' => true, 'omitBundles' => ['deleted']])));
+	 	$user_bundles = array_values(array_map(function($v) { return $v['bundle']; }, $t_search_form->getAvailableBundles($table, ['restrictToEditorUIs' => $options['restrictToEditorUIs'] ?? null, 'useDisambiguationLabels' => true, 'omitGeneric' => true, 'omitBundles' => ['deleted']])));
 		$user_bundles = caExpandWithSubBundlesForSearchBuilder($user_bundles);
 	}
 	
@@ -2132,6 +2192,7 @@ function caGetUserBundlesForSearchBuilder(string $table, Configuration $search_b
  */
 function caGetSearchBuilderFilters(BaseModel $t_subject, Configuration $search_builder_config, ?array $options=null) {
 	global $g_request;
+	
 	$t_user = $g_request ? $g_request->getUser() : null;
 	
 	$show_container_in_labels = caGetOption('showContainerInLabel', $options, false);
@@ -2351,7 +2412,7 @@ function caMapBundleToSearchBuilderFilterDefinition(BaseModel $t_subject, $pa_bu
 		
 		$va_result['input'] = is_array($va_select_options) ? $render_in_builder : 'text';
 		$va_result['values'] = is_array($va_select_options) ? (object)$va_select_options : null;
-		$va_result['operators'] = $va_operators_by_type[$va_result['input']];
+		$va_result['operators'] = $va_operators_by_type[$va_result['input']] ?? null;
 	} elseif($vs_name === "{$table}.".$t_subject->getProperty('ID_NUMBERING_ID_FIELD')) {
 		$va_result['operators'] = array_merge($va_operators_by_type['string'], ['between']);
 	} else {
@@ -2720,7 +2781,7 @@ function caFieldNumToBundleCode($table_name_or_num, string $field_num) : ?string
 /**
  * Try to extract positions of text using PDFMiner (http://www.unixuser.org/~euske/python/pdfminer/index.html)
  */
-function caExtractTextFromPDF(string $filepath) : ?array {
+function caExtractTextLocationsFromPDF(string $filepath) : ?array {
 	if ($miner_path = caPDFMinerInstalled()) {
 		$locations = [];
 		$o_search_config = caGetSearchConfig();
@@ -2833,5 +2894,88 @@ function caExtractTextFromPDF(string $filepath) : ?array {
 		return $locations;
 	}
 	return null;
+}
+# ---------------------------------------
+/**
+ *
+ */
+function caGetResultDescWordList(mixed $table, int $id, array $result_desc, ?array $options=null) : ?array {
+	if(!isset($result_desc[$id])) { return null; }
+	if(isset($result_desc[$id]['desc'])) { $result_desc[$id] = $result_desc[$id]['desc']; }
+	
+	if(!($first = caGetOption('first', $options, false))) {
+		$limit = caGetOption('limit', $options, null);
+		$unique = caGetOption('unique', $options, false);
+	} else {
+		$limit = 1;
+	}
+	
+	if($t = caGetOption('table', $options, null)) {
+		$result_desc[$id] = array_filter($result_desc[$id], function($v) use ($t) {
+			return ($v['table'] == $t);
+		});
+	}
+	
+	$request = caGetOption('request', $options, null);
+	$class = caGetOption('class', $options, null);
+	$result_desc[$id] = array_map(function($v) use ($request, $table, $id) { 
+		$acc = [];
+		foreach(['index_id', 'timecode_start', 'timecode_end', 'word', 'field_table_num', 'field_row_id', 'table'] as $f) {
+			$acc[$f] = $v[$f] ?? null;
+		}
+		return $acc;
+	}, $result_desc[$id]);
+	
+	// Coalesce
+	$acc = [];
+	foreach($result_desc[$id] as $word) {
+		if(isset($acc[$word['field_table_num']][$word['field_row_id']][$word['index_id'] - 1])) {
+			$acc[$word['field_table_num']][$word['field_row_id']][$word['index_id']] = array_merge($acc[$word['field_table_num']][$word['field_row_id']][$word['index_id'] - 1], [$word]);
+			unset($acc[$word['field_table_num']][$word['field_row_id']][$word['index_id'] - 1]);
+		} else {
+			$acc[$word['field_table_num']][$word['field_row_id']][$word['index_id']] = [$word];
+		}
+	}
+	$group_list = [];
+	foreach($acc as $ft => $by_row) {
+		$t_anno = (in_array(Datamodel::getTableName($ft), ['ca_object_representation_captions', 'ca_representation_annotations'], true)) ? Datamodel::getInstance($ft, true) : null;
+				
+		foreach($by_row as $row_id => $groups) {
+			if($t_anno) { $t_anno->load($row_id); }
+			foreach($groups as $words) {
+				$start = $end = null;
+				$phrase = [];
+				foreach($words as $w) {
+					$phrase[] = trim($w['word']);
+					if(is_null($start)) { $start = $w['timecode_start']; }
+					$end = $w['timecode_end']; 
+				}
+				$group = [
+					'text' => join(' ', $phrase),
+					'start' => $start,
+					'end' => $end,
+					'params' => ['transcription' => join(':', [$ft, $row_id, $start])]
+				];
+				if($t_anno) {
+					$group['representation_id'] = $t_anno->get('representation_id');
+				}
+				if($request) {
+					$group['detail_link'] = caDetailLink($request, $group['text'], $class, $table, $id, ['transcription' => join(':', [$ft, $row_id, $start])]);
+				}
+				
+				if($unique) {
+					if(!isset($group_list[$group['text']])) { 
+						$group_list[$group['text']] = $group;
+					}
+				} else {
+					$group_list[] = $group;
+				}
+				
+				if($limit && (sizeof($group_list) >= $limit)) { break(3); }
+			}
+		}
+	}
+	if($first) { return array_shift($group_list); }
+	return $group_list;
 }
 # ---------------------------------------

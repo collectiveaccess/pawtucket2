@@ -7,7 +7,7 @@
  * ----------------------------------------------------------------------
  *
  * Software by Whirl-i-Gig (http://www.whirl-i-gig.com)
- * Copyright 2009-2022 Whirl-i-Gig
+ * Copyright 2009-2026 Whirl-i-Gig
  *
  * For more information visit http://www.CollectiveAccess.org
  *
@@ -29,10 +29,6 @@
  *
  * ----------------------------------------------------------------------
  */
- 
- /**
-  *
-  */
 define("__CA_ATTRIBUTE_VALUE_FILE__", 15);
 
 require_once(__CA_LIB_DIR__.'/Attributes/Values/IAttributeValue.php');
@@ -41,7 +37,6 @@ require_once(__CA_LIB_DIR__.'/Configuration.php');
 require_once(__CA_LIB_DIR__."/File/FileInfoCoder.php");
 require_once(__CA_LIB_DIR__."/File/FileMimeTypes.php");
 require_once(__CA_LIB_DIR__.'/BaseModel.php');	// we use the BaseModel field type (FT_*) and display type (DT_*) constants
-
 
 global $_ca_attribute_settings;
 
@@ -108,10 +103,25 @@ $_ca_attribute_settings['FileAttributeValue'] = array(		// global
 
 class FileAttributeValue extends AttributeValue implements IAttributeValue {
 	# ------------------------------------------------------------------
-	private $opa_file_data;
-	private $ops_file_data;
-	private $ops_file_original_name;
-	private $opo_file_info_coder;
+	/**
+	 *
+	 */
+	protected $opa_file_data;
+	
+	/**
+	 *
+	 */
+	protected $ops_file_data;
+	
+	/**
+	 *
+	 */
+	protected $ops_file_original_name;
+	
+	/**
+	 *
+	 */
+	protected $opo_file_info_coder;
 	# ------------------------------------------------------------------
 	public function __construct($pa_value_array=null) {
 		$this->opo_file_info_coder = new FileInfoCoder();
@@ -206,7 +216,7 @@ class FileAttributeValue extends AttributeValue implements IAttributeValue {
 			||
 			(is_string($ps_value) && ($vb_is_file_path = isURL($ps_value)))
 			||
-			($vb_is_user_media = preg_match("!^".caGetUserDirectoryName()."/!", $ps_value))
+			(is_string($ps_value) && ($vb_is_user_media = preg_match("!^".caGetUserDirectoryName()."/!", $ps_value)))
 		) {
 			// got file
 			$vs_original_name = pathinfo(caGetOption('original_filename', $pa_options, null), PATHINFO_BASENAME);
@@ -259,13 +269,23 @@ class FileAttributeValue extends AttributeValue implements IAttributeValue {
 	 * @return string
 	 */
 	public function htmlFormElement($pa_element_info, $pa_options=null) {
-		//$vs_class = trim((isset($pa_options['class']) && $pa_options['class']) ? $pa_options['class'] : '');
-		
 		// TODO: this should be prettier
-		$vs_element = '<div>';
-		$vs_element .= '<div>{'.$pa_element_info['element_id'].'}</div>';
+		$vs_element = '<div '._caHTMLMakeAttributeString(['class' => caGetOption('class', $pa_options, null)]).'>';
+		$vs_element .= '<div id="{fieldNamePrefix}'.$pa_element_info['element_id'].'_{n}_content">{'.$pa_element_info['element_id'].'}</div>';
+		
+		$vs_element .= caHTMLCHeckboxInput('{fieldNamePrefix}'.$pa_element_info['element_id'].'_{n}_clear', ['value' => 1, 'data-exclude' => 1, 'id' => '{fieldNamePrefix}'.$pa_element_info['element_id'].'_{n}_clear_control']).' '._t('Clear');
 		$vs_element .= '<div id="{fieldNamePrefix}upload_control_{n}" class="attributeFileDownloadControl">'._t("Set file").': <input type="file" name="{fieldNamePrefix}'.$pa_element_info['element_id'].'_{n}"></div>' ;
 		$vs_element .= '</div>';
+		
+		$vs_element .= "
+			<script>
+				jQuery(document).ready(function() {
+					if(jQuery('#{fieldNamePrefix}".$pa_element_info['element_id']."_{n}_content').html() == 0) {
+						jQuery('#{fieldNamePrefix}".$pa_element_info['element_id']."_{n}_clear_control').hide();
+					}
+				});
+			</script>
+		";
 		return $vs_element;
 	}
 	# ------------------------------------------------------------------
@@ -300,6 +320,15 @@ class FileAttributeValue extends AttributeValue implements IAttributeValue {
 	 */
 	public function getType() {
 		return __CA_ATTRIBUTE_VALUE_FILE__;
+	}
+	# ------------------------------------------------------------------
+	/**
+	 * Check if value is empty. 
+	 *
+	 * @return bool
+	 */
+	public function isEmpty() : bool {
+		return (strlen($this->ops_file_data) === 0);
 	}
 	# ------------------------------------------------------------------
 }

@@ -7,7 +7,7 @@
  * ----------------------------------------------------------------------
  *
  * Software by Whirl-i-Gig (http://www.whirl-i-gig.com)
- * Copyright 2014-2024 Whirl-i-Gig
+ * Copyright 2014-2025 Whirl-i-Gig
  *
  * For more information visit http://www.CollectiveAccess.org
  *
@@ -30,7 +30,7 @@
  * ----------------------------------------------------------------------
  */
 use Com\Tecnick\Barcode;
-use Zend\Stdlib\Glob;
+use Laminas\Stdlib\Glob;
 
 require_once(__CA_LIB_DIR__."/Print/PDFRenderer.php");
 
@@ -303,7 +303,7 @@ function caConvertMeasurementToPoints($ps_value, $pa_options=null) {
 	
 	$vn_dpi = caGetOption('dpi', $pa_options, caGetOption('ppi', $pa_options, 72));
 
-	switch(strtolower($va_matches[2])) {
+	switch(strtolower(trim($va_matches[2]))) {
 		case 'in':
 			$ps_value_in_points = $va_matches[1] * $vn_dpi;
 			break;
@@ -645,6 +645,8 @@ function caEditorPrintSummaryControls($view) {
 	$t_item = $view->getVar('t_subject');
 	$request = $view->request;
 	
+	$defalt_display_id = $request->user->getVar($t_item->tableName().'_print_display_id');
+	
 	$item_id = $t_item->getPrimaryKey();
 	
 	$config = Configuration::load();
@@ -696,7 +698,7 @@ function caEditorPrintSummaryControls($view) {
 		'display_id', 
 		$display_opts, 
 		['onchange' => 'return caSummaryUpdateOptions();', 'id' => 'caSummaryDisplaySelector', 'class' => 'searchFormSelector'],
-		['value' => $t_display->getPrimaryKey()]
+		['value' => $defalt_display_id ? $defalt_display_id : $t_display->getPrimaryKey()]
 	);
 	$view->setVar('print_display_select_html', $print_display_select_html);
 	
@@ -757,7 +759,7 @@ function caEditorPrintSetItemsControls($view) {
 		'value' => $t_display->getPrimaryKey(), 
 		'access' => __CA_BUNDLE_DISPLAY_READ_ACCESS__, 
 		'user_id' => $request->getUserID(), 'restrictToTypes' => [$t_item->getTypeID()], 
-		'context' => 'editor_summary'
+		'context' => 'set_item_bundle'
 	]));
 	
 	// Opts for on-screen display list (only displays; no PDF print templates)
@@ -804,7 +806,7 @@ function caEditorPrintSetItemsControls($view) {
 	// Generate print options overlay
 	$buf = $view->render('set_download_options_html.php');    
 	$buf .= "<div id='printButton'>
-		<a href='#' onclick='return caShowSummaryDownloadOptionsPanel();'>".caNavIcon(__CA_NAV_ICON_PDF__, 2)."</a>
+		<a href='#' onclick='return caShowSummaryDownloadOptionsPanel();'>".caNavIcon(__CA_NAV_ICON_DOWNLOAD__, 2)."</a>
 			<script type='text/javascript'>
 					function caShowSummaryDownloadOptionsPanel() {
 						caSummaryDownloadOptionsPanel.showPanel();

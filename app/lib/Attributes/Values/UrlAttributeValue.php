@@ -7,7 +7,7 @@
  * ----------------------------------------------------------------------
  *
  * Software by Whirl-i-Gig (http://www.whirl-i-gig.com)
- * Copyright 2009-2022 Whirl-i-Gig
+ * Copyright 2009-2025 Whirl-i-Gig
  *
  * For more information visit http://www.CollectiveAccess.org
  *
@@ -29,10 +29,6 @@
  *
  * ----------------------------------------------------------------------
  */
- 
- /**
-  *
-  */
 define("__CA_ATTRIBUTE_VALUE_URL__", 5);
 
 require_once(__CA_LIB_DIR__.'/Attributes/Values/IAttributeValue.php');
@@ -63,7 +59,7 @@ $_ca_attribute_settings['UrlAttributeValue'] = array(		// global
 		'width' => 60, 'height' => 1,
 		'default' => '',
 		'label' => _t('Regular expression to validate input with'),
-		'description' => _t('A Perl-format regular expression with which to validate the input. Input not matching the expression will be rejected. Do not include the leading and trailling delimiter characters (typically "/") in your expression. Leave blank if you don\'t want to use regular expression-based validation.')
+		'description' => _t('A Perl-format regular expression with which to validate the input. Input not matching the expression will be rejected. Do not include the leading and trailing delimiter characters (typically "/") in your expression. Leave blank if you don\'t want to use regular expression-based validation.')
 	),
 	'fieldWidth' => array(
 		'formatType' => FT_NUMBER,
@@ -211,7 +207,10 @@ $_ca_attribute_settings['UrlAttributeValue'] = array(		// global
 
 class UrlAttributeValue extends AttributeValue implements IAttributeValue {
 	# ------------------------------------------------------------------
-	private $ops_text_value;
+	/**
+	 *
+	 */
+	protected $ops_text_value;
 	# ------------------------------------------------------------------
 	public function __construct($pa_value_array=null) {
 		parent::__construct($pa_value_array);
@@ -474,7 +473,7 @@ class UrlAttributeValue extends AttributeValue implements IAttributeValue {
 					$qr_attr = $o_db->query('SELECT * FROM ca_attributes where attribute_id=?', $qr_vals->get('attribute_id'));
 					if(!$qr_attr->nextRow()) { throw new Exception('Something went horribly wrong.'); } // each value should have an attribute
 
-					$vs_msg = _t("There was an error while veryfing URL for %1 with ID %2: %3",
+					$vs_msg = _t("There was an error while verifying URL for %1 with ID %2: %3",
 						caGetTableDisplayName($qr_attr->get('table_num'), false),
 						$qr_attr->get('row_id'), $e->getMessage()
 					);

@@ -7,7 +7,7 @@
  * ----------------------------------------------------------------------
  *
  * Software by Whirl-i-Gig (http://www.whirl-i-gig.com)
- * Copyright 2009-2024 Whirl-i-Gig
+ * Copyright 2009-2026 Whirl-i-Gig
  *
  * For more information visit http://www.CollectiveAccess.org
  *
@@ -116,9 +116,9 @@ BaseModel::$s_ca_models_definitions['ca_sets'] = array(
 				'FIELD_TYPE' => FT_TEXT, 'DISPLAY_TYPE' => DT_HIDDEN, 
 				'DISPLAY_WIDTH' => 40, 'DISPLAY_HEIGHT' => 1,
 				'IS_NULL' => true, 
-				'DEFAULT' => '',
+				'DEFAULT' => null,
 				'LABEL' => _t('Set code sortable value'), 'DESCRIPTION' => _t('Sortable value for set code.'),
-				'BOUNDS_LENGTH' => array(0, 100),
+				'BOUNDS_LENGTH' => array(0, 768),
 				'UNIQUE_WITHIN' => array()
 		),
 		'access' => array(
@@ -186,7 +186,23 @@ BaseModel::$s_ca_models_definitions['ca_sets'] = array(
 				'ALLOW_BUNDLE_ACCESS_CHECK' => true,
 				'LIST_CODE' => 'set_sources',
 				'LABEL' => _t('Source'), 'DESCRIPTION' => _t('Administrative source of set. This value is often used to indicate the administrative sub-division or legacy database from which the set originates, but can also be re-tasked for use as a simple classification tool if needed.')
-		)
+		),
+		'last_used' => array(
+				'FIELD_TYPE' => FT_DATETIME, 'DISPLAY_TYPE' => DT_OMIT, 
+				'DISPLAY_WIDTH' => 10, 'DISPLAY_HEIGHT' => 1,
+				'IS_NULL' => true, 
+				'DEFAULT' => null,
+				'LABEL' => _t('Last used on'), 'DESCRIPTION' => _t('Date/time of last use of set')
+		),
+		'autodelete' => array(
+				'FIELD_TYPE' => FT_BIT, 'DISPLAY_TYPE' => DT_OMIT, 
+				'DISPLAY_WIDTH' => 10, 'DISPLAY_HEIGHT' => 1,
+				'IS_NULL' => false, 
+				'DEFAULT' => 0,
+				'LABEL' => _t('Auto delete?'), 'DESCRIPTION' => _t('Indicates if the set should be deleted if unused for a period of time.'),
+				'BOUNDS_VALUE' => array(0,1),
+				'DONT_INCLUDE_IN_SEARCH_FORM' => true
+		),
  	)
 );
 
@@ -338,8 +354,13 @@ class ca_sets extends BundlableLabelableBaseModelWithAttributes implements IBund
 		unset($this->BUNDLES['nonpreferred_labels']); // sets have no nonpreferred labels
 		$this->BUNDLES['ca_users'] = array('type' => 'special', 'repeating' => true, 'label' => _t('User access'));
 		$this->BUNDLES['ca_user_groups'] = array('type' => 'special', 'repeating' => true, 'label' => _t('Group access'));
+		$this->BUNDLES['anonymous_access'] = array('type' => 'special', 'repeating' => true, 'label' => _t('Anonymous access'));
 		$this->BUNDLES['ca_set_items'] = array('type' => 'special', 'repeating' => true, 'label' => _t('Set items'));
 		
+		$this->BUNDLES['_itemCount'] = array('type' => 'special', 'repeating' => false, 'label' => _t('Number of items in set'));
+	
+		$this->BUNDLES['ca_set_type_restrictions'] = array('type' => 'special', 'repeating' => false, 'label' => _t('Type restrictions'));
+
 		$this->BUNDLES['hierarchy_navigation'] = array('type' => 'special', 'repeating' => false, 'label' => _t('Hierarchy navigation'));
 		$this->BUNDLES['hierarchy_location'] = array('type' => 'special', 'repeating' => false, 'label' => _t('Location in hierarchy'));
 	}
@@ -348,7 +369,16 @@ class ca_sets extends BundlableLabelableBaseModelWithAttributes implements IBund
 	 * Overrides default implementation with code to ensure consistency of set contents
 	 */
 	public function insert($pa_options=null) {
+		global $g_request;
+		
 		$this->_setUniqueIdno(['noUpdate' => true]);
+		$this->set('last_used', _t('now'));
+		
+		if($g_request && $g_request->isLoggedIn() && $g_request->user) {
+			if($g_request->user->getPreference('autodelete_sets_default') === 'autodelete') {
+				$this->set('autodelete', 1);
+			}
+		}
 		return parent::insert($pa_options);
 	}
 	# ------------------------------------------------------
@@ -357,6 +387,7 @@ class ca_sets extends BundlableLabelableBaseModelWithAttributes implements IBund
 	 */
 	public function update($pa_options=null) {
 		$this->_setUniqueIdno(['noUpdate' => true]);
+		$this->set('last_used', _t('now'));
 		if ($vn_rc = parent::update($pa_options)) {
 			// make sure all items have the same type as the set
 			$this->getDb()->query("
@@ -497,6 +528,8 @@ class ca_sets extends BundlableLabelableBaseModelWithAttributes implements IBund
 		
 		
 		if ($vb_we_set_transaction) { $this->removeTransaction(true);}
+		
+		$this->setLastUse();
 		return $t_dupe;
 	}
 	# ------------------------------------------------------
@@ -621,9 +654,10 @@ class ca_sets extends BundlableLabelableBaseModelWithAttributes implements IBund
 		}
 		
 		if (isset($pa_options['all']) && $pa_options['all']) {
-			$va_sql_wheres[] = "(cs.user_id IN (SELECT user_id FROM ca_users WHERE userclass != 255))";
+			$va_sql_wheres[] = "(cs.user_id IN (SELECT user_id FROM ca_users))";
 		} elseif (isset($pa_options['allUsers']) && $pa_options['allUsers']) {
-			$va_sql_wheres[] = "(cs.user_id IN (SELECT user_id FROM ca_users WHERE userclass = 0))";
+			$va_sql_wheres[] = "(cs.user_id IN (SELECT user_id FROM ca_users WHERE userclass IN (0, 255)))";
+			if (!is_null($pn_user_id)) $va_sql_wheres[] = "(cs.user_id != $pn_user_id)";
 		} elseif (isset($pa_options['publicUsers']) && $pa_options['publicUsers']) {
 			$va_sql_wheres[] = "(cs.user_id IN (SELECT user_id FROM ca_users WHERE userclass = 1))";
 		} else {
@@ -784,7 +818,7 @@ class ca_sets extends BundlableLabelableBaseModelWithAttributes implements IBund
 				FROM ca_sets cs
 				LEFT JOIN ca_set_labels AS csl ON cs.set_id = csl.set_id
 				LEFT JOIN ca_locales AS l ON csl.locale_id = l.locale_id
-				INNER JOIN ca_users AS u ON cs.user_id = u.user_id
+				LEFT JOIN ca_users AS u ON cs.user_id = u.user_id
 				".join("\n", $va_extra_joins)."
 				".(sizeof($va_sql_wheres) ? 'WHERE ' : '')."
 				".join(' AND ', $va_sql_wheres)."
@@ -1032,7 +1066,9 @@ class ca_sets extends BundlableLabelableBaseModelWithAttributes implements IBund
 	 */
 	public function haveAccessToSet($user_id, $access, $set_id=null, $options=null) {
 		if(!$set_id) { $set_id = $this->getPrimaryKey(); }
-		return array_shift($this->haveAccessToSets($user_id, $access, [$set_id], $options));
+		
+		$levels = $this->haveAccessToSets($user_id, $access, [$set_id], $options);
+		return is_array($levels) ? array_shift($levels) : false;
 	}
 	# ------------------------------------------------------
 	/**
@@ -1043,10 +1079,11 @@ class ca_sets extends BundlableLabelableBaseModelWithAttributes implements IBund
 	 * @param array $set_ids The id of the set to check. If omitted then currently loaded set will be checked.
 	 * @param array $options Options include:
 	 * 		sharesOnly = Only check access for shared users. Access via administrative roles and set ownership is not considered. [Default is false]
-	 *
+	 *		dontCheckAccessValue = Don't consider "access" value when determining accessibility. [Default is false]
 	 * @return array Array of access levels, keyed on set_id
 	 */
-	public function haveAccessToSets(int $user_id, int $access, ?array $set_ids, ?array $options=null) {
+	public function haveAccessToSets(?int $user_id, int $access, ?array $set_ids, ?array $options=null) {
+		if(!$user_id) { return false; }
 		if(is_array($set_ids)) {
 			$set_ids = array_filter($set_ids, function($v) { return (bool)$v; });
 		}
@@ -1312,6 +1349,7 @@ class ca_sets extends BundlableLabelableBaseModelWithAttributes implements IBund
 		}
 		
 		if ($vb_we_set_transaction) { $o_trans->commit();}
+		$this->setLastUse();
 		return (int)$t_item->getPrimaryKey();
 	}
 	# ------------------------------------------------------
@@ -1327,6 +1365,9 @@ class ca_sets extends BundlableLabelableBaseModelWithAttributes implements IBund
 	 */
 	public function addItems($pa_row_ids, $pa_options = []) {
 		$vn_set_id = $this->getPrimaryKey();
+		$this->set('last_used', _t('now'));
+		$this->update();
+		
 		global $g_ui_locale_id;
 		if(!$g_ui_locale_id) { $g_ui_locale_id = 1; }
 		if (!$vn_set_id) { return false; } 
@@ -1440,7 +1481,7 @@ class ca_sets extends BundlableLabelableBaseModelWithAttributes implements IBund
 			}
 			
 		}
-		
+		$this->setLastUse();
 		return sizeof($va_item_values);
 	}
 	# ------------------------------------------------------
@@ -1463,6 +1504,7 @@ class ca_sets extends BundlableLabelableBaseModelWithAttributes implements IBund
 				return false;
 			}
 		}
+		$this->setLastUse();
 		return true;
 	}
 	# ------------------------------------------------------
@@ -1487,6 +1529,7 @@ class ca_sets extends BundlableLabelableBaseModelWithAttributes implements IBund
 				}
 			}
 		}
+		$this->setLastUse();
 		return true;
 	}
 	# ------------------------------------------------------
@@ -1527,6 +1570,7 @@ class ca_sets extends BundlableLabelableBaseModelWithAttributes implements IBund
 				}
 			}
 		}
+		$this->setLastUse();
 		return true;
 	}
 	# ------------------------------------------------------
@@ -1550,6 +1594,7 @@ class ca_sets extends BundlableLabelableBaseModelWithAttributes implements IBund
 			}
 			return true;
 		}
+		$this->setLastUse();
 		return true;
 	}
 	# ------------------------------------------------------
@@ -1576,6 +1621,9 @@ class ca_sets extends BundlableLabelableBaseModelWithAttributes implements IBund
 				if ($t_item->numErrors()) {
 					$this->errors = $t_item->errors;
 					return false;
+				}
+				if($t_set = ca_sets::findAsInstance($vn_set_id)) {
+					$t_set->setLastUse();
 				}
 			}	
 		}
@@ -1768,6 +1816,7 @@ class ca_sets extends BundlableLabelableBaseModelWithAttributes implements IBund
 				$va_snapshot = $qr_res->getRow();
 				$va_set_ids[$qr_res->get('ca_set_items.set_id')] = 1;
 				$log_entries[] = [
+					'datetime' => time(),
 					'table' => 'ca_set_items',
 					'row_id' => $qr_res->get('ca_set_items.item_id'),
 					'user_id' => $pn_user_id,
@@ -1784,6 +1833,7 @@ class ca_sets extends BundlableLabelableBaseModelWithAttributes implements IBund
 				while($qr_res->nextRow()) {
 					$va_snapshot = $qr_res->getRow();
 					$log_entries[] = [
+						'datetime' => time(),
 						'table' => 'ca_sets',
 						'row_id' => $qr_res->get('ca_sets.set_id'),
 						'user_id' => $pn_user_id,
@@ -1812,7 +1862,7 @@ class ca_sets extends BundlableLabelableBaseModelWithAttributes implements IBund
 		} else {
 			if ($vb_we_set_transaction) { $o_trans->commit(); }
 		}
-		
+		$this->setLastUse();
 		return $va_errors;
 	}
 	# ------------------------------------------------------
@@ -1845,7 +1895,7 @@ class ca_sets extends BundlableLabelableBaseModelWithAttributes implements IBund
 	 */
 	public function getItemsAsSearchResult($options=null) {
 		if(!$this->isLoaded()) { return null; }
-		$ids = $this->getItems(['idsOnly' => true]);
+		$ids = $this->getItems(array_merge($options, ['sort' => null, 'sortDirection' => null, 'idsOnly' => true, 'start' => 0, 'limit' => null]));
 
 		return caMakeSearchResult(Datamodel::getTableName($this->get('ca_sets.table_num')), $ids, $options);
 	}
@@ -1879,6 +1929,7 @@ class ca_sets extends BundlableLabelableBaseModelWithAttributes implements IBund
 	 * 			template =
 	 *			templateDescription = 
 	 *			item_ids = array of set item_ids to limit results to -> used by getPrimaryItemsFromSets so don't have to replicate all the functionality in this function
+	 *			class = CSS class to apply to representation tags. [Default is null]
 	 *
 	 * @return array An array of items. The format varies depending upon the options set. If returnRowIdsOnly or returnItemIdsOnly are set then the returned array is a 
 	 *			simple list of ids. The full return array is key'ed on ca_set_items.item_id and then on locale_id. The values are arrays with keys set to a number of fields including:
@@ -1899,6 +1950,7 @@ class ca_sets extends BundlableLabelableBaseModelWithAttributes implements IBund
 		$o_db = $this->getDb();
 		
 		$sort = caGetOption('sort', $pa_options, null);
+		$class = caGetOption('class', $pa_options, null);
 		
 		$t_rel_label_table = null;
 		if (!($t_rel_table = Datamodel::getInstanceByTableNum($this->get('table_num'), true))) { return null; }
@@ -1908,10 +1960,10 @@ class ca_sets extends BundlableLabelableBaseModelWithAttributes implements IBund
 			}
 		}
 		
-		$vs_label_join_sql = '';
+		$label_join_sql = '';
 		if ($t_rel_label_table) {
 			if ($t_rel_label_table->hasField("is_preferred")) { $vs_preferred_sql = " AND rel_label.is_preferred = 1 "; }
-			$vs_label_join_sql = "LEFT JOIN ".$t_rel_label_table->tableName()." AS rel_label ON rel.".$t_rel_table->primaryKey()." = rel_label.".$t_rel_table->primaryKey()." {$vs_preferred_sql}\n";
+			$label_join_sql = "LEFT JOIN ".$t_rel_label_table->tableName()." AS rel_label ON rel.".$t_rel_table->primaryKey()." = rel_label.".$t_rel_table->primaryKey()." {$vs_preferred_sql}\n";
 		}
 		
 		
@@ -1926,6 +1978,10 @@ class ca_sets extends BundlableLabelableBaseModelWithAttributes implements IBund
 		$vs_item_ids_sql = '';
 		if (isset($pa_options['item_ids']) && (is_array($pa_options['item_ids'])) && (sizeof($pa_options['item_ids']) > 0)) {
 			$vs_item_ids_sql = " AND casi.item_id IN (".join(", ", $pa_options['item_ids']).") ";
+		}
+		$vs_row_ids_sql = '';
+		if (isset($pa_options['row_ids']) && (is_array($pa_options['row_ids'])) && (sizeof($pa_options['row_ids']) > 0)) {
+			$vs_row_ids_sql = " AND casi.row_id IN (".join(", ", $pa_options['row_ids']).") ";
 		}
 		// get set items
 		$vs_access_sql = '';
@@ -1950,7 +2006,7 @@ class ca_sets extends BundlableLabelableBaseModelWithAttributes implements IBund
 				
 				$vs_rep_join_sql = "LEFT JOIN {$path[1]} AS coxor ON rel.{$rel_pk} = coxor.{$rel_pk}
 	LEFT JOIN ca_object_representations AS cor ON coxor.representation_id = cor.representation_id\n";
-				$vs_rep_where_sql = " AND (coxor.is_primary = 1 OR coxor.is_primary IS NULL)";
+				$vs_rep_where_sql = " AND ((coxor.is_primary = 1 OR coxor.is_primary IS NULL) AND (cor.deleted = 0 OR cor.deleted IS NULL))";
 			
 				$vs_rep_select = ', coxor.*, cor.media, cor.access rep_access';
 			
@@ -1981,9 +2037,9 @@ class ca_sets extends BundlableLabelableBaseModelWithAttributes implements IBund
 				rel_label.".$t_rel_label_table->getDisplayField().", rel_label.locale_id
 			FROM ca_set_items casi
 			INNER JOIN ".$t_rel_table->tableName()." AS rel ON rel.".$t_rel_table->primaryKey()." = casi.row_id
-			{$vs_label_join_sql}
+			{$label_join_sql}
 			WHERE
-				casi.set_id = ? {$vs_access_sql} {$vs_deleted_sql} {$vs_item_ids_sql} AND casi.deleted = 0
+				casi.set_id = ? {$vs_access_sql} {$vs_deleted_sql} {$vs_item_ids_sql} {$vs_row_ids_sql} AND casi.deleted = 0
 			ORDER BY 
 				casi.`rank` ASC
 			{$vs_limit_sql}
@@ -2028,10 +2084,10 @@ class ca_sets extends BundlableLabelableBaseModelWithAttributes implements IBund
 			FROM ca_set_items casi
 			LEFT JOIN ca_set_item_labels AS casil ON casi.item_id = casil.item_id
 			INNER JOIN ".$t_rel_table->tableName()." AS rel ON rel.".$t_rel_table->primaryKey()." = casi.row_id
-			{$vs_label_join_sql}
+			{$label_join_sql}
 			{$vs_rep_join_sql}
 			WHERE
-				casi.set_id = ? {$vs_rep_where_sql} {$vs_access_sql} {$vs_deleted_sql} {$vs_item_ids_sql}  AND casi.deleted = 0
+				casi.set_id = ? {$vs_rep_where_sql} {$vs_access_sql} {$vs_deleted_sql} {$vs_item_ids_sql} {$vs_row_ids_sql} AND casi.deleted = 0
 			ORDER BY 
 				casi.`rank` ASC
 			{$vs_limit_sql}
@@ -2092,7 +2148,7 @@ class ca_sets extends BundlableLabelableBaseModelWithAttributes implements IBund
 					$vs_alt_text = array_shift($va_alt_tags);
 				}
 				if (isset($pa_options['thumbnailVersion'])) {
-					$va_row['representation_tag'] = $qr_res->getMediaTag('media', $pa_options['thumbnailVersion'], array("alt" => $vs_alt_text));
+					$va_row['representation_tag'] = $qr_res->getMediaTag('media', $pa_options['thumbnailVersion'], ["class" => $class, "alt" => $vs_alt_text]);
 					$va_row['representation_url'] = $qr_res->getMediaUrl('media', $pa_options['thumbnailVersion']);
 					$va_row['representation_path'] = $qr_res->getMediaPath('media', $pa_options['thumbnailVersion']);
 					$va_row['representation_width'] = $qr_res->getMediaInfo('media',  $pa_options['thumbnailVersion'], 'WIDTH');
@@ -2102,7 +2158,7 @@ class ca_sets extends BundlableLabelableBaseModelWithAttributes implements IBund
 				
 				if (isset($pa_options['thumbnailVersions']) && is_array($pa_options['thumbnailVersions'])) {
 					foreach($pa_options['thumbnailVersions'] as $vs_version) {
-						$va_row['representation_tag_'.$vs_version] = $qr_res->getMediaTag('media', $vs_version, array("alt" => $vs_alt_text));
+						$va_row['representation_tag_'.$vs_version] = $qr_res->getMediaTag('media', $vs_version, ["class" => $class, "alt" => $vs_alt_text]);
 						if(!defined('__CA_IS_SERVICE_REQUEST__')) {
 							global $g_request;
 							$va_row['representation_tag_'.$vs_version.'_as_link'] = caDetailLink($g_request, $qr_res->getMediaTag('media', $vs_version, array("alt" => $vs_alt_text)), '', $t_rel_table->tableName(), $qr_res->get("ca_set_items.row_id"));
@@ -2201,17 +2257,70 @@ class ca_sets extends BundlableLabelableBaseModelWithAttributes implements IBund
 	# ------------------------------------------------------
 	/**
 	 * Return number of items in currently loaded set. Will return null if no set is
+	 * loaded and set_id option is not set, and zero if set is loaded but you don't have access to it.
+	 *
+	 * @array $ootions
+	 * 
+	 * @return int Number of items in the set
+	 */
+	public function getItemCount($options=null) {
+		$user_id = isset($options['user_id']) ? (int)$options['user_id'] : null;
+		$set_id = $set_id_option = caGetOption('set_id', $options, null);
+		if(!$set_id && !($set_id = $this->getPrimaryKey())) { return null; }
+		if ($user_id && !$this->haveAccessToSet($user_id, __CA_SET_READ_ACCESS__)) { return 0; }
+		
+		$o_db = $this->getDb();
+		
+		$table_num = $this->get('table_num');
+		if($set_id_option && ($tn = $this->getFieldValuesForIDs([$set_id], ['table_num']))) {
+			$table_num = $tn[$set_id] ?? null;
+		}
+		if (!($t_rel_table = Datamodel::getInstanceByTableNum($table_num, true))) { return null; }
+		$vs_rel_table_name = $t_rel_table->tableName();
+		$vs_rel_table_pk = $t_rel_table->primaryKey();
+		
+		$access_sql = '';
+		if (isset($options['checkAccess']) && is_array($options['checkAccess']) && sizeof($options['checkAccess']) && $t_rel_table->hasField('access')) {
+			$access_sql = ' AND '.$vs_rel_table_name.'.access IN ('.join(',', $options['checkAccess']).')';
+		}	
+		$deleted_sql = '';
+		if ($t_rel_table->hasField('deleted')) {
+			$deleted_sql = " AND {$vs_rel_table_name}.deleted = 0";
+		}
+		
+		$qr_res = $o_db->query("
+			SELECT count(distinct ca_set_items.row_id) c
+			FROM ca_set_items
+			INNER JOIN {$vs_rel_table_name} ON {$vs_rel_table_name}.{$vs_rel_table_pk} = ca_set_items.row_id
+			WHERE
+				ca_set_items.set_id = ? {$deleted_sql} {$access_sql} AND (ca_set_items.deleted = 0)
+		", (int)$set_id);
+		
+		if ($qr_res->nextRow()) {
+			return (int)$qr_res->get('c');
+		}
+		return 0;
+	}
+	# ------------------------------------------------------
+	/**
+	 * Return number of items in currently loaded set. Will return null if no set is
 	 * loaded and zero if set is loaded but you don't have access to it.
 	 *
 	 * @return int Number of items in the set
 	 */
-	public function getItemCount($pa_options=null) {
+	public function getItemCountsForSets(array $set_ids, ?array $options=null) {
 		$vn_user_id = isset($pa_options['user_id']) ? (int)$pa_options['user_id'] : null;
-		if(!($vn_set_id = $this->getPrimaryKey())) { return null; }
+		$vn_set_id = $set_id_option = caGetOption('set_id', $pa_options, null);
+		if(!$vn_set_id && !($vn_set_id = $this->getPrimaryKey())) { return null; }
 		if ($vn_user_id && !$this->haveAccessToSet($vn_user_id, __CA_SET_READ_ACCESS__)) { return 0; }
 		
 		$o_db = $this->getDb();
-		if (!($t_rel_table = Datamodel::getInstanceByTableNum($this->get('table_num'), true))) { return null; }
+		
+		$table_num = $this->get('table_num');
+		if($set_id_option && ($tn = $this->getFieldValuesForIDs([$vn_set_id], ['table_num']))) {
+			$table_num = $tn[$vn_set_id] ?? null;
+		}
+		if (!($t_rel_table = Datamodel::getInstanceByTableNum($table_num, true))) { return null; }
 		$vs_rel_table_name = $t_rel_table->tableName();
 		$vs_rel_table_pk = $t_rel_table->primaryKey();
 		
@@ -2529,11 +2638,26 @@ class ca_sets extends BundlableLabelableBaseModelWithAttributes implements IBund
 						INNER JOIN ca_attributes as a ON av.attribute_id = a.attribute_id
 						INNER JOIN ca_set_items as si ON si.item_id = a.row_id
 						WHERE a.table_num = ? AND av.item_id = ? AND si.set_id = ?					
-						", array($t_set_item->tableNum(), $vn_is_primary_item_id, $vn_set_id));
+						", [$t_set_item->tableNum(), $vn_is_primary_item_id, $vn_set_id]);
 					if($qr_primary_items->numRows()){
 						$va_tmp = array();
 						while($qr_primary_items->nextRow()){
 							$va_tmp[] = $qr_primary_items->get("item_id");
+						}
+						$va_primary_set_item_ids_for_set[$vn_set_id] = $va_tmp;
+					} else {
+						$va_tmp = [];
+						$qr_any = $o_db->query("
+							SELECT si.item_id, si.row_id
+							FROM ca_set_items si 
+							INNER JOIN ca_objects as o on o.object_id = si.row_id
+							INNER JOIN ca_objects_x_object_representations as oxr on oxr.object_id = o.object_id
+							INNER JOIN ca_object_representations as r on r.representation_id = oxr.representation_id
+							WHERE si.set_id = ?		AND r.access = 1 AND o.access = 1
+							ORDER BY rand() LIMIT 1
+							", [$vn_set_id]);
+						if($qr_any && $qr_any->nextRow()) {
+							$va_tmp[] = $qr_any->get("item_id");
 						}
 						$va_primary_set_item_ids_for_set[$vn_set_id] = $va_tmp;
 					}					
@@ -2543,7 +2667,7 @@ class ca_sets extends BundlableLabelableBaseModelWithAttributes implements IBund
 		$t_set = new ca_sets();
 		foreach($pa_set_ids as $vn_set_id) {
 			if ($t_set->load($vn_set_id)) {
-				if(is_array($va_primary_set_item_ids_for_set[$vn_set_id])){
+				if(is_array($va_primary_set_item_ids_for_set[$vn_set_id]) && sizeof($va_primary_set_item_ids_for_set[$vn_set_id])){
 					$pa_options["item_ids"] = $va_primary_set_item_ids_for_set[$vn_set_id];
 					$pa_options["limit"] = null;
 				}else{
@@ -2673,7 +2797,7 @@ class ca_sets extends BundlableLabelableBaseModelWithAttributes implements IBund
 		return $vn_table_num;
 	}
 	# ------------------------------------------------------
-	# new functions for pawtucket lightbox
+	# New functions for pawtucket lightbox
 	# ------------------------------------------------------
 	/*
 	* options
@@ -2709,7 +2833,6 @@ class ca_sets extends BundlableLabelableBaseModelWithAttributes implements IBund
 		$pa_public_access = array_map(function($v) { return (int)$v; }, $pa_public_access);
 		
 		if($pn_user_id){
-			$va_extra_joins = array();
 			$va_sql_wheres = array("(cs.deleted = 0)");
 			$va_sql_params = array();
 			$o_db = $this->getDb();
@@ -2822,8 +2945,6 @@ class ca_sets extends BundlableLabelableBaseModelWithAttributes implements IBund
 									FROM ca_sets cs
 									INNER JOIN ca_users AS cu ON cs.user_id = cu.user_id
 									INNER JOIN ca_set_labels AS csl ON csl.set_id = cs.set_id
-									LEFT JOIN ca_set_items AS csi ON cs.set_id = csi.set_id
-									".join("\n", $va_extra_joins)."
 									".(sizeof($va_sql_wheres) ? "WHERE " : "")." ".join(" AND ", $va_sql_wheres)."
 									{$sort_sql}
 									", $va_sql_params);
@@ -2856,7 +2977,6 @@ class ca_sets extends BundlableLabelableBaseModelWithAttributes implements IBund
 				
 				$vs_type = $this->getTypeName($qr_res->get('type_id'));
 			
-				$created = $this->getCreationTimestamp($set_id);
 				$va_sets[$set_id = $qr_res->get('set_id')] = array_merge($qr_res->getRow(), [
 					'set_content_type' => $vs_set_type, 'set_type' => $vs_type,
 					'label' => $labels[$set_id], 'count' => isset($counts[$set_id]) ? $counts[$set_id] : 0,
@@ -3048,7 +3168,7 @@ class ca_sets extends BundlableLabelableBaseModelWithAttributes implements IBund
 		}
 
 		// Check source restrictions
-		if ((bool)$this->getAppConfig()->get('perform_source_access_checking')) {
+		if (caSourceAccessControlIsEnabled($this)) {
 			$vn_source_access = $po_request->user->getSourceAccessLevel($this->tableName(), $this->getSourceID());
 			if ($vn_source_access < __CA_BUNDLE_ACCESS_EDIT__) {
 				return false;
@@ -3137,7 +3257,7 @@ class ca_sets extends BundlableLabelableBaseModelWithAttributes implements IBund
 		}
 
 		$t_set_to_add_dupes_to->addItems($va_dupes);
-
+		$this->setLastUse();
 		return $t_set_to_add_dupes_to;
 	}
 	# ---------------------------------------------------------------
@@ -3436,5 +3556,579 @@ class ca_sets extends BundlableLabelableBaseModelWithAttributes implements IBund
 		}
 		return null;
 	}
+	# ------------------------------------------------------------------
+	# Anonymous access
+	# ------------------------------------------------------------------
+	/**
+	 * Returns array of anonymous access tokens associated with the currently loaded row. Array keys are:
+	 *			relation_id		[unique integer identifier for token]
+	 *			name			[token display name]
+	 *			uuid			[token]
+	 *			sdatetime		[start date/time of access]
+	 *			edatetime		[end date/time of access]
+	 *			effective_date	[date range for display]
+	 *			access			[access level]
+	 *
+	 * @param array $pa_options Options include:
+	 *		row_id = Get user list for a specific row rather than the currently loaded one. [Default is null]
+	 *
+	 * @return array List of tokens associated with the currently loaded row
+	 */ 
+	public function getAnonymousAccessTokens(?array $options=null) {
+		if (!($id = caGetOption('row_id', $options, null)) && !($id = (int)$this->getPrimaryKey())) { return null; }
+		if (!is_array($options)) { $options = []; }
+		
+		$t_rel = new ca_sets_x_anonymous_access();
+		$o_tep = new TimeExpressionParser();
+		
+		$o_db = $this->getDb();
+		
+		$qr_res = $o_db->query("
+			SELECT l.*
+			FROM ca_sets_x_anonymous_access l
+			WHERE
+				l.set_id = ?
+		", [$id]);
+		
+		$tokens = [];
+		$qr_res->seek(0);
+		while($qr_res->nextRow()) {
+			$row = [];
+			foreach(['relation_id', 'name', 'guid', 'sdatetime', 'edatetime', 'access'] as $f) {
+				$row[$f] = $qr_res->get($f);
+			}
+			$o_tep->init();
+			$o_tep->setUnixTimestamps($qr_res->get('sdatetime'), $qr_res->get('edatetime'));
+			$row['effective_date'] = $o_tep->getText();
+			
+			$settings = caUnserializeForDatabase($qr_res->get('settings'));
+			$row['downloads'] = $settings['download_versions'];
+			
+			$tokens[$row['guid']] = $row;
+		}
+		
+		return $tokens;
+	}
+	# ------------------------------------------------------------------
+	/**
+	 * Checks if currently loaded row is accessible (read or edit access) using a token
+	 *
+	 * @param string $token A token
+	 *
+	 * @return bool True if token can access the currently loaded row; returns null if no row is currently loaded.
+	 */ 
+	public function isAccessibleUsingToken(string $token) {
+		if (is_array($tokens = $this->getAnonymousAccessTokens())) {
+			foreach($tokens as $guid => $data) {
+				if ($token === $guid) {
+					// is effective date set?
+					if (($data['sdatetime'] > 0) && ($data['edatetime'] > 0)) {
+						if (($data['sdatetime'] > time()) || ($data['edatetime'] <= time())) {
+							return false;
+						}
+					}
+					return true;
+				}
+			}
+			return false;
+		}
+		return null;
+	}
+	# ------------------------------------------------------------------
+	/**
+	 * Add tokens to current set. 
+	 *
+	 * @param array $tokens An array of tokens to add. Each token is an array with keys name, access and effective_date
+	 *
+	 * @return bool True on success, false on failure
+	 */ 
+	public function addAnonymousAccessTokens(array $tokens) : ?bool {
+		if (!($id = (int)$this->getPrimaryKey())) { return null; }
+		$t_rel = new ca_sets_x_anonymous_access();
+		
+		if ($this->inTransaction()) { $t_rel->setTransaction($this->getTransaction()); }
+
+		foreach($tokens as $data) {
+			$t_rel->clear();
+			$t_rel->load(['name' => $data['name'], 'set_id' => $id]);		// try to load existing record
+			$t_rel->set('set_id', $id);
+			$t_rel->set('name', $data['name']);
+			$t_rel->set('access', $data['access'] ?? 0);
+			$t_rel->set('effective_date', $data['effective_date'] ?? null);
+			
+			if(is_array($data['downloads'] ?? null)) {
+				$t_rel->setSetting('download_versions', $data['downloads']);
+			}
+			
+			if ($t_rel->getPrimaryKey()) {
+				$t_rel->update();
+			} else {
+				$t_rel->insert();
+			}
+			
+			if ($t_rel->numErrors()) {
+				$this->errors = $t_rel->errors;
+				return false;
+			}
+		}
+		
+		return true;
+	}
+	# ------------------------------------------------------------------
+	/**
+	 * Add access tokens
+	 *
+	 * @param array $tokens An array of tokens to add. Each token is an array with keys name, access and effective_date
+	 *
+	 * @return bool True on success, false on failure
+	 */ 
+	public function setAnonymousAccessTokens(array $tokens) : ?bool {
+		if(is_array($existing_tokens = $this->getAnonymousAccessTokens())) {
+			$existing_names = [];
+			foreach($existing_tokens as $guid => $data) {
+				$existing_names[$data['name']] = $guid;
+			}
+			
+			$token_names = array_map(function($v) { return $v['name']; }, $tokens);
+			
+			$tokens_to_remove = [];
+			foreach($existing_names as $name => $guid) {
+				if (!in_array($name, $token_names)) {
+					$tokens_to_remove[] = $guid;
+				}
+			}
+			if (!$this->removeAnonymousAccessTokens($tokens_to_remove)) { return false; }
+			if (!$this->addAnonymousAccessTokens($tokens)) { return false; }
+		}
+		return true;
+	}
+	# ------------------------------------------------------------------
+	/**
+	 * Remove token with the specified guids
+	 *
+	 * @param array $guids A list of guids to remove
+	 *
+	 * @return bool True on success, false on failure
+	 */ 
+	public function removeAnonymousAccessTokens(array $guids) : ?bool {
+		if (!($id = (int)$this->getPrimaryKey())) { return null; }
+		
+		$existing_tokens = $this->getAnonymousAccessTokens();
+		
+		foreach($guids as $guid) {
+			if (!isset($existing_tokens[$guid])) { continue; }
+			
+			if ($t_rel = ca_sets_x_anonymous_access::findAsInstance(['set_id' => $id, 'guid' => $guid])) {
+				if ($this->inTransaction()) { $t_rel->setTransaction($this->getTransaction()); }
+				$t_rel->delete(true);
+				
+				if ($t_rel->numErrors()) {
+					$this->errors = $t_rel->errors;
+					return false;
+				}
+			}
+		}
+		
+		return true;
+	}
+	# ------------------------------------------------------------------
+	/**
+	 * Removes all tokens from currently loaded row
+	 *
+	 * @return bool True on success, false on failure
+	 */ 
+	public function removeAllAnonymousAccessTokens() : ?bool {
+		if (!($id = (int)$this->getPrimaryKey())) { return null; }
+		$t_rel = new ca_sets_x_anonymous_access();
+		if(is_array($existing_tokens = $this->getAnonymousAccessTokens())) {
+			foreach($existing_tokens as $guid => $data) {
+				if($t_rel = ca_sets_x_anonymous_access::findAsInstance(['set_id' => $id, 'guid' => $guid])) {
+					$t_rel->delete();
+					
+					if ($t_rel->numErrors()) {
+						$this->errors = $t_rel->errors;
+						return false;
+					}
+				}
+			}
+		}
+		return true;
+	}
+	# ------------------------------------------------------------------
+	/**
+	 * Load get using anonymous access token 
+	 *
+	 * @return ca_set
+	 */ 
+	public static function getSetByAnonymousAccessToken(string $guid) : ?ca_sets {
+		if(caIsGuid($guid) && ($t_token = ca_sets_x_anonymous_access::findAsInstance(['guid' => $guid]))) {
+			$date = $t_token->get('ca_sets_x_anonymous_access.effective_date');
+			if($date) {
+				$ts = caDateToUnixTimestamps($date);
+				$t = time();
+				if(is_array($ts) && !(($ts['start'] <= $t) && ($ts['end'] >= $t))) {
+					return null;
+				}
+			}
+			return ca_sets::findAsInstance(['set_id' => $t_token->get('set_id')]);
+		}
+		return null;
+	}
+	# ------------------------------------------------------------------		
+	/**
+	 * Generate editor bundle for management of anonymous access tokens
+	 *
+	 * @return string
+	 */
+	public function getAnonymousAccessHTMLFormBundle($request, $form_name, $placement_code, $table_num, $item_id, $user_id=null, $options=null) : string {
+		$view_path = (isset($options['viewPath']) && $options['viewPath']) ? $options['viewPath'] : $request->getViewsDirectoryPath();
+		$o_view = new View($request, "{$view_path}/bundles/");
+		$t_rel = new ca_sets_x_anonymous_access();
+		$o_view->setVar('t_rel', $t_rel);
+		
+		$o_view->setVar('t_instance', $this);
+		$o_view->setVar('table_num', $table_num);
+		$o_view->setVar('id_prefix', $form_name);	
+		$o_view->setVar('placement_code', $placement_code);		
+		$o_view->setVar('request', $request);	
+		
+		$downloads = $this->get('table_num') ? caGetPawtucketLightboxDownloadVersions(Datamodel::getTableName($this->get('table_num'))) : [];
+		$o_view->setVar('downloads', $downloads);
+		
+		$initial_values = $this->getAnonymousAccessTokens();
+		foreach($initial_values as $i => $iv) {
+			foreach($downloads as $d => $di) {
+				$initial_values[$i]["download_{$d}"] = in_array($d, $iv['downloads'] ?? []) ? 'CHECKED="1"' : '';
+			}
+		}
+		$o_view->setVar('initialValues', $initial_values);
+		
+		return $o_view->render('anonymous_access.php');
+	}
 	# ---------------------------------------------------------------
+	/**
+	 *
+	 */
+	public function willAutoDelete() : bool {
+		if(!$this->getPrimaryKey()) { return false; }
+		if($this->get('autodelete')) {
+			return true;
+		}
+		return false;
+	}
+	# ---------------------------------------------------------------
+	/**
+	 *
+	 */
+	public static function getAutoDeleteInfo($t_set, $t_user) : ?array {
+		if(!$t_set->getPrimaryKey()) { return null; }
+		
+		$enabled = $t_user->getPreference('autodelete_sets');
+		if(!$enabled) { return null; }
+		
+		if(!$t_set->get('autodelete')) { return null; }
+		
+		$threshold = $t_user->getPreference('autodelete_sets_age_threshold'); // in days
+		$threshold_in_seconds = $threshold * 24 * 60 * 60; 
+		$mode = $t_user->getPreference('autodelete_sets_age_mode');
+		
+		switch($mode) {
+			case 'creation':
+				$base = (int)$t_set->get('ca_sets.created.timestamp');
+				break;
+			case 'last_use':
+				$base = (int)$t_set->get('ca_sets.last_used');
+			default:
+				break;
+		}
+		
+		$ret = [
+			'base' => $base,
+			'mode' => $mode, 'threshold' => $threshold, 'threshold_in_seconds' => $threshold_in_seconds,
+			'should_autodelete' => (time() - $base) >= $threshold_in_seconds
+		];
+		
+		if($ret['should_autodelete']) {
+			$msg = _t('Set will be autodeleted');	
+		} else {
+			$interval = caFormatInterval($interval_in_seconds = ($threshold_in_seconds - (time() - $base)), 2, ' ');
+			$msg = _t('Set will be autodeleted in %1, on %2', $interval, caGetLocalizedDate(time() + $interval_in_seconds, ['timeOmit' => true]));
+		}
+		$ret['message'] = $msg;
+		
+		return $ret;
+	}
+	# ---------------------------------------------------------------
+	/**
+	 * Check for sets to autodelete subject to set owner's preferences.
+	 *
+	 * @param array $options Options include:
+	 *		dryrun = Only check for sets for auto-delete, but skip deletion. [Default is false]
+	 *
+	 * @return int Returns number of sets deleted, or null on error.
+	 */
+	public static function autodeleteSets(?array $options=null) : ?int {
+		$qr = ca_sets::findAsSearchResult(['autodelete' => 1]);
+		if(!$qr) { return null; }
+		
+		$dryrun = caGetOption('dryrun', $options, false);
+		
+		$log = caGetLogger();
+		
+		$user_pref_cache = [];
+		$delete_count = 0;
+		while($qr->nextHit()) {
+			$user_id = $qr->get('ca_sets.user_id');
+			if(!$user_id) { continue; }
+			if(!isset($user_pref_cache[$user_id])) {
+				if(!($t_user = ca_users::find($user_id))) { continue; }
+				$user_pref_cache[$user_id] = [
+					'user' => $t_user,
+					'enabled' => $t_user->getPreference('autodelete_sets'),
+					'threshold' => $threshold = $t_user->getPreference('autodelete_sets_age_threshold'),
+					'threshold_in_seconds' => $threshold * 24 * 60 * 60,
+					'mode' => $t_user->getPreference('autodelete_sets_age_mode')
+				];
+			}
+			if(!$user_pref_cache[$user_id]['enabled']) { continue; }
+			$info = ca_sets::getAutoDeleteInfo($qr,	$user_pref_cache[$user_id]['user']);
+			if($info['should_autodelete'] ?? false) {
+				if($dryrun) {
+					$log->logInfo(_t('Found set to auto-delete in dryrun mode. Set is %1 (%2) [Set id %3]', $t_set->get('ca_sets.preferred_labels'), $t_set->get('ca_sets.set_code'), $t_set->get('ca_sets.set_id')));
+					$delete_count++;
+					continue;
+				}
+				$t_set = $qr->getInstance();
+				if($t_set->delete(true)) {
+					$delete_count++;
+					$log->logInfo(_t('Auto-deleted set %1 (%2) [Set id %3]', $t_set->get('ca_sets.preferred_labels'), $t_set->get('ca_sets.set_code'), $t_set->get('ca_sets.set_id')));
+				} else {
+					$log->logError(_t('Could not auto-delete set %1 (%2) [Set id %3]: %4', $t_set->get('ca_sets.preferred_labels'), $t_set->get('ca_sets.set_code'), $t_set->get('ca_sets.set_id'), join('; ', $t_set->getErrors())));
+				}
+			}
+		}
+		return $delete_count;
+	}
+	# ---------------------------------------------------------------
+	/**
+	 *
+	 */
+	public function setLastUse() {
+		$this->set('last_used', _t('now'));
+		return $this->update();
+	}
+	# ---------------------------------------------------------------
+	/**
+	 *
+	 */
+	public function renderBundleForDisplay($bundle_name, $row_id, $values, $options=null) {
+		
+		switch($bundle_name) {
+			case '_itemCount':
+				return $this->getItemCount(['set_id' => $row_id]);
+				break;
+		}
+		return null;
+	}
+	# ----------------------------------------
+	# Type restrictions
+	# ----------------------------------------
+	/**
+	 * Adds restriction (a binding between the set and item type)
+	 *
+	 * @param int $type_id the type
+	 * @param array $settings Options include:
+	 *		includeSubtypes = automatically expand type restriction to include sub-types. [Default is false]
+	 * @return bool True on success, false on error, null if no screen is loaded
+	 * 
+	 */
+	public function addTypeRestriction($type_id, $settings=null) {
+		if (!($set_id = $this->getPrimaryKey())) { return null; }		// set must be loaded
+		if (!is_array($settings)) { $settings = []; }
+		
+		if (!($t_instance = Datamodel::getInstanceByTableNum($this->get('editor_type')))) { return false; }
+
+		$type_list = $t_instance->getTypeList();
+		if (!isset($type_list[$type_id])) { return false; }
+		
+		$t_restriction = new ca_set_type_restrictions();
+		$t_restriction->set('table_num', $this->get('editor_type'));
+		$t_restriction->set('type_id', $type_id);
+		$t_restriction->set('include_subtypes', caGetOption('includeSubtypes', $settings, 0));
+		$t_restriction->set('set_id', $this->getPrimaryKey());
+		
+		unset($settings['includeSubtypes']);
+		foreach($settings as $setting => $setting_value) {
+			$t_restriction->setSetting($setting, $setting_value);
+		}
+		$t_restriction->insert();
+		
+		if ($t_restriction->numErrors()) {
+			$this->errors = $t_restriction->errors();
+			return false;
+		}
+		return true;
+	}
+	# ----------------------------------------
+	/**
+	 * Edit settings for an existing type restriction on the currently loaded row
+	 *
+	 * @param int $restriction_id
+	 * @param int $type_id New type for relationship
+	 */
+	public function editTypeRestriction(int $restriction_id, ?array $settings=null) {
+		if (!($set_id = $this->getPrimaryKey())) { return null; }		// set must be loaded
+		$t_restriction = new ca_set_type_restrictions($restriction_id);
+		if ($t_restriction->isLoaded()) {
+			$t_restriction->set('include_subtypes', caGetOption('includeSubtypes', $settings, 0));
+			$t_restriction->update();
+			if ($t_restriction->numErrors()) {
+				$this->errors = $t_restriction->errors();
+				return false;
+			}
+			return true;
+		}
+		return false;
+	}
+	# ----------------------------------------
+	/**
+	 * Sets restrictions for currently loaded set
+	 *
+	 * @param array $type_ids list of types to restrict to
+	 * @param array $options Options include:
+	 *		includeSubtypes = Automatically include subtypes for all set type restrictions. [Default is false]
+	 * @return bool True on success, false on error, null if no screen is loaded
+	 * 
+	 */
+	public function setTypeRestrictions(array $type_ids, ?array $options=null) {
+		if (!($set_id = $this->getPrimaryKey())) { return null; }		// set must be loaded
+		if (!is_array($type_ids)) {
+			if (is_numeric($type_ids)) { 
+				$type_ids = array($type_ids); 
+			} else {
+				$type_ids = [];
+			}
+		}
+		
+		if (!($t_instance = Datamodel::getInstanceByTableNum($this->get('editor_type')))) { return false; }
+
+		if ($t_instance instanceof BaseRelationshipModel) { // interstitial type restrictions
+			$type_list = $t_instance->getRelationshipTypes();
+		} else { // "normal" (list-based) type restrictions
+			$type_list = $t_instance->getTypeList();
+		}
+		
+		$current_restrictions = $this->getTypeRestrictions();
+		$current_type_ids = [];
+		foreach($current_restrictions as $i => $restriction) {
+			$current_type_ids[$restriction['type_id']] = $restriction['restriction_id'];
+		}
+		
+		foreach($type_list as $type_id => $type_info) {
+			if(in_array($type_id, $type_ids)) {
+				// need to set
+				if(!isset($current_type_ids[$type_id])) {
+					$this->addTypeRestriction($type_id, $options);
+				} else {
+					$this->editTypeRestriction($current_type_ids[$type_id], $options);
+				}
+			} elseif(isset($current_type_ids[$type_id])) {	
+				// need to unset
+				$this->removeTypeRestriction($type_id);
+			}
+		}
+		return true;
+	}
+	# ----------------------------------------
+	/**
+	 * Remove restriction from currently loaded set for specified type
+	 *
+	 * @param int $type_id The type of the restriction
+	 * @return bool True on success, false on error, null if no screen is loaded
+	 */
+	public function removeTypeRestriction(?int $type_id=null) {
+		if (!($set_id = (int)$this->getPrimaryKey())) { return null; }		// set must be loaded
+
+		$params = ['set_id' => $set_id];
+		if ((int)$type_id > 0) { $params['type_id'] = (int)$type_id; }
+
+		if (is_array($sets = ca_set_type_restrictions::find($params, ['returnAs' => 'modelInstances']))) {
+			foreach($sets as $t_set) {
+				$t_set->delete(true);
+				if ($t_set->numErrors()) {
+					$this->errors = $t_set->errors();
+					return false;
+				}
+			}
+		}
+		return true;
+	}
+	# ----------------------------------------
+	/**
+	 * Remove all type restrictions from loaded set
+	 *
+	 * @return bool True on success, false on error, null if no screen is loaded 
+	 */
+	public function removeAllTypeRestrictions() {
+		return $this->removeTypeRestriction();
+	}
+	# ----------------------------------------
+	/**
+	 * Return restrictions for currently loaded set
+	 *
+	 * @param int $type_id Type to limit returned restrictions to; if omitted or null then all restrictions are returned
+	 * @return array A list of restrictions, false on error or null if no set is loaded
+	 */
+	public function getTypeRestrictions($type_id=null) {
+		if (!($set_id = (int)$this->getPrimaryKey())) { return null; }
+		
+		$params = ['set_id' => $set_id];
+		if ((int)$type_id > 0) { $params['type_id'] = (int)$type_id; }
+
+		return ca_set_type_restrictions::find($params, ['returnAs' => 'arrays']);
+	}
+	# ----------------------------------------
+	/**
+	 * Renders and returns HTML form bundle for management of type restriction in the currently loaded set
+	 * 
+	 * @param object $request The current request object
+	 * @param string $form_name The name of the form in which the bundle will be rendered
+	 *
+	 * @return string Rendered HTML bundle for display
+	 */
+	public function getTypeRestrictionsHTMLFormBundle($request, $form_name, $placement_code, $options=null) {
+		$o_view = new View($request, $request->getViewsDirectoryPath().'/bundles/');
+		
+		$o_view->setVar('t_set', $this);
+		$o_view->setVar('id_prefix', $form_name);
+		$o_view->setVar('placement_code', $placement_code);
+		$o_view->setVar('request', $request);
+		
+		$type_restrictions = $this->getTypeRestrictions();
+		$restriction_type_ids = [];
+		$vb_include_subtypes = false;
+		if (is_array($type_restrictions)) {
+			foreach($type_restrictions as $i => $restriction) {
+				$restriction_type_ids[] = $restriction['type_id'];
+				if ($restriction['include_subtypes'] && !$vb_include_subtypes) { $vb_include_subtypes = true; }
+			}
+		}
+		
+		if (!($t_instance = Datamodel::getInstanceByTableNum($table_num = $this->get('table_num')))) { return null; }
+
+		$subtype_element = caProcessTemplate($this->getAppConfig()->get('form_element_display_format_without_label'), [
+			'ELEMENT' => _t('Include subtypes?').' '.caHTMLCheckboxInput('type_restriction_include_subtypes', ['value' => '1', 'checked' => $vb_include_subtypes])
+		]);
+		
+		$o_view->setVar('type_restrictions', $t_instance->getTypeListAsHTMLFormElement('type_restrictions[]', array('multiple' => 1, 'height' => 5), array('value' => 0, 'values' => $restriction_type_ids)).$subtype_element);
+	
+		return $o_view->render('ca_set_type_restrictions.php');
+	}
+	# ----------------------------------------
+	public function saveTypeRestrictionsFromHTMLForm($request, $form_prefix, $placement_code) {
+		if (!$this->getPrimaryKey()) { return null; }
+		
+		return $this->setTypeRestrictions($request->getParameter('type_restrictions', pArray), ['includeSubtypes' => $request->getParameter('type_restriction_include_subtypes', pInteger)]);
+	}
+	# ------------------------------------------------------
 }

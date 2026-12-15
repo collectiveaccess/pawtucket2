@@ -7,7 +7,7 @@
  * ----------------------------------------------------------------------
  *
  * Software by Whirl-i-Gig (http://www.whirl-i-gig.com)
- * Copyright 2019-2024 Whirl-i-Gig
+ * Copyright 2019-2025 Whirl-i-Gig
  *
  * For more information visit http://www.CollectiveAccess.org
  *
@@ -25,7 +25,6 @@
  *
  * ----------------------------------------------------------------------
  */
-
 class BaseBanHammerPlugin {
 	# ------------------------------------------------------
 	/**
@@ -38,12 +37,17 @@ class BaseBanHammerPlugin {
 	 */
 	static $config;
 	
+	/**
+	 *
+	 */
+	static $details;
+	
 	# ------------------------------------------------------
 	/**
 	 *
 	 */
 	static public function init($request, $options=null) {
-		if(!self::$config) { self::$config = Configuration::load(__CA_CONF_DIR__.'/ban_hammer.conf'); }
+		if(!self::$config) { self::$config = Configuration::load('ban_hammer.conf'); }
 		return true;
 	}
 	# ------------------------------------------------------
@@ -78,11 +82,32 @@ class BaseBanHammerPlugin {
 	/**
 	 * Ban is partial or global?
 	 */
-	static protected function getTTLFromConfig(array $config) : int {
+	static protected function getTTLFromConfig(?array $config) : int {
 		$ttl = $config['ttl'] ?? 24 * 60 * 60;	// default is 24 hours
 		$ttl = (int)$ttl;
 		if($ttl <= 0) { $ttl = 24 * 60 * 60; }
 		return $ttl;
+	}
+	# ------------------------------------------------------
+	/**
+	 *
+	 */
+	static public function getLogger() {
+		return self::$config->get('logging') ? caGetLogger(['logName' => 'ban']) : null;
+	}
+	# ------------------------------------------------------
+	/**
+	 *
+	 */
+	static public function setDetails($details) {
+		self::$details = $details;
+	}
+	# ------------------------------------------------------
+	/**
+	 *
+	 */
+	static public function getDetails() {
+		return self::$details;
 	}
 	# ------------------------------------------------------
 }

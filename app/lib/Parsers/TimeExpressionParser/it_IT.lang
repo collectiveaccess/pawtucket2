@@ -25,6 +25,7 @@ monthTable = {
 
 # List of day names, starting with Sunday
 dayListDisplay = [Domenica, Lunedì, Martedì, Mercoledì, Giovedì, Venerdì, Sabato]
+dayListShortDisplay = [Dom, Lun, Mar, Mer, Gio, Ven, Sab]
 
 rangePreConjunctions = [da, entro]
 rangeConjunctions = [fino a, –, -, e, .., compreso]
@@ -41,6 +42,13 @@ meridianTable = {
 	a.m. = am,
 	p.m. = pm
 }
+
+intervalPastIndicator = [past]
+intervalFutureIndicator = [future, next]
+intervalDaysIndicator = [day, days, d]
+intervalWeeksIndicator = [week, weeks, w]
+intervalMonthsIndicator = [month, months, m]
+intervalYearsIndicator = [year, years, yr, y]
 
 dateCircaIndicator = [circa, c, c., ca, ca.]
 dateProbablyIndicator = [probably, possibly]
@@ -89,7 +97,7 @@ bornQualifier = [nato, n, n.]
 #centuryIndicator = [century, jahrhundert, cent]
 centuryIndicator = [secolo]
 
-# Text to indicate decdae (as in "1920s")
+# Text to indicate decade (as in "1920s")
 decadeIndicator = [s]
 
 # list of numeric suffixes, starting with the one for zero
@@ -104,7 +112,7 @@ monthComesFirstInDelimitedDate = 0
 
 # character(s) to append to day in full (not delimited) date
 # eg. in the date "1. February 2009", "." is the daySuffix
-# Note: you can put arbitrary text here - only punctuation
+# Note: you cannot put arbitrary text here - only punctuation
 daySuffix = 
 
 # Definite articles

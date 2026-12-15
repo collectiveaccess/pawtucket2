@@ -94,8 +94,8 @@
  			parent::__construct($po_request, $po_response, $pa_view_paths);
 
             // Catch disabled lightbox
-            if ($this->request->config->get('disable_lightbox') && $this->request->config->get('disable_classroom')) {
- 				throw new ApplicationException('Lightbox/classroom is not enabled');
+            if ($this->request->config->get('disable_lightbox')) {
+ 				throw new ApplicationException('Lightbox is not enabled');
  			}
  			if (!($this->request->isLoggedIn())) {
                 $this->response->setRedirect(caNavUrl($this->request, "", "LoginReg", "LoginForm"));
@@ -118,7 +118,7 @@
 			$this->ops_description_attribute = ($this->opo_config->get("lightbox_set_description_element_code") ? $this->opo_config->get("lightbox_set_description_element_code") : "description");
 			$this->view->setVar('description_attribute', $this->ops_description_attribute);
 			
-			$this->purifier = caGetHTMLPurifier();
+			$this->purifier = new HTMLPurifier();
 			
  			parent::setTableSpecificViewVars();
  		}

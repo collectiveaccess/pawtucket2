@@ -7,7 +7,7 @@
  * ----------------------------------------------------------------------
  *
  * Software by Whirl-i-Gig (http://www.whirl-i-gig.com)
- * Copyright 2009-2024 Whirl-i-Gig
+ * Copyright 2009-2026 Whirl-i-Gig
  *
  * For more information visit http://www.CollectiveAccess.org
  *
@@ -334,8 +334,6 @@ class BaseBrowseController extends BaseFindController {
 			$this->view->setVar('rowHeaders', $va_row_headers);
 		}
 		
-		$this->_setBottomLineValues($vo_result, $va_display_list, $t_display);
-		
 		switch($pa_options['output_format'] ?? null) {
 			# ------------------------------------
 			case 'LABELS':
@@ -352,6 +350,8 @@ class BaseBrowseController extends BaseFindController {
 			# ------------------------------------
 			case 'HTML': 
 			default:
+				$this->_setBottomLineValues($vo_result, $va_display_list, $t_display, ['total' => $this->view->getVar('num_hits')]);
+		
 				// generate type menu and type value list
 				if (method_exists($t_model, "getTypeList")) {
 					$this->view->setVar('type_list', $t_model->getTypeList());
@@ -488,7 +488,7 @@ class BaseBrowseController extends BaseFindController {
 		$o_config = Configuration::load();
 		
 		// Get level sort criteria
-		if (!(is_array($va_sorts = $o_config->getList($this->ops_tablename.'_hierarchy_browser_sort_values'))) || !sizeof($va_sorts)) { $va_sorts = array(); }
+		if (!(is_array($va_sorts = caGetHierarchyBrowserSortValues($this->ops_tablename))) || !sizeof($va_sorts)) { $va_sorts = []; }
 		
 		// Get level sort direction
 		if (!in_array($vs_sort_dir = strtolower($o_config->get($this->ops_tablename.'_hierarchy_browser_sort_direction')), array('asc', 'desc'))) { $vs_sort_dir = 'asc'; }
@@ -509,11 +509,18 @@ class BaseBrowseController extends BaseFindController {
 					// is it a list attribute?
 					$t_element = new ca_metadata_elements();
 					if ($t_element->load(array('element_code' => $va_facet_info['element_code']))) {
-						switch($t_element->get('datatype')) { 
+						$element_type = $t_element->get('datatype');
+						$is_information_service_mirror_list = caGetInformationServiceMirrorListInformation($t_element);
+						
+						if($is_information_service_mirror_list) {
+							$element_type = __CA_ATTRIBUTE_VALUE_LIST__;
+						}
+						switch($element_type) { 
 							case __CA_ATTRIBUTE_VALUE_LIST__:
 								$t_list = new ca_lists();
+								$list_id = $is_information_service_mirror_list ? $is_information_service_mirror_list['list'] : $t_element->get('list_id');
 								if (!$vn_id) { 
-									$vn_id = $t_list->getRootListItemID($t_element->get('list_id'));
+									$vn_id = $t_list->getRootListItemID($list_id);
 								}
 								$t_item = new ca_list_items($vn_id);
 								$va_children = $t_item->getHierarchyChildren(null, array('idsOnly' => true));
@@ -537,7 +544,7 @@ class BaseBrowseController extends BaseFindController {
 										$va_item['name'] = $qr_res->get('ca_list_items.preferred_labels');
 										$va_item['children'] = (isset($va_child_counts[$vn_item_id]) && $va_child_counts[$vn_item_id]) ? $va_child_counts[$vn_item_id] : 0;
 										$va_item['access'] = $vn_access;
-										$va_item['is_enabled'] = $qr_res->get('ca_list_items.is_enabled');
+										$va_item['is_enabled'] = $is_information_service_mirror_list ? 1 : $qr_res->get('ca_list_items.is_enabled');
 										$va_json_data[$vn_item_id] = $va_item;
 										$vn_count++;
 									}
@@ -598,14 +605,15 @@ class BaseBrowseController extends BaseFindController {
 							$va_ancestors = $t_item->getHierarchyAncestorsForIDs(array_keys($va_facet), array('returnAs' => 'ids'));
 							
 							$vn_c = 0;
+							$facet_ids = array_flip(array_map(function($v) { return $v['id']; }, $va_facet));
 							while($qr_res->nextHit()) {
 								if ($vn_start > $vn_c) { $vn_c++; continue; }
 								$vn_parent_id = $qr_res->get("{$vs_rel_table}.parent_id");
 								$vn_item_id = $qr_res->get("{$vs_rel_table}.{$vs_pk}");
 								
-								if (!isset($va_facet[$vn_item_id]) && !in_array($vn_item_id, $va_ancestors)) { continue; } 
+								if (!isset($facet_ids[$vn_item_id]) && !isset($va_facet[$vn_item_id]) && !in_array($vn_item_id, $va_ancestors)) { continue; } 
 								
-								$va_item = array();
+								$va_item = [];
 								$va_item['item_id'] = $vn_item_id;
 								$va_item['name'] = $qr_res->get("{$vs_rel_table}.preferred_labels");
 								$va_item['children'] = (isset($va_child_counts[$vn_item_id]) && $va_child_counts[$vn_item_id]) ? $va_child_counts[$vn_item_id] : 0;

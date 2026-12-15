@@ -7,7 +7,7 @@
  * ----------------------------------------------------------------------
  *
  * Software by Whirl-i-Gig (http://www.whirl-i-gig.com)
- * Copyright 2015-2024 Whirl-i-Gig
+ * Copyright 2015-2026 Whirl-i-Gig
  *
  * For more information visit http://www.CollectiveAccess.org
  *
@@ -30,7 +30,7 @@
  * ----------------------------------------------------------------------
  */
 require_once(__CA_LIB_DIR__.'/Parsers/ganon.php');
- 
+
 class DisplayTemplateParser {
 	# -------------------------------------------------------------------
 	/**
@@ -78,6 +78,7 @@ class DisplayTemplateParser {
 						$va_get_options['excludeTypes'] = DisplayTemplateParser::_getCodesFromAttribute($o_node, ['attribute' => 'excludeTypes']); 
 						$va_get_options['restrictToRelationshipTypes'] = DisplayTemplateParser::_getCodesFromAttribute($o_node, ['attribute' => 'restrictToRelationshipTypes']);
 						$va_get_options['excludeRelationshipTypes'] = DisplayTemplateParser::_getCodesFromAttribute($o_node, ['attribute' => 'excludeRelationshipTypes']);
+						$va_get_options['restrictToSources'] = DisplayTemplateParser::_getCodesFromAttribute($o_node, ['attribute' => 'restrictToSources']); 
 						
 						$va_get_options['allDescendants'] = (int) $o_node->allDescendants ?: null;
 						if ($o_node->sort) {
@@ -109,6 +110,22 @@ class DisplayTemplateParser {
 					break;
 			}
 		}
+	}
+	# -------------------------------------------------------------------
+	/**
+	 *
+	 */
+	private static function clearOptions(?array $options) {
+		if(is_array($options)) {
+			foreach([
+				'request', 
+				'template',	// we pass through options to get() and don't want templates 
+				'restrict_to_relationship_types', 'restrictToRelationshipTypes', 'excludeRelationshipTypes',
+				'useLocaleCodes'] as $k) {
+				unset($options[$k]);
+			}
+		}
+		return $options;
 	}
 	# -------------------------------------------------------------------
 	/**
@@ -148,15 +165,7 @@ class DisplayTemplateParser {
 	 * TODO: sort and sortDirection are not currently supported! They are ignored for the time being
 	 */
 	static public function process($ps_template, $pm_tablename_or_num, array $pa_row_ids, array $pa_options=null) {
-		// Set up options
-		foreach(array(
-			'request', 
-			'template',	// we pass through options to get() and don't want templates 
-			'restrict_to_relationship_types', 'restrictToRelationshipTypes', 'excludeRelationshipTypes',
-			'useLocaleCodes') as $vs_k) {
-			unset($pa_options[$vs_k]);
-		}
-		
+		$is_unit = $pa_options['isUnit'] ?? false;
 		$do_highlighting = $pa_options['highlighting'] ?? false;
 		$autoconvert_linebreaks = $pa_options['autoConvertLineBreaks'] ?? false;
 		
@@ -193,8 +202,8 @@ class DisplayTemplateParser {
 		
 		
 		// Prefetch related items for <units>
-		if (!($pa_options['isUnit'] ?? false) && !caGetOption('dontPrefetchRelated', $pa_options, false)) {
-			DisplayTemplateParser::prefetchAllRelatedIDs($va_template['tree']->children, $ps_tablename, $pa_row_ids, $pa_options);
+		if (!$is_unit && !caGetOption('dontPrefetchRelated', $pa_options, false)) {
+			DisplayTemplateParser::prefetchAllRelatedIDs($va_template['tree']->children, $ps_tablename, $pa_row_ids, self::clearOptions($pa_options));
 		}
 
 		// ad hoc template processing for labels.
@@ -204,10 +213,10 @@ class DisplayTemplateParser {
 		}
 
 		$qr_res = caMakeSearchResult($ps_tablename, $pa_row_ids, ['sort' => caGetOption('sort', $pa_options, null), 'sortDirection' => caGetOption('sortDirection', $pa_options, null)]);
+		if(!$qr_res) { return $pb_return_as_array ? array() : ""; }
+		
 		$qr_res->doHighlighting($do_highlighting);
 		$qr_res->autoConvertLineBreaks($autoconvert_linebreaks);
-		
-		if(!$qr_res) { return $pb_return_as_array ? array() : ""; }
 
         $filter_non_primary_reps = self::_setPrimaryRepresentationFiltering($qr_res, caGetOption('filterNonPrimaryRepresentations', $pa_options, null));
 
@@ -224,11 +233,14 @@ class DisplayTemplateParser {
 		$va_proc_templates = [];
 		while($qr_res->nextHit()) {
 			// skip deleted
-			if ($vb_check_deleted && ($qr_res->get("{$ps_tablename}.deleted") !== '0')) { continue; }
+			if ($vb_check_deleted && ($qr_res->get("{$ps_tablename}.deleted", ['highlighting' => false]) !== '0')) { continue; }
 			
 			// check access
-			if ($pa_check_access && !in_array($qr_res->get("{$ps_tablename}.access"), $pa_check_access)) { continue; }
+			$acl_is_enabled = caACLIsEnabled($qr_res, ['forPawtucket' => true]);
+			if (caAppIsPawtucket() && !$acl_is_enabled && is_array($pa_check_access) && !in_array($qr_res->get("{$ps_tablename}.access", ['highlighting' => false]), $pa_check_access)) { continue; }
 			
+			$check_access_for_row = (caAppIsPawtucket() && $acl_is_enabled) ? null : $pa_check_access;
+
 			// check if we skip this row because of skipIfExpression
 			if(strlen($ps_skip_if_expression) > 0) {
 				$va_expression_vars = [];
@@ -242,7 +254,7 @@ class DisplayTemplateParser {
 			}
 			
 			if ($pa_options['relativeToContainer'] ?? false) {
-				$va_vals = DisplayTemplateParser::_getValues($qr_res, array_merge($va_template['tags'], array_flip(caGetTemplateTags($ps_skip_when))), $pa_options);
+				$va_vals = DisplayTemplateParser::_getValues($qr_res, array_merge($va_template['tags'], array_flip(caGetTemplateTags($ps_skip_when))), array_merge($pa_options, ['checkAccess' => $check_access_for_row]));
 				if(isset($pa_options['sort'])&& is_array($pa_options['sort'])) {
 					$va_vals = caSortArrayByKeyInValue($va_vals, array('__sort__'), $pa_options['sortDirection'], array('dontRemoveKeyPrefixes' => true));
 				}
@@ -255,7 +267,7 @@ class DisplayTemplateParser {
 							// noop
 						}
 					
-						$v = is_array($va_val_list) ? DisplayTemplateParser::_processChildren($qr_res, $va_template['tree']->children, $va_val_list, array_merge($pa_options, ['index' => $vn_index, 'returnAsArray' => $pa_options['aggregateUnique'] ?? false])) : '';
+						$v = is_array($va_val_list) ? DisplayTemplateParser::_processChildren($qr_res, $va_template['tree']->children, $va_val_list, array_merge(self::clearOptions($pa_options), ['index' => $vn_index, 'returnAsArray' => $pa_options['aggregateUnique'] ?? false, 'checkAccess' => $check_access_for_row])) : '';
 						if ($pb_index_with_ids) {
 							$va_proc_templates[$qr_res->get($vs_pk)] = $v;
 						} else {
@@ -263,18 +275,18 @@ class DisplayTemplateParser {
 						}
 					}
 				} elseif(sizeof($va_template['units']) > 0) {
-					$v = DisplayTemplateParser::_processChildren($qr_res, $va_template['tree']->children, [], array_merge($pa_options, ['returnAsArray' => $pa_options['aggregateUnique'] ?? false]));
+					$v = DisplayTemplateParser::_processChildren($qr_res, $va_template['tree']->children, [], array_merge(self::clearOptions($pa_options), ['returnAsArray' => $pa_options['aggregateUnique'] ?? false, 'checkAccess' => $check_access_for_row]));
 					$va_proc_templates[$qr_res->get($vs_pk)] = $v;
 				}
 			} else {
-			    $va_val_list = DisplayTemplateParser::_getValues($qr_res, array_merge($va_template['tags'], array_flip(caGetTemplateTags($ps_skip_when))), $pa_options);
+			    $va_val_list = DisplayTemplateParser::_getValues($qr_res, array_merge($va_template['tags'], array_flip(caGetTemplateTags($ps_skip_when))), array_merge($pa_options, ['checkAccess' => $check_access_for_row]));
 			    
 			    try {
 			        if ($ps_skip_when && ExpressionParser::evaluate($ps_skip_when, $va_val_list)) { continue; }
 			    } catch (Exception $e) {
 			        // noop
 			    }
-				$v = DisplayTemplateParser::_processChildren($qr_res, $va_template['tree']->children, $va_val_list, $o=array_merge($pa_options, ['returnAsArray' => $pa_options['aggregateUnique'] ?? false]));
+				$v = DisplayTemplateParser::_processChildren($qr_res, $va_template['tree']->children, $va_val_list, array_merge(self::clearOptions($pa_options), ['returnAsArray' => $pa_options['aggregateUnique'] ?? false, 'checkAccess' => $check_access_for_row]));
 			
 				if ($pb_index_with_ids) {
 					$va_proc_templates[$qr_res->get($vs_pk)] = $v;
@@ -307,7 +319,7 @@ class DisplayTemplateParser {
 			$va_proc_templates = caCreateLinksFromText(
 				$va_proc_templates, $ps_tablename, $pa_row_ids,
 				null, caGetOption('linkTarget', $pa_options, null),
-				array_merge(['addRelParameter' => true, 'requireLinkTags' => true], $pa_options)
+				array_merge(['addRelParameter' => true, 'requireLinkTags' => true], $pa_options, ['checkAccess' => $check_access_for_row])
 			);
 		}
 		
@@ -470,16 +482,22 @@ class DisplayTemplateParser {
 					$va_exclude_types = DisplayTemplateParser::_getCodesFromAttribute($o_node, ['attribute' => 'excludeTypes']); 
 					$va_restrict_to_relationship_types = DisplayTemplateParser::_getCodesFromAttribute($o_node, ['attribute' => 'restrictToRelationshipTypes']); 
 					$va_exclude_to_relationship_types = DisplayTemplateParser::_getCodesFromAttribute($o_node, ['attribute' => 'excludeRelationshipTypes']); 
+					$va_restrict_to_sources = DisplayTemplateParser::_getCodesFromAttribute($o_node, ['attribute' => 'restrictToSources']); 
 					$vb_omit_blanks = !is_null($o_node->omitBlanks) ? (bool)$o_node->omitBlanks : null;
 					$vs_filter = !is_null($o_node->filter) ? (string)$o_node->filter : null;
-					$filter_non_primary_reps = self::_setPrimaryRepresentationFiltering($pr_res, caGetOption('filterNonPrimaryRepresentations', $pa_options, $o_node->filterNonPrimaryRepresentations));
+					$filter_non_primary_reps = self::_setPrimaryRepresentationFiltering($pr_res, $o_node->filterNonPrimaryRepresentations ?? caGetOption('filterNonPrimaryRepresentations', $pa_options, null));
 
+					$vs_unit_skip_if_expression = (string)$o_node->skipIfExpression;
+					$va_skip_if_expression_tags = caGetTemplateTags($vs_unit_skip_if_expression);
+					
 					$va_get_options = [
 						'returnAsCount' => true, 'checkAccess' => $check_access, 
 						'restrictToTypes' => $va_restrict_to_types, 'excludeTypes' => $va_exclude_types, 
 						'restrictToRelationshipTypes' => $va_restrict_to_relationship_types, 
 						'excludeRelationshipTypes' => $va_exclude_to_relationship_types,
+						'restrictToSources' => $va_restrict_to_sources,
 						'locale' => caGetOption('locale', $pa_options, null),
+						'noLocaleFallback' => caGetOption('noLocaleFallback', $pa_options, null),
 						'filterNonPrimaryRepresentations' => $filter_non_primary_reps
 					];
 					
@@ -493,9 +511,29 @@ class DisplayTemplateParser {
 					if (($vn_limit = ($vn_max > 0) ? $vn_max : $vn_min) == 0) { $vn_limit = 1; }
 					$vn_limit++;
 					foreach($va_codes as $vs_code) {
-						if($vs_filter_regex) {
-							$vals = $pr_res->get($vs_code, array_merge($va_get_options, ['returnAsCount' => false, 'returnAsArray' => true]));
-							$vals = array_filter($vals, function($v) use ($vs_filter_regex) { return preg_match($vs_filter_regex, $v); });
+						$tmp = explode('.', $vs_code);
+						$is_table = false;
+						if(Datamodel::tableExists($tmp[0]) && ((sizeof($tmp) === 1) || ($tmp[1] === 'related'))) {
+							$is_table = true;
+							$code = $tmp[0];
+						}
+						
+						if($vs_filter_regex || strlen($vs_unit_skip_if_expression)) {
+							if($is_table) {
+								$d = $pr_res->get($vs_code, ['returnWithStructure' => true]);
+								$qr_vals = caMakeSearchResult($vs_code, array_keys($d));
+								$vals = [];
+								if($qr_vals) {
+									while($qr_vals->nextHit()) {
+										if(!caEvaluateExpression($qr_vals, $vs_unit_skip_if_expression)) {
+											$vals[] = $qr_vals->getPrimaryKey();
+										}
+									}
+								}
+							} else {
+								$vals = $pr_res->get($vs_code, array_merge($va_get_options, ['returnAsCount' => false, 'returnAsArray' => true]));
+								if($vs_filter_regex) { $vals = array_filter($vals, function($v) use ($vs_filter_regex) { return preg_match($vs_filter_regex, $v); }); }
+							}
 							$vn_count = sizeof($vals);
 						} else {
 							$vn_count = (int)$pr_res->get($vs_code, $va_get_options);
@@ -595,9 +633,8 @@ class DisplayTemplateParser {
 					$vb_unique = $o_node->unique ? (bool)$o_node->unique : false;
 					$vb_aggregate_unique = $o_node->aggregateUnique ? (bool)$o_node->aggregateUnique : false;
 					$vb_omit_blanks = !is_null($o_node->omitBlanks) ? (bool)$o_node->omitBlanks : null;
-
-					$filter_non_primary_reps = self::_setPrimaryRepresentationFiltering($pr_res, caGetOption('filterNonPrimaryRepresentations', $pa_options, $o_node->filterNonPrimaryRepresentations));
-
+					$filter_non_primary_reps = self::_setPrimaryRepresentationFiltering($pr_res, $o_node->filterNonPrimaryRepresentations ?? caGetOption('filterNonPrimaryRepresentations', $pa_options, null));
+					
 					$vs_unit_skip_if_expression = (string)$o_node->skipIfExpression;
 					$vs_unit_skip_when = (string)$o_node->skipWhen;
 					
@@ -606,6 +643,8 @@ class DisplayTemplateParser {
 					$vn_start = (int)$o_node->start;
 					$vn_length = (int)$o_node->length;
 					$limit = (int)$o_node->limit;
+					$uc_first = (bool)$o_node->ucFirst;
+					$last_delimiter = $o_node->lastDelimiter ?? null;
 					
 					$check_access = (($t_instance->hasField('access')) && !$o_node->skipAccessControl) ? caGetOption('checkAccess', $pa_options, null) : null;
 					
@@ -617,6 +656,7 @@ class DisplayTemplateParser {
 					$va_get_options['excludeTypes'] = DisplayTemplateParser::_getCodesFromAttribute($o_node, ['attribute' => 'excludeTypes']); 
 					$va_get_options['restrictToRelationshipTypes'] = DisplayTemplateParser::_getCodesFromAttribute($o_node, ['attribute' => 'restrictToRelationshipTypes']); 
 					$va_get_options['excludeRelationshipTypes'] = DisplayTemplateParser::_getCodesFromAttribute($o_node, ['attribute' => 'excludeRelationshipTypes']);
+					$va_get_options['restrictToSources'] = DisplayTemplateParser::_getCodesFromAttribute($o_node, ['attribute' => 'restrictToSources']); 
 					$va_get_options['hierarchyDirection'] = (string)$o_node->hierarchyDirection ?: null;
 					$va_get_options['maxLevelsFromTop'] = (int)$o_node->maxLevelsFromTop ?: null;
 					$va_get_options['maxLevelsFromBottom'] = (int)$o_node->maxLevelsFromBottom ?: null;
@@ -625,7 +665,8 @@ class DisplayTemplateParser {
 
 					$locale = caGetOption('locale', $o_node->locale, null);
 					if($o_node->locale) {
-						$va_get_options['locale'] = $locale = $o_node->locale;
+						$va_get_options['locale'] = $locale;
+						$va_get_options['noLocaleFallback'] = $o_node->noLocaleFallback;
 					}
 					
 					if ($o_node->sort) {
@@ -641,6 +682,9 @@ class DisplayTemplateParser {
 					) {
 					
 						$vs_relative_to_container = null;
+						
+						$is_simple = false;
+						$simple_values = $simple_prefix = null;
 						switch(strtolower($va_relative_to_tmp[1] ?? null)) {
 							case 'hierarchy':
 								$va_relative_ids = $pr_res->get($t_rel_instance->tableName().".hierarchy.".$t_rel_instance->primaryKey(), $va_get_options);
@@ -674,12 +718,18 @@ class DisplayTemplateParser {
 								$va_relative_ids = $pr_res->get($t_rel_instance->tableName().".previous.".$t_rel_instance->primaryKey(), $va_get_options);
 								$va_relative_ids = array_values($va_relative_ids);
 								break;
+							case 'previousvalues':
+								$is_simple = true;
+								$simple_values = $pr_res->get($o_node->relativeTo, array_merge($va_get_options, ['returnWithStructure' => true]));
+								$simple_values = is_array($simple_values) ? array_shift($simple_values) : [];
+								$simple_prefix = preg_replace("!\.previousvalues!i", '', $o_node->relativeTo);
+								break;
 							// allow labels as units
 							case 'preferred_labels':
 							case 'nonpreferred_labels':
 								/** @var LabelableBaseModelWithAttributes $t_instance */
 								$ps_tablename = $t_instance->getLabelTableName();
-								$va_relative_ids = $pr_res->get($t_rel_instance->tableName().'.'.$va_relative_to_tmp[1].'.label_id', ['restrictToTypes' => $va_get_options['restrictToTypes'], 'returnAsArray' => true]);
+								$va_relative_ids = $pr_res->get($t_rel_instance->tableName().'.'.$va_relative_to_tmp[1].'.label_id', ['restrictToTypes' => $va_get_options['restrictToTypes'], 'returnAsArray' => true, 'locale' => $va_get_options['locale'] ?? null, 'returnAllLocales' => (isset($va_get_options['locale']) && $va_get_options['locale'])]);
 								break;
 							default:
 								// If relativeTo is not set to a valid attribute try to guess from template, looking for container
@@ -702,55 +752,78 @@ class DisplayTemplateParser {
 								break;
 						}
 						
-						if (sizeof($va_relative_ids) && is_array($va_get_options['filterTypes'])) {
-						    $vs_rel_table_name = $t_rel_instance->tableName();
-						    $vs_rel_pk = $t_rel_instance->primaryKey();
-						    if (is_array($va_filter_types = caMakeTypeIDList($vs_rel_table_name, $va_get_options['filterTypes'], ['dontIncludeSubtypesInTypeRestriction' => true])) && sizeof($va_filter_types)) {
-						        if ($qr_types = caMakeSearchResult($vs_rel_table_name, $va_relative_ids)) {
-						            $va_filtered_ids = [];
-						            while($qr_types->nextHit()) {
-						                if(in_array($qr_types->get("{$vs_rel_table_name}.type_id"), $va_filter_types)) {
-						                    $va_filtered_ids[] = (int)$qr_types->get("{$vs_rel_table_name}.{$vs_rel_pk}");
-						                }
-						            }
-						            $va_relative_ids = $va_filtered_ids;
-						        }
-						    }
+						
+						if($is_simple) {
+							$va_tmpl_val = [];
+							foreach($simple_values as $sv) {
+								$va_tmpl_val[] = DisplayTemplateParser::processSimpleTemplate(
+									$o_node->getInnerText(), $sv,
+									array_merge(
+										$pa_options,
+										[
+											'returnAsArray' => true,
+											'delimiter' => $vs_unit_delimiter,
+											'removePrefix' => "{$simple_prefix}.",
+											'isUnit' => true
+										]
+									)
+								);
+							}
+							
+							$vn_num_vals = sizeof($simple_values ?? []);
+						} else {
+							if (is_array($va_relative_ids) && sizeof($va_relative_ids) && is_array($va_get_options['filterTypes'])) {
+								$vs_rel_table_name = $t_rel_instance->tableName();
+								$vs_rel_pk = $t_rel_instance->primaryKey();
+								if (is_array($va_filter_types = caMakeTypeIDList($vs_rel_table_name, $va_get_options['filterTypes'], ['dontIncludeSubtypesInTypeRestriction' => true])) && sizeof($va_filter_types)) {
+									if ($qr_types = caMakeSearchResult($vs_rel_table_name, $va_relative_ids)) {
+										$va_filtered_ids = [];
+										while($qr_types->nextHit()) {
+											if(in_array($qr_types->get("{$vs_rel_table_name}.type_id"), $va_filter_types)) {
+												$va_filtered_ids[] = (int)$qr_types->get("{$vs_rel_table_name}.{$vs_rel_pk}");
+											}
+										}
+										$va_relative_ids = $va_filtered_ids;
+									}
+								}
+							}
+							
+							$vn_num_vals = sizeof($va_relative_ids ?? []);
+							
+							
+							// process template for all records selected by unit tag
+							$va_tmpl_val = DisplayTemplateParser::evaluate(
+								$o_node->getInnerText(), $ps_tablename, $va_relative_ids,
+								array_merge(
+									$pa_options,
+									!is_null($vb_omit_blanks) ? ['includeBlankValuesInArray' => !$vb_omit_blanks] : [],
+									[
+										'sort' => $va_get_options['sort'] ?? null,
+										'sortDirection' => $va_get_options['sortDirection'] ?? null,
+										'returnAsArray' => true,
+										'delimiter' => $vs_unit_delimiter,
+										'skipIfExpression' => $vs_unit_skip_if_expression,
+										'skipWhen' => $vs_unit_skip_when,
+										'placeholderPrefix' => (string)$o_node->relativeTo,
+										'restrictToTypes' => $va_get_options['restrictToTypes'] ?? null,
+										'excludeTypes' => $va_get_options['excludeTypes'] ?? null,
+										'restrictToSources' => $va_get_options['restrictToSources'] ?? null,
+										'isUnit' => true,
+										'unitStart' => $vn_start,
+										'unitLength' => $vn_length,
+										'fullValueCount' => $vn_num_vals,
+										'relativeToContainer' => $vs_relative_to_container,
+										'includeBlankValuesInTopLevelForPrefetch' => false,
+										'unique' => $vb_unique,
+										'aggregateUnique' => $vb_aggregate_unique,
+										'checkAccess' => $va_get_options['checkAccess'],
+										'filterNonPrimaryRepresentations' => $filter_non_primary_reps,
+										'locale' => $va_get_options['locale'] ?? null,
+										'noLocaleFallback' => $va_get_options['noLocaleFallback'] ?? null
+									]
+								)
+							);
 						}
-						
-						$vn_num_vals = sizeof($va_relative_ids);
-						
-						// process template for all records selected by unit tag
-						$va_tmpl_val = DisplayTemplateParser::evaluate(
-							$o_node->getInnerText(), $ps_tablename, $va_relative_ids,
-							array_merge(
-								$pa_options,
-								!is_null($vb_omit_blanks) ? ['includeBlankValuesInArray' => !$vb_omit_blanks] : [],
-								[
-									'sort' => $va_get_options['sort'] ?? null,
-									'sortDirection' => $va_get_options['sortDirection'] ?? null,
-									'returnAsArray' => true,
-									'delimiter' => $vs_unit_delimiter,
-									'skipIfExpression' => $vs_unit_skip_if_expression,
-									'skipWhen' => $vs_unit_skip_when,
-									'placeholderPrefix' => (string)$o_node->relativeTo,
-									'restrictToTypes' => $va_get_options['restrictToTypes'] ?? null,
-									'excludeTypes' => $va_get_options['excludeTypes'] ?? null,
-									'isUnit' => true,
-									'unitStart' => $vn_start,
-									'unitLength' => $vn_length,
-									'fullValueCount' => $vn_num_vals,
-									'relativeToContainer' => $vs_relative_to_container,
-									'includeBlankValuesInTopLevelForPrefetch' => false,
-									'unique' => $vb_unique,
-									'aggregateUnique' => $vb_aggregate_unique,
-									'checkAccess' => $va_get_options['checkAccess'],
-									'filterNonPrimaryRepresentations' => $filter_non_primary_reps,
-									'locale' => $locale
-								]
-							)
-						);
-
 						if ($vb_unique) { $va_tmpl_val = array_unique($va_tmpl_val); }
 						
 						if($limit > 0) { 
@@ -764,10 +837,25 @@ class DisplayTemplateParser {
 						if (($vn_start > 0) || !is_null($vn_length)) { 
 							$vn_last_unit_omit_count = sizeof($va_tmpl_val) - ($vn_length - $vn_start);
 						}
-						$va_tmpl_val = array_slice($va_tmpl_val, $vn_start, ($vn_length > 0) ? $vn_length : null); // trim to start/length
+						
+						if($uc_first) {
+							$va_tmpl_val[0] = caUcFirstUTF8Safe($va_tmpl_val[0]);
+						}
 						
 						if (caGetOption('returnAsArray', $pa_options, false)) { return $va_tmpl_val; }
-						$vs_acc .= $content = join($vs_unit_delimiter, $va_tmpl_val);
+						
+						if($last_delimiter && (sizeof($va_tmpl_val) > 1)) {
+							$last_val = array_pop($va_tmpl_val);
+							$content = join($vs_unit_delimiter, $va_tmpl_val);
+							if(sizeof($va_tmpl_val) > 1) { 
+								$content .= rtrim($vs_unit_delimiter); 
+							}
+							$content .= "{$last_delimiter}{$last_val}";
+							
+							$vs_acc .= $content;
+						} else {
+							$vs_acc .= $content = join($vs_unit_delimiter, $va_tmpl_val);
+						}
 						if ($pb_is_case && $content) { break(2); }
 					} else { 
 						if ($t_instance->isRelationship()) {
@@ -783,6 +871,9 @@ class DisplayTemplateParser {
 							}
 							if (!is_array($va_get_options['excludeTypes']) || !sizeof($va_get_options['excludeTypes'])) {
 								$va_get_options['excludeTypes'] = $pa_options['excludeTypes'] ?? null;
+							}
+							if (!is_array($va_get_options['restrictToSources']) || !sizeof($va_get_options['restrictToSources'])) {
+								$va_get_options['restrictToSources'] = $pa_options['restrictToSources'] ?? null;
 							}
 						}
 						
@@ -824,9 +915,8 @@ class DisplayTemplateParser {
 								$va_relationship_type_ids = $va_relationship_type_orientations = [];
 								if (method_exists($t_instance, 'isSelfRelationship') && $t_instance->isSelfRelationship() && is_array($pa_primary_ids) && isset($pa_primary_ids[$t_rel_instance->tableName()])) {
 									if (!is_array($va_relative_ids = array_values($t_instance->getRelatedIDsForSelfRelationship($pa_primary_ids[$t_rel_instance->tableName()], array($pr_res->getPrimaryKey()))))) { $va_relative_ids = []; }
-
 									$va_relation_ids = array_keys($t_instance->getRelatedItems($t_rel_instance->tableName(), array_merge($va_get_options, array('returnAs' => 'data', 'row_ids' => [$pr_res->getPrimaryKey()]))));
-								
+
 									if (is_array($va_relation_ids) && sizeof($va_relation_ids)) {
 										$self_rel_table_name = $t_instance->tableName();
 										
@@ -935,6 +1025,7 @@ class DisplayTemplateParser {
 									'placeholderPrefix' => (string)$o_node->relativeTo,
 									'restrictToTypes' => $va_get_options['restrictToTypes'] ?? null,
 									'excludeTypes' => $va_get_options['excludeTypes'] ?? null,
+									'restrictToSources' => $va_get_options['restrictToSources'] ?? null,
 									'isUnit' => true,
 									'unitStart' => $vn_start,
 									'unitLength' => $vn_length,
@@ -948,7 +1039,8 @@ class DisplayTemplateParser {
 									'filterNonPrimaryRepresentations' => $filter_non_primary_reps,
 									'primaryIDs' => $va_get_options['primaryIDs'] ?? null,
 									'checkAccess' => $va_get_options['checkAccess'],
-									'locale' => $locale
+									'locale' => $va_get_options['locale'] ?? null,
+									'noLocaleFallback' => $va_get_options['noLocaleFallback'] ?? null
 								]
 							)
 						);
@@ -969,8 +1061,20 @@ class DisplayTemplateParser {
 							$va_tmpl_val = array_filter($va_tmpl_val, function($v) use ($vs_unit_filter_regex) { return preg_match($vs_unit_filter_regex, $v); });
 						}
 						
+						if($uc_first) {
+							$va_tmpl_val[0] = caUcFirstUTF8Safe($va_tmpl_val[0]);
+						}
+						
 						if (caGetOption('returnAsArray', $pa_options, false)) { return $va_tmpl_val; }
-						$vs_acc .= $content = join($vs_unit_delimiter, $va_tmpl_val);
+						
+						if($last_delimiter && (sizeof($va_tmpl_val) > 1)) {
+							$last_val = array_pop($va_tmpl_val);
+							$vs_acc .= $content = join($vs_unit_delimiter, $va_tmpl_val);
+							$vs_acc .= "{$last_delimiter}{$last_val}";
+							$content .= "{$last_delimiter}{$last_val}";
+						} else {
+							$vs_acc .= $content = join($vs_unit_delimiter, $va_tmpl_val);
+						}
 						if ($pb_is_case && $content) { break(2); }
 					}
 				
@@ -984,11 +1088,16 @@ class DisplayTemplateParser {
 				case 't':
 					$vs_acc .= _t($o_node->getInnerText());
 					break;
+				case '~comment~':
+					// noop
+					break;
 				default:
 					if ($o_node->children && (sizeof($o_node->children) > 0)) {
 						$vs_proc_template = DisplayTemplateParser::_processChildren($pr_res, $o_node->children, $pa_vals, $pa_options);
-					} else {
+					} elseif(trim($o_node->html())) {
 						$vs_proc_template = caProcessTemplate($o_node->html(), $pa_vals, ['quote' => $pb_quote]);
+					} else {
+						$vs_proc_template = '';
 					}
 					if (($vs_tag === 'l') && caGetOption('makeLink', $pa_options, true)) {
 						$vs_linking_context = $ps_tablename;
@@ -1060,9 +1169,19 @@ class DisplayTemplateParser {
 	/**
 	 *
 	 */
+	static public function getValuesForTemplate(SearchResult $pr_res, string $template, ?array $options=null) {
+		$tags = caGetTemplateTags($template);
+		return self::_getValues($pr_res, array_flip($tags), $options);
+	}
+	# -------------------------------------------------------------------
+	/**
+	 *
+	 */
 	static private function _getValues(SearchResult $pr_res, array $pa_tags, array $pa_options=null) {
 		unset($pa_options['returnAsArray']);
 		unset($pa_options['returnWithStructure']);
+		unset($pa_options['template']);
+		if(!is_array($pa_options)) { $pa_options = []; }
 		
 		$vn_start = caGetOption('unitStart', $pa_options, 0, ['castTo' => 'int']);
 		$vn_length = caGetOption('unitLength', $pa_options, 0, ['castTo' => 'int']);
@@ -1070,6 +1189,7 @@ class DisplayTemplateParser {
 		
 		$va_relationship_type_ids = caGetOption('relationshipTypeIDs', $pa_options, array(), ['castTo' => 'array']);
 		$va_relationship_orientations = caGetOption('relationshipTypeOrientations', $pa_options, array(), ['castTo' => 'array']);
+		$primary_ids = caGetOption('primaryIDs', $pa_options, null);
 		
 		$pb_include_blanks = caGetOption('includeBlankValuesInArray', $pa_options, false);
 		$ps_prefix = caGetOption(['placeholderPrefix', 'relativeTo', 'prefix'], $pa_options, null);
@@ -1080,6 +1200,9 @@ class DisplayTemplateParser {
 		$vs_cache_key = md5($vs_table."/".$pr_res->getPrimaryKey()."/".print_r($pa_tags, true)."/".print_r($pa_options, true));
 		
 		$va_remove_opts_for_related = ['restrictToTypes' => null, 'restrictToRelationshipTypes' => null];
+		
+		$t_instance = Datamodel::getInstance($vs_table, true);
+		$self_rel_subject_table = (method_exists($t_instance, "isSelfRelationship") && $t_instance->isSelfRelationship() && (!is_array($va_relationship_orientations) || !sizeof($va_relationship_orientations))) ? $t_instance->getLeftTableName() : null;
 		
 		$va_get_specs = $va_opts = [];
 		foreach(array_keys($pa_tags) as $vs_tag) {
@@ -1213,13 +1336,29 @@ class DisplayTemplateParser {
                             $va_val_list[] = join(caGetOption('delimiter', $va_parsed_tag_opts['options'], '; '), $va_acc);
                             $vb_val_is_set = true;
                         }
+                } elseif(substr($vs_tag, 0, 5) === '_user') {
+                	global $g_request;
+                	if($g_request && $g_request->isLoggedIn() ) {
+                		$tmp = explode('.', $vs_tag);
+                		if((sizeof($tmp) > 1) && in_array($tmp[1], ['user_id', 'email', 'fname', 'lname', 'user_name', 'sms_number'], true)) {
+                			$va_val_list[] = $g_request->user->get($tmp[1]);
+                		} elseif($g_request->user->isValidPreference('user_profile_'.$tmp[1])) {
+                			$va_val_list[] = $g_request->user->getPreference('user_profile_'.$tmp[1]);
+                		} else{
+                			$va_val_list[] = $g_request->user->get('fname').' '.$g_request->user->get('lname');
+                		} 
+                	}
 				} else {				
 					switch(strtolower($vs_get_spec)) {
                         case 'relationship_typename':
                             $va_val_list = [];
                             $va_relationship_orientations = array_slice($va_relationship_orientations, $vn_start);
 
-                            $orientation = caGetOption('orientation', $pa_options, strtoupper($va_relationship_orientations[$pr_res->currentIndex()] ?? null) ?? 'LTOR');
+                            $orientation = caGetOption('orientation', $pa_options, strtoupper($va_relationship_orientations[$pr_res->currentIndex()] ?? null) ?? null);
+                            
+                            if(!strlen($orientation) && $self_rel_subject_table) {
+								$orientation = (in_array($pr_res->get("{$vs_table}.".$t_instance->getLeftTableFieldName()), $primary_ids[$self_rel_subject_table] ?? [])) ? 'LTOR' : 'RTOL';
+							}
                             
                             if (is_array($va_relationship_type_ids) && is_array($va_relationship_type_ids = array_slice($va_relationship_type_ids, $vn_start)) && ($vn_type_id = $va_relationship_type_ids[$pr_res->currentIndex()] ?? null)) {
                                 $qr_rels = caMakeSearchResult('ca_relationship_types', array($vn_type_id));
@@ -1259,7 +1398,7 @@ class DisplayTemplateParser {
                             $va_val_list = [$pr_res->tableName()];
                             break;
                         case 'count':
-                            $va_val_list = [$vn_full_value_count];
+                            $va_val_list = [(int)$vn_full_value_count];
                             break;
                         case 'omitcount':
                             $va_val_list = [$vn_full_value_count - ($vn_length - $vn_start)];
@@ -1324,6 +1463,12 @@ class DisplayTemplateParser {
 		$va_vals['__base_url__'] = $config->get('site_host').$config->get('ca_url_root');
 				
 		if ($vb_rel_type_is_set && $vb_val_is_referenced && !$vb_val_is_set) { return []; }					// Return nothing when relationship type is set and a value is referenced but not set
+
+		if(caGetOption('escapeDoubleQuotes', $pa_options, false)) {
+			$va_vals = array_map(function($v) {
+				return str_replace('"', '\\"', $v);
+			}, $va_vals);
+		}
 
 		return $va_vals;
 	}
@@ -1545,7 +1690,7 @@ class DisplayTemplateParser {
 					// related
 					$vs_relationship_type_sql = null;
 					if (!is_array($va_path = array_keys(Datamodel::getPath($ps_tablename, $ps_relative_to))) || !sizeof($va_path)) {
-						throw new Exception(_t("Cannot be path between %1 and %2", $ps_tablename, $ps_relative_to));
+						throw new Exception(_t("Cannot find path between %1 and %2", $ps_tablename, $ps_relative_to));
 					}
 					
 					$va_joins = array();
@@ -1651,6 +1796,8 @@ class DisplayTemplateParser {
 	 *		delimiter = value to string together template values with when returnAsArray is false. Default is ';' (semicolon)
 	 *		sort = optional list of tag values to sort repeating values within a label template on. The tag must reference a label field. You can specify more than one tag by separating the tags with semicolons.
 	 *		sortDirection = the direction of the sort of repeating values within a label template. May be either ASC (ascending) or DESC (descending). [Default is ASC]
+	 *		locale = 
+	 *		noLocaleFallback = 
 	 * @return array
 	 */
 	public static function _processLabelTemplate($t_instance, $ps_template, array $pa_row_ids, array $pa_options) {
@@ -1663,6 +1810,11 @@ class DisplayTemplateParser {
 		$sort_direction = caGetOption('sortDirection', $pa_options, null, array('forceUppercase' => true));
 		if(!in_array($sort_direction, array('ASC', 'DESC'))) { $sort_direction = 'ASC'; }
 
+		$locale = caGetOption('locale', $pa_options, null);
+		$locale_id = $locale ? (is_numeric($locale) ? $locale : ca_locales::codeToId($locale)) : null;
+		$no_fallback = caGetOption('noLocaleFallback', $pa_options, false);
+		
+		$rules = caGetUserLocaleRules($locale, null, ['noFallback' => true]);
 
 		$va_tags = caGetTemplateTags($ps_template);
 		if(!is_array($va_tags) || (sizeof($va_tags) < 1)) { return []; }
@@ -1671,6 +1823,8 @@ class DisplayTemplateParser {
 		$sort_map = [];
 		foreach($pa_row_ids as $vn_row_id) {
 			if(!$t_instance->load($vn_row_id)) { continue; }
+			
+			if($no_fallback && $locale_id && ($t_instance->get('locale_id') != $locale_id)) { continue; }
 
 			$pb_is_preferred = (bool) ($t_instance->hasField('is_preferred') ? $t_instance->get('is_preferred') : false);
 
@@ -1701,6 +1855,8 @@ class DisplayTemplateParser {
 				$sort_map[$vn_row_id] = join('', $sort_keys);
 			}
 			$va_return[$vn_row_id] = caProcessTemplate($ps_template, $va_tag_values);
+			
+			if($locale && ($rules['preferred'][$locale] ?? null)) { break; }
 		}
 		
 		if(sizeof($sort_map)) {
@@ -1752,9 +1908,12 @@ class DisplayTemplateParser {
 		$o_doc = str_get_dom($ps_template);	
 		$ps_template = str_replace("<~root~>", "", str_replace("</~root~>", "", $o_doc->html()));	// replace template with parsed version; this allows us to do text find/replace later
     
-        $o_dim_config = Configuration::load(__CA_APP_DIR__."/conf/dimensions.conf");
+        $o_dim_config = Configuration::load('dimensions.conf');
         if($o_dim_config->get('omit_repeating_units_for_measurements_in_templates')) {
 		    $pa_options['dimensionsUnitMap'] = self::createDimensionsUnitMap($ps_template);    // list of dimensional units used by tags; needed to support convoluted function to omit repeating units on quantities
+		}
+		if($o_dim_config->get('display_units')) {
+		    $pa_options['displayUnits'] = $o_dim_config->get('display_units');  
 		}
 		return DisplayTemplateParser::_processTemplateSubTemplates($o_doc->children, $pa_values, $pa_options);
 	}
@@ -1787,7 +1946,7 @@ class DisplayTemplateParser {
 			switch($vs_tag = strtolower($o_node->tag)) {
 				case 'case':
 					if (!$pb_is_case) {
-						$vs_acc .= DisplayTemplateParser::_processTemplateSubTemplates($o_node->children, $pa_values, array_merge($pa_options, ['isCase' => true]));	
+						$vs_acc .= trim(DisplayTemplateParser::_processTemplateSubTemplates($o_node->children, $pa_values, array_merge($pa_options, ['isCase' => true])));	
 					}
 					break;
 				case 'if':
@@ -1810,6 +1969,9 @@ class DisplayTemplateParser {
 				case 'expression':
 					$vs_acc .= $content = ExpressionParser::evaluate(DisplayTemplateParser::_processTemplateSubTemplates($o_node->children, $pa_values, array_merge($pa_options, ['quoteNonNumericValues' => true])), $pa_values);
 					if ($pb_is_case && $content) { break(2); }
+					break;
+				case 'unit':
+					// omit
 					break;
 				default:
 					$vs_acc .= DisplayTemplateParser::processSimpleTemplate($o_node->html(), $pa_values, $pa_options);
@@ -1913,8 +2075,8 @@ class DisplayTemplateParser {
 				
 				$ps_template = preg_replace("/\^".preg_quote($vs_tag, '/')."(?![A-Za-z0-9]+)/", $vs_gotten_val, $ps_template);
 			} else {
-				if(isset($pa_values[$vs_tag])) { 
-					$vs_val = $pa_values[$vs_tag];
+				if(isset($pa_values[$vs_proc_tag])) { 
+					$vs_val = $pa_values[$vs_proc_tag];
 					if(is_array($vs_val)) {
 						$vs_val = join(" ", $vs_val);
 					}
@@ -1940,7 +2102,7 @@ class DisplayTemplateParser {
                         $i++;
                     }
                 }
-				$vs_val = caProcessTemplateTagDirectives($vs_val, $va_tmp, ['omitUnits' => (isset($pa_options['dimensionsUnitMap']) && ($cur_unit == $next_unit))]);
+				$vs_val = caProcessTemplateTagDirectives($vs_val, $va_tmp, ['displayUnits' => ($pa_options['displayUnits'] ?? null), 'omitUnits' => (isset($pa_options['dimensionsUnitMap']) && ($cur_unit == $next_unit))]);
 				
 				if ($pb_quote || (!is_numeric($vs_val) & $pb_quote_strings)) { $vs_val = '"'.addslashes($vs_val).'"'; }
 				$vs_tag_proc = preg_quote($vs_tag, '/');
@@ -1961,7 +2123,7 @@ class DisplayTemplateParser {
         
 	    $va_val_list = $va_acc = [];
 	    
-	    $o_dim_config = Configuration::load(__CA_APP_DIR__."/conf/dimensions.conf");
+	    $o_dim_config = Configuration::load('dimensions.conf');
 	    $vb_omit_repeating_units_for_measurements_in_templates = (bool)$o_dim_config->get('omit_repeating_units_for_measurements_in_templates');
 	    
 	    $vs_last_units = null;
@@ -2069,20 +2231,19 @@ class DisplayTemplateParser {
 	static private function _setPrimaryRepresentationFiltering($res, $value) {
 		if (!is_a($res, "SearchResult") || !method_exists($res, "filterNonPrimaryRepresentations")) { return null; }
 		
+	 	$filter_opt = $value;
+	 	$filter = true;
+        if(!is_null($filter_opt) && (!(bool)$filter_opt || ($filter_opt === '0') || (strtolower($filter_opt) === 'no'))) { $filter = false; }
+
 		// Don't filter non-primary representation when template is written relative to a representation or non-object-object-representation
 		// relationship. Doing filtering in this contexts generates seemingly incomprehensible results.
-		if(in_array($res->tableName(), [
+		if(!in_array($res->tableName(), [
 			'ca_object_representations', 'ca_object_representations_x_entities', 'ca_object_representations_x_occurrences', 'ca_object_representations_x_places', 
 			'ca_object_representations_x_collections', 'ca_object_representations_x_storage_locations', 
 			'ca_object_representations_x_object_representations', 'ca_object_representations_x_vocabulary_terms'
 		])) {
-			$value = false;
+			$res->filterNonPrimaryRepresentations($filter); 
 		}
-	 	$filter_opt = $value;
-	 	$filter = true;
-        if(!is_null($filter_opt) && (!(bool)$filter_opt || ($filter_opt === '0') || (strtolower($filter_opt) === 'no'))) { $filter = false; }
-		$res->filterNonPrimaryRepresentations($filter); 
-		
 		return $filter;
 	}
 	# -------------------------------------------------------------------

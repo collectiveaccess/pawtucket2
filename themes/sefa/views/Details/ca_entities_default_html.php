@@ -35,11 +35,16 @@
 			#print $va_object["object_id"]." - ";
 		}
 	}
+	# --- how to  order artworks...either the user defined order or artwork date (default)
+	$vs_artwork_sort = "date";
+	if($t_item->get("ca_entities.artworkOrder", array("convertCodesToDisplayText" => true)) == "User defined order"){
+		$vs_artwork_sort = "userDefined";
+	}
 ?>	
 	<div class="row contentbody_sub">
 
 		<div class="col-sm-3 subnav">
-			<H1><?php print $t_item->get("ca_entities.preferred_labels.displayname"); ?></H1>	
+			<H1><?php print ((strtolower($t_item->getWithTemplate("^ca_entities.estate")) == "yes") ? "<span class='small-text'>Estate of</span><br>" : "").$t_item->get("ca_entities.preferred_labels.displayname"); ?></H1>	
 			<ul>
 				<li<?php print ($ps_view == "works") ? " class='active'" : ""; ?>><?php print caDetailLink($this->request, _t("Selected Works"), '', 'ca_entities', $t_item->get("entity_id"), null, null, array("type_id" => $t_item->get("type_id"))); ?></li>
 				<li<?php print ($ps_view == "exhibitions") ? " class='active'" : ""; ?>><?php print caDetailLink($this->request, _t("Exhibitions"), '', 'ca_entities', $t_item->get("entity_id"), array("view" => "exhibitions"), null, array("type_id" => $t_item->get("type_id"))); ?></li>
@@ -143,7 +148,9 @@
 							$va_images[$q_objects->get("ca_objects.date_created").".".$q_objects->get("ca_objects.object_id")] = array("object_id" => $q_objects->get("ca_objects.object_id"), "image" => $vs_image, "caption" => sefaFormatCaption($this->request, $q_objects));
 						}
 					}
-					krsort($va_images);
+					if($vs_artwork_sort == "date"){
+						krsort($va_images);
+					}
 ?>
 					<div class="jcarousel-wrapper">
 						<!-- Carousel -->
@@ -170,8 +177,8 @@
 <?php
 					if($q_objects->numHits() > 1){
 ?>
-						<a href="#" class="jcarousel-control-prev"><i class="fa fa-long-arrow-left" aria-label="previous"></i></a>
-						<a href="#" class="jcarousel-control-next"><i class="fa fa-long-arrow-right" aria-label="next"></i></a>
+						<a href="#" class="jcarousel-control-prev"><i class="fas fa-long-arrow-alt-left" aria-label="previous"></i></a>
+						<a href="#" class="jcarousel-control-next"><i class="fas fa-long-arrow-alt-right" aria-label="next"></i></a>
 <?php
 					}
 ?>
@@ -255,7 +262,10 @@
 							$va_images[$q_objects->get("ca_objects.date_created").".".$q_objects->get("ca_objects.object_id")] = "<div class='col-xs-4 col-sm-4 gridImg'>".caDetailLink($this->request, $q_objects->get("ca_object_representations.media.thumbnail300square"), '', 'ca_entities', $t_item->get("entity_id"), array("view" => "works", "id" => $q_objects->get("object_id"), "artworkType" => $ps_artwork_type), null, array("type_id" => $t_item->get("type_id")))."</div>";
 						}
 					}
-					krsort($va_images);
+					
+					if($vs_artwork_sort == "date"){
+						krsort($va_images);
+					}
 					print join(" ", $va_images);
 				}
 ?>

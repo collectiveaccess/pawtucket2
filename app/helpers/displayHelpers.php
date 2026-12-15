@@ -7,7 +7,7 @@
  * ----------------------------------------------------------------------
  *
  * Software by Whirl-i-Gig (http://www.whirl-i-gig.com)
- * Copyright 2009-2024 Whirl-i-Gig
+ * Copyright 2009-2026 Whirl-i-Gig
  *
  * For more information visit http://www.CollectiveAccess.org
  *
@@ -22,11 +22,11 @@
  * GNU General Public License. (http://www.gnu.org/copyleft/gpl.html). See
  * the "license.txt" file for details, or visit the CollectiveAccess web site at
  * http://www.CollectiveAccess.org
- * 
+ *
  * @package CollectiveAccess
  * @subpackage utils
  * @license http://www.gnu.org/copyleft/gpl.html GNU Public License version 3
- * 
+ *
  * ----------------------------------------------------------------------
  */
 require_once(__CA_LIB_DIR__.'/Parsers/TimeExpressionParser.php');
@@ -35,6 +35,7 @@ require_once(__CA_LIB_DIR__."/ApplicationPluginManager.php");
 require_once(__CA_LIB_DIR__.'/Parsers/DisplayTemplateParser.php');
 require_once(__CA_LIB_DIR__.'/Media/MediaInfoCoder.php');
 require_once(__CA_APP_DIR__.'/helpers/searchHelpers.php');
+require_once(__CA_APP_DIR__.'/helpers/externalMediaHelpers.php');
 
 # ------------------------------------------------------------------------------------------------
 /**
@@ -61,7 +62,7 @@ function caGetUserLocaleRules($ps_item_locale=null, $pa_preferred_locales=null) 
 			$va_preferred_locales[$vs_preferred_locale] = true;
 		}
 	}
-	
+
 	$va_similar_locales = [];
 	if ($ps_item_locale) {
 		// if item locale is passed as locale_id we need to convert it to a code
@@ -115,13 +116,16 @@ function caGetUserLocaleRules($ps_item_locale=null, $pa_preferred_locales=null) 
  * @param $pa_locale_rules - Associative array defining which locales to extract, and how to fall back to alternative locales should your preferred locales not exist in $pa_values
  * @param $pa_values - Associative array keyed by unique item_id and then locale code (eg. en_US) or locale_id; the values can be anything - string, numbers, objects, arrays, etc.
  * @param $pa_options [optional] - Associative array of options; available options are:
- *									'returnList' = return an indexed array of found values rather than an associative array keys on unique item_id [default is false]
- *									'debug' = print debugging information [default is false]
+ *		returnList = return an indexed array of found values rather than an associative array keys on unique item_id. [Default is false]
+ *		debug = print debugging information. [Default is false]
+ *		noFallback = don't use fallback locales. [Default is false
  * @return Array - an array of found values keyed by unique item_id; or an indexed list of found values if option 'returnList' is passed in $pa_options
  */
 function caExtractValuesByLocale($pa_locale_rules, $pa_values, $pa_options=null) {
 	if (!is_array($pa_values)) { return array(); }
 	$va_locales = ca_locales::getLocaleList();
+
+	$no_fallback = isset($pa_options['noFallback']) && (bool)$pa_options['noFallback'];
 
 	if (!is_array($pa_options)) { $pa_options = array(); }
 	if (!isset($pa_options['returnList'])) { $pa_options['returnList'] = false; }
@@ -130,32 +134,26 @@ function caExtractValuesByLocale($pa_locale_rules, $pa_values, $pa_options=null)
 	$va_values = array();
 	foreach($pa_values as $vm_id => $va_value_list_by_locale) {
 		if(!is_array($va_value_list_by_locale)) { continue; }
-		if (sizeof($va_value_list_by_locale) == 1) {		// Don't bother looking if there's just a single value
+		if ((sizeof($va_value_list_by_locale) == 1) && (!$no_fallback || (in_array(ca_locales::idToCode(array_key_first($va_value_list_by_locale)), array_keys($pa_locale_rules['preferred']))))) {		// Don't bother looking if there's just a single value
 			$va_values[$vm_id] = array_pop($va_value_list_by_locale);
 			continue;
 		}
-		foreach($va_value_list_by_locale as $pm_locale => $vm_value) {
-			// convert locale_id to locale string
-			if (is_numeric($pm_locale)) {
-				if (!$va_locales[$pm_locale]) { continue; }	// invalid locale_id?
-				$vs_locale = $va_locales[$pm_locale]['language'].'_'.$va_locales[$pm_locale]['country'];
-			} else {
-				$vs_locale = $pm_locale;
-			}
 
-			// try to find values for preferred locale
-			if (isset($pa_locale_rules['preferred'][$vs_locale]) && $pa_locale_rules['preferred'][$vs_locale]) {
-				$va_values[$vm_id] = $vm_value;
-				break;
-			}
+		$locales_to_try = [$pa_locale_rules['preferred']];
+		if(!$no_fallback) { $locales_to_try[] = $pa_locale_rules['fallback']; }
 
-			// try fallback locales
-			if (isset($pa_locale_rules['fallback'][$vs_locale]) && $pa_locale_rules['fallback'][$vs_locale]) {
-				$va_values[$vm_id] = $vm_value;
+		foreach($locales_to_try as $try_set) {
+			foreach($try_set as $locale_to_try => $n) {
+				if(!($locale_to_try = ca_locales::codeToID($locale_to_try))) { continue; } // invalid locale_id
+
+				if($va_value_list_by_locale[$locale_to_try]) {
+					$va_values[$vm_id] = $va_value_list_by_locale[$locale_to_try];
+					continue(3);
+				}
 			}
 		}
 
-		if (!isset($va_values[$vm_id])) {
+		if (!$no_fallback && !isset($va_values[$vm_id])) {
 			// desperation mode: pick an available locale
 			$va_values[$vm_id] = array_pop($va_value_list_by_locale);
 		}
@@ -175,7 +173,7 @@ function caExtractValuesByUserLocale($pa_values, $ps_item_locale=null, $pa_prefe
  * This is designed for the common case where you want to get a list of ancestors with their labels in the appropriate language,
  * so you call getHierarchyAncestors() with the 'getHierarchyAncestors' option set to the label table. What you get back is a simple
  * list where each item is a node with the table fields + the label fields; if a node has labels in several languages then you'll get back
- * dupes - one for each language. 
+ * dupes - one for each language.
  *
  * This function takes that list with dupes and returns an array key'ed upon the primary key containing a single entry for each node
  * and the label set to the appropriate language - no dupes!
@@ -206,7 +204,7 @@ function caExtractValuesByUserLocaleFromHierarchyAncestorList($pa_list, $ps_prim
  * @param array $setting_values
  * @param array $options Options include:
  *		default = Default value to return if no setting value is available. [Default is null]
- *	
+ *
  * @return string
  */
 function caExtractSettingsValueByUserLocale(string $setting, array $setting_values, ?array $options=null) {
@@ -217,12 +215,12 @@ function caExtractSettingsValueByUserLocale(string $setting, array $setting_valu
 	if (isset($v[$g_ui_locale])) {
 		return $v[$g_ui_locale];
 	}
-	
+
 	// Try to find setting with same locale
 	if($setting_values[$setting][$g_ui_locale] ?? null) {
 		return $setting_values[$setting][$g_ui_locale];
 	}
-	
+
 	// Fall back and try to find setting with same language
 	$l = explode('_', $g_ui_locale);
 	$l = $l[0];
@@ -231,10 +229,10 @@ function caExtractSettingsValueByUserLocale(string $setting, array $setting_valu
 			return $val;
 		}
 	}
-	
+
 	// No language match, so just return the first value
 	if (!is_null($val = array_shift($v))) { return $val; }
-	
+
 	// If all else fails, try to return the default
 	return caGetOption('default', $options, null);
 }
@@ -297,12 +295,12 @@ function caDeleteWarningBox($po_request, $t_instance, $ps_item_name, $ps_module_
 	$vs_remapping_controls = caDeleteRemapper($po_request, $t_instance);
 	$vs_output = caFormTag($po_request, 'Delete', 'caDeleteForm', null, 'post', 'multipart/form-data', '_top', array('noCSRFToken' => false,'disableUnsavedChangesWarning' => true));
 	$vs_output .= "<div class='delete-control-box'>".caFormControlBox(
-		"<div class='delete_warning_box'>"._t('Really delete "%1"?', $ps_item_name)."</div>".
-		($vs_remapping_controls ? "<div class='delete_remapping_controls'>{$vs_remapping_controls}</div>" : ''),
-		$vs_warning,
-		caFormSubmitButton($po_request, __CA_NAV_ICON_DELETE__, _t("Delete"), 'caDeleteForm', array()).
-		caFormNavButton($po_request, __CA_NAV_ICON_CANCEL__, _t("Cancel"), '', $ps_module_path, $ps_controller, $ps_cancel_action, $pa_parameters)
-	)."</div>\n";
+			"<div class='delete_warning_box'>"._t('Really delete "%1"?', $ps_item_name)."</div>".
+			($vs_remapping_controls ? "<div class='delete_remapping_controls'>{$vs_remapping_controls}</div>" : ''),
+			$vs_warning,
+			caFormSubmitButton($po_request, __CA_NAV_ICON_DELETE__, _t("Delete"), 'caDeleteForm', array()).
+			caFormNavButton($po_request, __CA_NAV_ICON_CANCEL__, _t("Cancel"), '', $ps_module_path, $ps_controller, $ps_cancel_action, $pa_parameters)
+		)."</div>\n";
 
 
 	foreach(array_merge($pa_parameters, array('confirm' => 1)) as $vs_f => $vs_v) {
@@ -324,11 +322,11 @@ function caDeleteMultipleWarningBox($po_request, $t_instance, $row_ids, $message
 
 	$vs_output = caFormTag($po_request, 'Delete', 'caDeleteForm', null, 'post', 'multipart/form-data', '_top', array('noCSRFToken' => false,'disableUnsavedChangesWarning' => true));
 	$vs_output .= "<div class='delete-control-box'>".caFormControlBox(
-		"<div class='delete_warning_box'>"._t('Really delete %1?', $message)."</div>",
-		$vs_warning,
-		caFormSubmitButton($po_request, __CA_NAV_ICON_DELETE__, _t("Delete"), 'caDeleteForm', array()).
-		caFormNavButton($po_request, __CA_NAV_ICON_CANCEL__, _t("Cancel"), '', $ps_module_path, $ps_controller, $ps_cancel_action, $pa_parameters)
-	)."</div>\n";
+			"<div class='delete_warning_box'>"._t('Really delete %1?', $message)."</div>",
+			$vs_warning,
+			caFormSubmitButton($po_request, __CA_NAV_ICON_DELETE__, _t("Delete"), 'caDeleteForm', array()).
+			caFormNavButton($po_request, __CA_NAV_ICON_CANCEL__, _t("Cancel"), '', $ps_module_path, $ps_controller, $ps_cancel_action, $pa_parameters)
+		)."</div>\n";
 
 
 	foreach(array_merge($pa_parameters, array('confirm' => 1)) as $vs_f => $vs_v) {
@@ -368,8 +366,8 @@ function caDeleteRemapper($po_request, $t_instance) {
 		default:
 			// Check relationships
 			$va_tables = [
-				'ca_objects', 'ca_object_lots', 'ca_entities', 'ca_places', 'ca_occurrences', 'ca_collections', 
-				'ca_storage_locations', 'ca_list_items', 'ca_loans', 'ca_movements', 'ca_tours', 'ca_tour_stops', 
+				'ca_objects', 'ca_object_lots', 'ca_entities', 'ca_places', 'ca_occurrences', 'ca_collections',
+				'ca_storage_locations', 'ca_list_items', 'ca_loans', 'ca_movements', 'ca_tours', 'ca_tour_stops',
 				'ca_object_representations'
 			];
 
@@ -405,7 +403,7 @@ function caDeleteRemapper($po_request, $t_instance) {
 			if (is_array($va_references_from = $t_instance->getAuthorityElementList()) && sizeof($va_references_from)) {
 				foreach($va_references_from as $va_ref) {
 					if (!($t_element = ca_metadata_elements::getInstance($va_ref['hier_element_id']))) { continue; }
-					$va_reference_from_buf[] = _t(($va_ref['count'] == 1) ? "%1 reference in %2" : "%1 references in %2", $va_ref['count'], $t_element->getLabelForDisplay());
+					$va_reference_from_buf[] = ($va_ref['count'] == 1) ? _t("%1 reference in %2", $va_ref['count'], $t_element->getLabelForDisplay()) :  _t("%1 references in %2", $va_ref['count'], $t_element->getLabelForDisplay());
 					$vn_reference_from_count += $va_ref['count'];
 				}
 			}
@@ -458,13 +456,13 @@ function caDeleteRemapper($po_request, $t_instance) {
 	$va_delete_opts = ['value' => 'delete', 'id' => 'caReferenceHandlingToDelete'];
 	$va_remap_opts = ['value' => 'remap', 'id' => 'caReferenceToHandlingRemap'];
 	$va_remap_lookup_opts = ['value' => '', 'size' => 40, 'id' => 'caReferenceHandlingToRemapTo', 'class' => 'lookupBg'];
-	if ($vs_default === 'delete') { 
-		$va_delete_opts['checked'] = 1; 
-		$va_remap_lookup_opts['disabled'] = 1; 
+	if ($vs_default === 'delete') {
+		$va_delete_opts['checked'] = 1;
+		$va_remap_lookup_opts['disabled'] = 1;
 	} else {
-		$va_remap_opts['checked'] = 1; 
+		$va_remap_opts['checked'] = 1;
 	}
-	
+
 	if ($vn_reference_to_count > 0) {
 		$vs_output .= caHTMLRadioButtonInput('caReferenceHandlingTo', $va_delete_opts).' '._t('remove all references')."<br/>\n";
 	} else {
@@ -491,7 +489,7 @@ function caDeleteRemapper($po_request, $t_instance) {
 			$vs_output .= caHTMLRadioButtonInput('caReferenceHandlingTo', $va_remap_opts).' '._t('transfer metadata to').' '.caHTMLTextInput('caReferenceHandlingToRemapTo', $va_remap_lookup_opts)."<br/>\n";
 			$vs_output .= caHTMLHiddenInput('caReferenceHandlingMetadata', ['id' => 'caReferenceHandlingMetadata', 'value' => 1], []);
 		}
-		
+
 	}
 	$vs_output .= "<a href='#' class='button' onclick='jQuery(\"#caReferenceHandlingToRemapToID\").val(\"\"); jQuery(\"#caReferenceHandlingToRemapTo\").val(\"\"); jQuery(\"#caReferenceHandlingToClear\").css(\"display\", \"none\"); return false;' style='display: none;' id='caReferenceHandlingToClear'>"._t('Clear').'</a>';
 	$vs_output .= caHTMLHiddenInput('caReferenceHandlingToRemapToID', array('value' => '', 'id' => 'caReferenceHandlingToRemapToID'));
@@ -598,11 +596,11 @@ jQuery('#caReferenceHandlingToRemapToHierBrowserSearch').autocomplete(
 		$va_delete_opts = ['value' => 'delete', 'id' => 'caReferenceHandlingFromDelete'];
 		$va_remap_opts = ['value' => 'remap', 'id' => 'caReferenceHandlingFromRemap'];
 		$va_remap_lookup_opts = ['value' => '', 'size' => 40, 'id' => 'caReferenceHandlingToRemapFrom', 'class' => 'lookupBg'];
-		if ($vs_default === 'delete') { 
-			$va_delete_opts['checked'] = 1; 
-			$va_remap_lookup_opts['disabled'] = 1; 
+		if ($vs_default === 'delete') {
+			$va_delete_opts['checked'] = 1;
+			$va_remap_lookup_opts['disabled'] = 1;
 		} else {
-			$va_remap_opts['checked'] = 1; 
+			$va_remap_opts['checked'] = 1;
 		}
 		$vs_output .= caHTMLRadioButtonInput('caReferenceHandlingFrom', $va_delete_opts).' '._t('remove these references')."<br/>\n";
 		$vs_output .= caHTMLRadioButtonInput('caReferenceHandlingFrom', $va_remap_opts).' '._t('transfer these references and accompanying metadata to').' '.caHTMLTextInput('caReferenceHandlingToRemapFrom', $va_remap_lookup_opts);
@@ -646,45 +644,45 @@ function caHierarchyToolsMergeWarningBox($request, $t_instance, $item_name, $par
 	$table_name = $t_instance->tableName();
 	$config = Configuration::load();
 	//$container_types = $config->get("{$table_name}_container_types"); 
-	$component_types = $config->get("{$table_name}_component_types"); 
-	
+	$component_types = $config->get("{$table_name}_component_types");
+
 	$target_type = mb_strtolower($t_instance->getTypeName($component_types[0], ['useSingular' => false]));
-	
+
 	if ($warning = isset($parameters['warning']) ? $parameters['warning'] : null) {
 		$warning = '<span class="formLabelWarning"><i class="caIcon fa fa-exclamation-triangle fa-1x"></i> '.$warning.'</span><br/>';
 	} else {
 		$warning = '<span class="formLabelWarning"><i class="caIcon fa fa-exclamation-triangle fa-1x"></i> '._t('Proceeding will permanently delete all component %1', $target_type).'</span><br/>';
 	}
-	
+
 	$warn_metadata = false;
-	
+
 	$child_ids = $t_instance->getHierarchyChildren(null, ['idsOnly' => true]);
 	if(is_array($child_ids) && sizeof($child_ids)) {
 		$t_child = Datamodel::getInstance($t_instance->tableName());
-		
+
 		foreach($child_ids as $child_id) {
 			if($t_child->load($child_id)) {
 				if($warn_metadata = $t_child->metadataIsSet()) {
 					break;
 				}
 			}
-		}	
+		}
 	}
-	
+
 	if($warn_metadata) {
 		$warning .= '<span class="formLabelWarning"><i class="caIcon fa fa-exclamation-triangle fa-1x"></i> '._t("Metadata set on component %1 will be lost", $target_type).'</span><br/>';
 	}
-	
+
 	$editor_url = caEditorUrl($request, $t_instance->tableName(), $t_instance->getPrimaryKey(), true);
 
 	$output = caFormTag($request, 'merge', 'caHierarchyMergeForm', null, 'post', 'multipart/form-data', '_top', ['noCSRFToken' => false,'disableUnsavedChangesWarning' => true]);
 	$output .= "<div class='delete-control-box'>".caFormControlBox(
-		"<div class='delete_warning_box'>"._t('Really merge component %1 into %2? ', $target_type, $item_name)."</div>".
-		'',
-		$warning,
-		caFormSubmitButton($request, __CA_NAV_ICON_DELETE__, _t("Merge"), 'caHierarchyMergeForm', []).
-		caFormNavButton($request, __CA_NAV_ICON_CANCEL__, _t("Cancel"), '', $editor_url['module'], $editor_url['controller'], $editor_url['action'], [$editor_url['_pk'] => $editor_url['id']])
-	)."</div>\n";
+			"<div class='delete_warning_box'>"._t('Really merge component %1 into %2? ', $target_type, $item_name)."</div>".
+			'',
+			$warning,
+			caFormSubmitButton($request, __CA_NAV_ICON_DELETE__, _t("Merge"), 'caHierarchyMergeForm', []).
+			caFormNavButton($request, __CA_NAV_ICON_CANCEL__, _t("Cancel"), '', $editor_url['module'], $editor_url['controller'], $editor_url['action'], [$editor_url['_pk'] => $editor_url['id']])
+		)."</div>\n";
 
 	$parameters['t'] = $t_instance->tableName();
 	foreach(array_merge($parameters, ['confirm' => 1]) as $f => $v) {
@@ -701,15 +699,15 @@ function caHierarchyToolsMergeWarningBox($request, $t_instance, $item_name, $par
  */
 function caHierarchyToolsSplitWarningBox($request, $t_instance, $item_name, $parameters) {
 	if(!method_exists($t_instance, 'getRepresentationCount')) { return null; }
-	
+
 	$table_name = $t_instance->tableName();
 	$config = Configuration::load();
-	$container_types = $config->get("{$table_name}_container_types"); 
-	$component_types = $config->get("{$table_name}_component_types"); 
-	
+	$container_types = $config->get("{$table_name}_container_types");
+	$component_types = $config->get("{$table_name}_component_types");
+
 	$item_type = mb_strtolower($t_instance->getTypeName($component_types[0], ['useSingular' => false]));
 	$target_type = mb_strtolower($t_instance->getTypeName($container_types[0], ['useSingular' => true]));
-	
+
 	if ($warning = isset($parameters['warning']) ? $parameters['warning'] : null) {
 		$warning = '<span class="formLabelWarning"><i class="caIcon fa fa-exclamation-triangle fa-1x"></i> '.$warning.'</span><br/>';;
 	} else {
@@ -720,12 +718,12 @@ function caHierarchyToolsSplitWarningBox($request, $t_instance, $item_name, $par
 
 	$output = caFormTag($request, 'split', 'caHierarchySplitForm', null, 'post', 'multipart/form-data', '_top', ['noCSRFToken' => false,'disableUnsavedChangesWarning' => true]);
 	$output .= "<div class='delete-control-box'>".caFormControlBox(
-		"<div class='delete_warning_box'>"._t('Really split %1 into %2? ', $target_type, $item_type)."</div>".
-		'',
-		$warning,
-		caFormSubmitButton($request, __CA_NAV_ICON_DELETE__, _t("Split"), 'caHierarchySplitForm', []).
-		caFormNavButton($request, __CA_NAV_ICON_CANCEL__, _t("Cancel"), '', $editor_url['module'], $editor_url['controller'], $editor_url['action'], [$editor_url['_pk'] => $editor_url['id']])
-	)."</div>\n";
+			"<div class='delete_warning_box'>"._t('Really split %1 into %2? ', $target_type, $item_type)."</div>".
+			'',
+			$warning,
+			caFormSubmitButton($request, __CA_NAV_ICON_DELETE__, _t("Split"), 'caHierarchySplitForm', []).
+			caFormNavButton($request, __CA_NAV_ICON_CANCEL__, _t("Cancel"), '', $editor_url['module'], $editor_url['controller'], $editor_url['action'], [$editor_url['_pk'] => $editor_url['id']])
+		)."</div>\n";
 
 	$parameters['t'] = $t_instance->tableName();
 	foreach(array_merge($parameters, ['confirm' => 1]) as $f => $v) {
@@ -745,7 +743,7 @@ function caBusyIndicatorIcon($po_request, $pa_attributes=null) {
 }
 # ------------------------------------------------------------------------------------------------
 /**
- * 
+ *
  */
 function caGetMediaInfoForDisplay($pm_media, $ps_version) {
 	$o_coder = (is_a($pm_media, "MediaInfoCoder")) ? $pm_media : new MediaInfoCoder($pm_media);
@@ -841,7 +839,7 @@ function _caFormatMediaMetadataArray($pa_array, $pn_level=0, $ps_key=null, ?arra
 	if(!is_array($pa_array)) { return $pa_array; }
 
 	$no_table = caGetOption('noTable', $options, false);
-	
+
 	$vs_buf = $no_table ? '' : "<div style='width: 100%; overflow: auto;'><table style='margin-left: ".($pn_level * 10)."px;'>";
 	foreach($pa_array as $vs_key => $vs_val) {
 		if(is_array($vs_val)) {
@@ -870,113 +868,120 @@ function _caFormatMediaMetadataArray($pa_array, $pn_level=0, $ps_key=null, ?arra
 /**
  * Generates next/previous/back-to-results navigation HTML for bundleable editors
  *
- * @param $po_request RequestHTTP The current request
- * @param $po_instance BaseModel An instance containing the currently edited record
- * @param $po_result_context ResultContext The current result content
- * @param $pa_options array An optional array of options. Supported options are:
+ * @param $request RequestHTTP The current request
+ * @param $instance BaseModel An instance containing the currently edited record
+ * @param $result_context ResultContext The current result content
+ * @param $options array An optional array of options. Supported options are:
  *		backText = a string to use as the "back" button text; default is "Results"
  *
  * @return string HTML implementing the navigation element
  */
-function caEditorFindResultNavigation($po_request, $po_instance, $po_result_context, $pa_options=null) {
-	$vn_item_id 			= $po_instance->getPrimaryKey();
-	$vs_pk 					= $po_instance->primaryKey();
-	$vs_table_name			= $po_instance->tableName();
-	if (($vs_priv_table_name = $vs_table_name) == 'ca_list_items') {
-		$vs_priv_table_name = 'ca_lists';
+function caEditorFindResultNavigation($request, $instance, $result_context, $options=null) {
+	$item_id 			= $instance->getPrimaryKey();
+	$pk 				= $instance->primaryKey();
+	$table_name			= $instance->tableName();
+	if (($priv_table_name = $table_name) == 'ca_list_items') {
+		$priv_table_name = 'ca_lists';
 	}
 
-	$va_found_ids 			= $po_result_context->getResultList();
-	$vn_current_pos			= $po_result_context->getIndexInResultList($vn_item_id);
-	$vn_prev_id 			= $po_result_context->getPreviousID($vn_item_id);
-	$vn_next_id 			= $po_result_context->getNextID($vn_item_id);
+	$found_ids 			= $result_context->getResultList();
+	$current_pos		= $result_context->getIndexInResultList($item_id);
+	$prev_id 			= $result_context->getPreviousID($item_id);
+	$next_id 			= $result_context->getNextID($item_id);
 
-	if (isset($pa_options['backText']) && $pa_options['backText']) {
-		$vs_back_text = $pa_options['backText'];
+	if (isset($options['backText']) && $options['backText']) {
+		$back_text = $options['backText'];
 	} else {
-		$vs_back_text = "<span class='resultLink'>"._t('Results')."</span>";
+		$back_text = "<span class='resultLink'>"._t('Results')."</span>";
 	}
 
-	$vs_buf = '';
-	if (is_array($va_found_ids) && sizeof($va_found_ids)) {
-		$default_to_summary_view_conf = $po_request->config->getList("{$vs_table_name}_editor_defaults_to_summary_view");
+	$buf = '';
+	if ($item_id && is_array($found_ids) && sizeof($found_ids)) {
+		$default_to_summary_view_conf = $request->config->getList("{$table_name}_editor_defaults_to_summary_view");
 		if(is_array($default_to_summary_view_conf) && sizeof($default_to_summary_view_conf)) {
-			$t_table = Datamodel::getInstance($vs_table_name, true);
-			$t_ui = ca_editor_uis::loadDefaultUI($vs_table_name, $po_request, $t_table->getTypeID($vn_item_id));
+			$t_table = Datamodel::getInstance($table_name, true);
+			$t_ui = ca_editor_uis::loadDefaultUI($table_name, $request, $t_table->getTypeID($item_id));
 			$default_to_summary_view = $t_ui ? in_array($t_ui->get('editor_code'), $default_to_summary_view_conf, true) : false;
 		} else {
-			$default_to_summary_view = (bool)$po_request->config->get("{$vs_table_name}_editor_defaults_to_summary_view");
+			$default_to_summary_view = (bool)$request->config->get("{$table_name}_editor_defaults_to_summary_view");
 		}
-		if ($vn_prev_id > 0) {
+
+		$action = $request->getAction();
+		$extra = $request->getActionExtra();
+		if($extra && !in_array($action, ['Access', 'Summary', 'Log'], true)) {
+			$action = "Edit/{$extra}";
+		}
+
+		if ($prev_id > 0) {
 			if(
-				$po_request->user->canAccess($po_request->getModulePath(),$po_request->getController(),"Edit",array($vs_pk => $vn_prev_id))
+				$request->user->canAccess($request->getModulePath(),$request->getController(),"Edit",array($pk => $prev_id))
 				&&
 				!$default_to_summary_view
 			){
-				$vs_buf .= caNavLink($po_request, caNavIcon(__CA_NAV_ICON_SCROLL_LT__, 2), 'prev record', $po_request->getModulePath(), $po_request->getController(), 'Edit'.'/'.$po_request->getActionExtra(), array($vs_pk => $vn_prev_id)).'&nbsp;';
+				$buf .= caNavLink($request, caNavIcon(__CA_NAV_ICON_SCROLL_LT__, 2), 'prev record', $request->getModulePath(), $request->getController(), $action, array($pk => $prev_id)).'&nbsp;';
 			} else {
-				$vs_buf .= caNavLink($po_request, caNavIcon(__CA_NAV_ICON_SCROLL_LT__, 2), 'prev record', $po_request->getModulePath(), $po_request->getController(), 'Summary', array($vs_pk => $vn_prev_id)).'&nbsp;';
+				$buf .= caNavLink($request, caNavIcon(__CA_NAV_ICON_SCROLL_LT__, 2), 'prev record', $request->getModulePath(), $request->getController(), 'Summary', array($pk => $prev_id)).'&nbsp;';
 			}
-			TooltipManager::add(".prev.record", "Previous"); 
+			TooltipManager::add(".prev.record", "Previous");
 		} else {
-			$vs_buf .=  '<span class="prev disabled">'.caNavIcon(__CA_NAV_ICON_SCROLL_LT__, 2).'</span>';
+			$buf .=  '<span class="prev disabled">'.caNavIcon(__CA_NAV_ICON_SCROLL_LT__, 2).'</span>';
 		}
 
-		$vs_buf .= "<span class='resultCount'>".ResultContext::getResultsLinkForLastFind($po_request, $vs_table_name,  $vs_back_text, ''). " (".($vn_current_pos)."/".sizeof($va_found_ids).")</span>";
+		$buf .= "<span class='resultCount'>".ResultContext::getResultsLinkForLastFind($request, $table_name,  $back_text, ''). " (".($current_pos)."/".sizeof($found_ids).")</span>";
 
-		if (!$vn_next_id && sizeof($va_found_ids)) { $vn_next_id = $va_found_ids[0]; }
-		if ($vn_next_id > 0) {
+		if (!$next_id && sizeof($found_ids)) { $next_id = $found_ids[0]; }
+		if ($next_id > 0) {
 			if(
-				$po_request->user->canAccess($po_request->getModulePath(),$po_request->getController(),"Edit",array($vs_pk => $vn_next_id))
+				$request->user->canAccess($request->getModulePath(),$request->getController(),"Edit",array($pk => $next_id))
 				&&
 				!$default_to_summary_view
 			){
-				$vs_buf .= '&nbsp;'.caNavLink($po_request,caNavIcon(__CA_NAV_ICON_SCROLL_RT__, 2), 'next record', $po_request->getModulePath(), $po_request->getController(), 'Edit'.'/'.$po_request->getActionExtra(), array($vs_pk => $vn_next_id));
+				$buf .= '&nbsp;'.caNavLink($request,caNavIcon(__CA_NAV_ICON_SCROLL_RT__, 2), 'next record', $request->getModulePath(), $request->getController(), $action, array($pk => $next_id));
 			} else {
-				$vs_buf .= '&nbsp;'.caNavLink($po_request,caNavIcon(__CA_NAV_ICON_SCROLL_RT__, 2), 'next record', $po_request->getModulePath(), $po_request->getController(), 'Summary', array($vs_pk => $vn_next_id));
+				$buf .= '&nbsp;'.caNavLink($request,caNavIcon(__CA_NAV_ICON_SCROLL_RT__, 2), 'next record', $request->getModulePath(), $request->getController(), 'Summary', array($pk => $next_id));
 			}
 			TooltipManager::add(".next.record", "Next");
 		} else {
-			$vs_buf .=  '<span class="next disabled">'.caNavIcon(__CA_NAV_ICON_SCROLL_RT__, 2).'</span>';
+			$buf .=  '<span class="next disabled">'.caNavIcon(__CA_NAV_ICON_SCROLL_RT__, 2).'</span>';
 		}
-	} elseif ($vn_item_id) {
-		$vs_buf .= "<span class='resultCount'>".ResultContext::getResultsLinkForLastFind($po_request, $vs_table_name,  $vs_back_text, '')."</span>";
+	} else {
+		$buf .= "<span class='resultCount'>".ResultContext::getResultsLinkForLastFind($request, $table_name,  $back_text, '')."</span>";
 	}
 
-	return $vs_buf;
+	return $buf;
 }
 # ------------------------------------------------------------------------------------------------
 /**
  *
  *
- * @param array $pa_bundle_list
- * @param array $pa_options Optional array of options. Supported options are:
+ * @param array $bundle_list
+ * @param array $options Optional array of options. Supported options are:
  *		NONE
  *
  * @return string
  */
-function caSetupEditorScreenOverlays($po_request, $pt_subject, $pa_bundle_list, $pa_options=null) {
-	$vs_buf = '';
-	if ($pt_subject && $pt_subject->isHierarchical()) {
-		$vs_buf .= caEditorHierarchyOverview($po_request, $pt_subject->tableName(), $pt_subject->getPrimaryKey(), $pa_options);
+function caSetupEditorScreenOverlays($po_request, $t_subject, $bundle_list, $options=null) {
+	$buf = '';
+	if ($t_subject && $t_subject->isHierarchical()) {
+		$buf .= caEditorHierarchyOverview($po_request, $t_subject->tableName(), $t_subject->getPrimaryKey(), $options);
 	}
-	$vs_buf .= caEditorFieldList($po_request, $pt_subject, $pa_bundle_list, $pa_options);
+	$buf .= caEditorFieldList($po_request, $t_subject, $bundle_list, $options);
 
-	return $vs_buf;
+	return $buf;
 }
 # ------------------------------------------------------------------------------------------------
 /**
- * 
  *
- * @param array $pa_bundle_list 
- * @param array $pa_options Optional array of options. Supported options are:
+ *
+ * @param array $bundle_list
+ * @param array $options Optional array of options. Supported options are:
  *		NONE
  *
  * @return string
  */
-function caEditorFieldList($po_request, $pt_subject, $pa_bundle_list, $pa_options=null) {
-	$vs_buf = "<script type=\"text/javascript\">
-	jQuery(document).on('ready', function() {
+function caEditorFieldList($request, $subject, $bundle_list, $options=null) {
+	$buf = "<script type=\"text/javascript\">
+	jQuery(document).ready(function() {
 		jQuery(document).on('keydown.ctrl_f', function() {
 			caHierarchyOverviewPanel.hidePanel({dontCloseMask:1});
 			caEditorFieldList.onOpenCallback = function(){
@@ -991,19 +996,19 @@ function caEditorFieldList($po_request, $pt_subject, $pa_bundle_list, $pa_option
 		});
 
 		if (typeof caBundleVisibilityManager !== 'undefined') { caBundleVisibilityManager.setAll(); }
-		if (typeof caBundleUpdateManager !== 'undefined') { caBundleUpdateManager = caUI.initBundleUpdateManager({url:'".caNavUrl($po_request, '*', '*', 'reload')."', screen:'".$po_request->getActionExtra()."', key:'".$pt_subject->primaryKey()."', id: ".(int)$pt_subject->getPrimaryKey()."}); }
-		caBundleUpdateManager.registerBundles(".json_encode($pa_bundle_list).");
+		if (typeof caBundleUpdateManager !== 'undefined') { caBundleUpdateManager = caUI.initBundleUpdateManager({url:'".caNavUrl($request, '*', '*', 'reload')."', screen:'".$request->getActionExtra()."', key:'".$subject->primaryKey()."', id: ".(int)$subject->getPrimaryKey()."}); }
+		caBundleUpdateManager.registerBundles(".json_encode($bundle_list).");
 	});
 </script>
 <div id=\"editorFieldListHTML\">";
-	if (is_array($pa_bundle_list)) { 
-		foreach($pa_bundle_list as $vs_anchor => $va_info) {
-			$vs_buf .= "<a href=\"#\" onclick=\"jQuery.scrollTo('a[name={$vs_anchor}]', {duration: 350, offset: -80 , onAfter : function(selector, data){jQuery(selector).parent('.bundleLabel').find('a:link').first().focus();}}); return false;\" class=\"editorFieldListLink\">".$va_info['name']."</a><br/>";
+	if (is_array($bundle_list)) {
+		foreach($bundle_list as $anchor => $info) {
+			$buf .= "<a href=\"#\" onclick=\"jQuery.scrollTo('a[name={$anchor}]', {duration: 350, offset: -80 , onAfter : function(selector, data){jQuery(selector).parent('.bundleLabel').find('a:link').first().focus();}}); return false;\" class=\"editorFieldListLink\">".$info['name']."</a><br/>";
 		}
 	}
-	$vs_buf .= "</div>\n";
+	$buf .= "</div>\n";
 
-	return $vs_buf;
+	return $buf;
 }
 # ------------------------------------------------------------------------------------------------
 /**
@@ -1018,7 +1023,7 @@ function caEditorFieldList($po_request, $pt_subject, $pa_bundle_list, $pa_option
 function caEditorHierarchyOverview($po_request, $ps_table, $pn_id, $pa_options=null) {
 	$t_subject = Datamodel::getInstanceByTableName($ps_table, true);
 	$vs_buf = "<script type=\"text/javascript\">
-	jQuery(document).on('ready', function() {
+	jQuery(document).ready(function() {
 		jQuery(document).on('keydown.ctrl_h', function() {
 			caEditorFieldList.hidePanel({dontCloseMask:1});
 
@@ -1059,15 +1064,16 @@ function caEditorInspector($view, $options=null) {
 		$priv_table_name = 'ca_lists';
 		$style = "style='padding-top:10px;'";
 	}
-	
+
 	$components_tools = [];
 	$component_count = 0;
 
 	$item_id 			= $t_item->getPrimaryKey();
-	$o_result_context		= $view->getVar('result_context');
-	$t_ui 					= $view->getVar('t_ui');
-	$t_type 				= method_exists($t_item, "getTypeInstance") ? $t_item->getTypeInstance() : null;
+	$o_result_context	= $view->getVar('result_context');
+	$t_ui 				= $view->getVar('t_ui');
+	$t_type 			= method_exists($t_item, "getTypeInstance") ? $t_item->getTypeInstance() : null;
 	$type_name			= method_exists($t_item, "getTypeName") ? $t_item->getTypeName() : '';
+	$type_code			= method_exists($t_item, "getTypeCode") ? $t_item->getTypeCode() : '';
 	if (!$type_name) { $type_name = $t_item->getProperty('NAME_SINGULAR'); }
 
 	if (!is_array($va_reps = $view->getVar('representations'))) { $va_reps = []; }
@@ -1080,17 +1086,41 @@ function caEditorInspector($view, $options=null) {
 		$parent_id = null;
 	}
 
-	// action extra to preserve currently open screen across next/previous links
-	$buf = '';
-	if (($item_id) || ($view->request->getAction() === 'Delete')) {
-		$buf = "<h3 class='nextPrevious' {$style}>".caEditorFindResultNavigation($view->request, $t_item, $o_result_context, $options)."</h3>\n";
-	}
-
 	$color = null;
 	if ($t_type) { $color = trim($t_type->get('color')); }
 	if (!$color && $t_ui) { $color = trim($t_ui->get('color')); }
 	if (!$color) { $color = "FFFFFF"; }
 
+	//
+	// Display flags; expressions for these are defined in app.conf in the <table_name>_inspector_display_flags directive
+	//
+	if (is_array($display_flags = $view->request->config->getAssoc("{$table_name}_inspector_display_flags"))) {
+		$display_flag_buf = [];
+		foreach($display_flags as $exp => $display_flag) {
+			if($qr = caMakeSearchResult($t_item->tableName(), [$t_item->getPrimaryKey()])) {
+				$qr->nextHit();
+				$exp_vars = DisplayTemplateParser::getValuesForTemplate($qr, $exp, ['convertCodesToIdno' => true]);
+				if (ExpressionParser::evaluate($exp, $exp_vars)) {
+					if(is_array($display_flag)) {
+						$m = $t_item->getWithTemplate($display_flag['message'] ?? '');
+
+						$m = "<div style=\"color: ".(($display_flag['color'] ?? null) ? $display_flag['color'] : "#000000") .";\">{$m}</div>\n";
+						if($display_flag['border_color'] ?? null) {
+							$color = $display_flag['border_color'];
+						}
+						$display_flag_buf[] = $m;
+					} else {
+						$display_flag_buf[] = $t_item->getWithTemplate("{$display_flag}");
+					}
+				}
+			}
+		}
+	}
+
+	// action extra to preserve currently open screen across next/previous links
+	$buf = "<h3 class='nextPrevious' {$style}>".caEditorFindResultNavigation($view->request, $t_item, $o_result_context, $options)."</h3>\n";
+
+	$color = preg_replace("!^#+!", "", $color);
 	$buf .= "<h4><div id='caColorbox' style='border: 6px solid #{$color};'>\n";
 
 	$icon = null;
@@ -1101,7 +1131,7 @@ function caEditorInspector($view, $options=null) {
 		$buf .= "<div id='inspectoricon' style='border-right: 6px solid #{$color}; border-bottom: 6px solid #{$color}; -moz-border-radius-bottomright: 8px; -webkit-border-bottom-right-radius: 8px;'>\n{$icon}</div>\n";
 	}
 
-	if (($view->request->getAction() === 'Delete') && ($view->request->getParameter('confirm', pInteger))) { 
+	if (($view->request->getAction() === 'Delete') && ($view->request->getParameter('confirm', pInteger))) {
 		$buf .= "<strong>"._t("Deleted %1", $type_name)."</strong>\n";
 		$buf .= "<br style='clear: both;'/></div></h4>\n";
 	} else {
@@ -1128,7 +1158,7 @@ function caEditorInspector($view, $options=null) {
 
 					if ((!$is_home || !$inspector_current_value) && caHomeLocationsEnabled($t_item->tableName(), $t_item->getTypeCode()) && ($home_location_id = $t_item->get('home_location_id')) && ($t_home_loc = ca_storage_locations::find($home_location_id, ['returnAs' => 'firstModelInstance']))) {
 						if (!($template = $view->request->config->get('inspector_home_location_display_template'))) { $template = '^ca_storage_locations.hierarchy.preferred_labels.name%delimiter=_➜_'; }
-						$buf .= "<div class='inspectorCurrentLocation'><strong>"._t('Home location').":</strong><br/>".$t_home_loc->getWithTemplate($template)."</div>"; 
+						$buf .= "<div class='inspectorCurrentLocation'><strong>"._t('Home location').":</strong><br/>".$t_home_loc->getWithTemplate($template)."</div>";
 					}
 				}
 			}
@@ -1136,29 +1166,18 @@ function caEditorInspector($view, $options=null) {
 			//
 			// Display flags; expressions for these are defined in app.conf in the <table_name>_inspector_display_flags directive
 			//
-			if (is_array($va_display_flags = $view->request->config->getAssoc("{$table_name}_inspector_display_flags"))) {
-				$display_flag_buf = array();
-				foreach($va_display_flags as $vs_exp => $vs_display_flag) {
-					$exp_vars = array();
-					foreach(ExpressionParser::getVariableList($vs_exp) as $vs_var_name) {
-						$exp_vars[$vs_var_name] = $t_item->get($vs_var_name, array('convertCodesToIdno' => true));
-					}
-
-					if (ExpressionParser::evaluate($vs_exp, $exp_vars)) {
-						$display_flag_buf[] = $t_item->getWithTemplate("{$vs_display_flag}");
-					}
+			if (is_array($display_flags)) {
+				if(!($display_flag_delim = $view->request->config->get("{$table_name}_inspector_display_flags_delimiter"))) {
+					$display_flag_delim = '; ';
 				}
 
-				if(!($vs_display_flag_delim = $view->request->config->get("{$table_name}_inspector_display_flags_delimiter"))) {
-					$vs_display_flag_delim = '; ';
-				}
-				if (sizeof($display_flag_buf) > 0) { $buf .= join($vs_display_flag_delim, $display_flag_buf); }
+				if (sizeof($display_flag_buf) > 0) { $buf .= join($display_flag_delim, $display_flag_buf); }
 			}
 
 			$label = '';
 			$dont_use_labels_for_ca_objects = (bool)$t_item->getAppConfig()->get('ca_objects_dont_use_labels');
 			if(!(($table_name === 'ca_objects') && $dont_use_labels_for_ca_objects)){
-				if ($vs_get_spec = $view->request->config->get("{$table_name}_inspector_display_title")) {
+				if ($vs_get_spec = $view->request->config->get(["{$table_name}_{$type_code}_inspector_display_title", "{$table_name}_inspector_display_title"])) {
 					$label = caProcessTemplateForIDs($vs_get_spec, $table_name, array($t_item->getPrimaryKey()));
 				} else {
 					$va_object_collection_collection_ancestors = $view->getVar('object_collection_collection_ancestors');
@@ -1218,7 +1237,7 @@ function caEditorInspector($view, $options=null) {
 			}
 
 			$buf .= "<div class='recordTitle {$table_name}' style='width:190px; overflow:hidden;'>{$label}";
-			
+
 			if($show_idno) {
 				$buf .= " ({$idno}) ";
 			}
@@ -1232,7 +1251,7 @@ function caEditorInspector($view, $options=null) {
 					$inspector_view->setVar('t_item', $t_item);
 					$buf .= $inspector_view->render('inspector_info.php');
 				}
-			}	
+			}
 		} else {
 			$parent_name = '';
 			if ($parent_id = $view->request->getParameter('parent_id', pInteger)) {
@@ -1244,28 +1263,28 @@ function caEditorInspector($view, $options=null) {
 			$buf .= "<br/>\n";
 		}
 
-	// -------------------------------------------------------------------------------------
+		// -------------------------------------------------------------------------------------
 
-	if($t_item->getPrimaryKey()) {
-		if (is_array($va_reps) && (sizeof($va_reps) > 0)) {	
-			$imgs = array();
+		if($t_item->getPrimaryKey()) {
+			if (is_array($va_reps) && (sizeof($va_reps) > 0)) {
+				$imgs = array();
 
-			$buf .= "<div id='inspectorMedia'>";
+				$buf .= "<div id='inspectorMedia'>";
 
-			$vn_r = $vn_primary_index = 0;
-			foreach($va_reps as $va_rep) {
-				if (!($va_rep['info']['preview170']['WIDTH'] && $va_rep['info']['preview170']['HEIGHT'])) { continue; }
+				$vn_r = $vn_primary_index = 0;
+				foreach($va_reps as $va_rep) {
+					if (!($va_rep['info']['preview170']['WIDTH'] && $va_rep['info']['preview170']['HEIGHT'])) { continue; }
 
-				if ($is_primary = (isset($va_rep['is_primary']) && (bool)$va_rep['is_primary'])) {
-					$vn_primary_index = $vn_r;
+					if ($is_primary = (isset($va_rep['is_primary']) && (bool)$va_rep['is_primary'])) {
+						$vn_primary_index = $vn_r;
+					}
+
+					$imgs[] = "{url:'".$va_rep['urls']['preview170']."', width: ".$va_rep['info']['preview170']['WIDTH'].", height: ".
+					          $va_rep['info']['preview170']['HEIGHT'].", link: '#', onclick:  'caMediaPanel.showPanel(\'".
+					          caNavUrl($view->request, '*', '*', 'GetMediaOverlay', array($t_item->primaryKey() => $item_id, 'representation_id' => $va_rep['representation_id']))."\')'}";
+
+					$vn_r++;
 				}
-
-				$imgs[] = "{url:'".$va_rep['urls']['preview170']."', width: ".$va_rep['info']['preview170']['WIDTH'].", height: ".
-				$va_rep['info']['preview170']['HEIGHT'].", link: '#', onclick:  'caMediaPanel.showPanel(\'".
-				caNavUrl($view->request, '*', '*', 'GetMediaOverlay', array($t_item->primaryKey() => $item_id, 'representation_id' => $va_rep['representation_id']))."\')'}";
-
-				$vn_r++;
-			}
 
 				if (sizeof($va_reps) > 1) {
 					$buf .= "
@@ -1275,26 +1294,26 @@ function caEditorInspector($view, $options=null) {
 	";
 				}
 
-			if (sizeof($imgs) > 0) {
-				$buf .= "
+				if (sizeof($imgs) > 0) {
+					$buf .= "
 			<div id='inspectorInfoRepScrollingViewer' style='position: relative;'>
 				<div id='inspectorInfoRepScrollingViewerContainer'>
 					<div id='inspectorInfoRepScrollingViewerImageContainer'></div>
 				</div>
 			</div>
 	";
-				if (sizeof($va_reps) > 1) {
-					$buf .= "
+					if (sizeof($va_reps) > 1) {
+						$buf .= "
 				<div class='rightScroll'>
 					<a href='#' onclick='inspectorInfoRepScroller.scrollToNextImage(); return false;'>".caNavIcon(__CA_NAV_ICON_SCROLL_RT__, '16px')."</a>
 				</div>
 	";
-				}
-				TooltipManager::add(".leftScroll", _t('Previous Image'));
-				TooltipManager::add(".rightScroll", _t('Next Image'));
+					}
+					TooltipManager::add(".leftScroll", _t('Previous Image'));
+					TooltipManager::add(".rightScroll", _t('Next Image'));
 
-				$buf .= "<script type='text/javascript'>";
-				$buf .= "
+					$buf .= "<script type='text/javascript'>";
+					$buf .= "
 				var inspectorInfoRepScroller = caUI.initImageScroller([".join(",", $imgs)."], 'inspectorInfoRepScrollingViewerImageContainer', {
 						containerWidth: 170, containerHeight: 170,
 						imageCounterID: 'inspectorInfoRepScrollingViewerCounter',
@@ -1305,38 +1324,38 @@ function caEditorInspector($view, $options=null) {
 				});
 			</script>";
 
-			}
-			$buf .= "</div>\n";
-
-			if ($vs_get_spec = $view->request->config->get("{$table_name}_inspector_display_below_media")) {
-				$buf .= caProcessTemplateForIDs($vs_get_spec, $table_name, array($t_item->getPrimaryKey()));
-			}
-		}
-
-		//
-		// Output configurable additional info from config, if set
-		//
-
-		if ($additional_info = $view->request->config->get("{$table_name}_inspector_additional_info")) {
-			if(is_array($additional_info)){
-				$buf .= "<br/>";
-				foreach($additional_info as $vs_info){
-					$buf .= caProcessTemplateForIDs($vs_info, $table_name, array($t_item->getPrimaryKey()), ['requireLinkTags' => true])."<br/>\n";
 				}
-			} else {
-				$buf .= "<br/>".caProcessTemplateForIDs($additional_info, $table_name, array($t_item->getPrimaryKey()), ['requireLinkTags' => true])."<br/>\n";
+				$buf .= "</div>\n";
+
+				if ($vs_get_spec = $view->request->config->get("{$table_name}_inspector_display_below_media")) {
+					$buf .= caProcessTemplateForIDs($vs_get_spec, $table_name, array($t_item->getPrimaryKey()));
+				}
 			}
-		}
 
-		$tools = [];
-		if ($item_id) {
-			# --- watch this link
-			$vs_watch = "";
-			if (in_array($table_name, array('ca_objects', 'ca_object_lots', 'ca_entities', 'ca_places', 'ca_occurrences', 'ca_collections', 'ca_storage_locations'))) {
-				$t_watch_list = new ca_watch_list();
-				$watch = "<div class='watchThis inspectorActionButton'><div><a href='#' title='"._t('Add/remove item to/from watch list.')."' onclick='caToggleItemWatch(); return false;' id='caWatchItemButton'>".caNavIcon($t_watch_list->isItemWatched($item_id, $t_item->tableNum(), $view->request->user->get("user_id")) ? __CA_NAV_ICON_UNWATCH__ : __CA_NAV_ICON_WATCH__, '20px')."</a></div></div>";
+			//
+			// Output configurable additional info from config, if set
+			//
 
-				$tools[] = "{$watch}\n<script type='text/javascript'>
+			if ($additional_info = $view->request->config->get("{$table_name}_inspector_additional_info")) {
+				if(is_array($additional_info)){
+					$buf .= "<br/>";
+					foreach($additional_info as $vs_info){
+						$buf .= caProcessTemplateForIDs($vs_info, $table_name, array($t_item->getPrimaryKey()), ['requireLinkTags' => true])."<br/>\n";
+					}
+				} else {
+					$buf .= "<br/>".caProcessTemplateForIDs($additional_info, $table_name, array($t_item->getPrimaryKey()), ['requireLinkTags' => true])."<br/>\n";
+				}
+			}
+
+			$tools = [];
+			if ($item_id) {
+				# --- watch this link
+				$vs_watch = "";
+				if (in_array($table_name, array('ca_objects', 'ca_object_lots', 'ca_entities', 'ca_places', 'ca_occurrences', 'ca_collections', 'ca_storage_locations'))) {
+					$t_watch_list = new ca_watch_list();
+					$watch = "<div class='watchThis inspectorActionButton'><div><a href='#' title='"._t('Add/remove item to/from watch list.')."' onclick='caToggleItemWatch(); return false;' id='caWatchItemButton'>".caNavIcon($t_watch_list->isItemWatched($item_id, $t_item->tableNum(), $view->request->user->get("user_id")) ? __CA_NAV_ICON_UNWATCH__ : __CA_NAV_ICON_WATCH__, '20px')."</a></div></div>";
+
+					$tools[] = "{$watch}\n<script type='text/javascript'>
 	function caToggleItemWatch() {
 		var url = '".caNavUrl($view->request, $view->request->getModulePath(), $view->request->getController(), 'toggleWatch', array($t_item->primaryKey() => $item_id))."';
 
@@ -1349,263 +1368,326 @@ function caEditorInspector($view, $options=null) {
 		});
 	}
 	</script>\n";
-				TooltipManager::add("#caWatchItemButton", _t('Watch/Unwatch this record'));
+					TooltipManager::add("#caWatchItemButton", _t('Watch/Unwatch this record'));
+				}
+
+				if ($view->request->user->canDoAction("can_change_type_{$table_name}") && (sizeof($t_item->getTypeList()) >= 1)) {
+					$tools[] = "<div id='inspectorChangeType' class='inspectorActionButton'><div id='inspectorChangeTypeButton'><a href='#' onclick='caTypeChangePanel.showPanel(); return false;'>".caNavIcon(__CA_NAV_ICON_CHANGE__, '20px', array('title' => _t('Change type')))."</a></div></div>\n";
+
+					$change_type_view = new View($view->request, $view->request->getViewsDirectoryPath()."/bundles/");
+					$change_type_view->setVar('t_item', $t_item);
+
+					FooterManager::add($change_type_view->render("change_type_html.php"));
+					TooltipManager::add("#inspectorChangeType", _t('Change Record Type'));
+				}
+
+				if ($t_item->getPrimaryKey() && $view->request->config->get("{$table_name}_show_add_child_control_in_inspector") && $view->request->user->canDoAction("can_create_{$table_name}")) {
+					$show_add_child_control = true;
+					if (is_array($va_restrict_add_child_control_to_types = $view->request->config->getList($table_name.'_restrict_child_control_in_inspector_to_types')) && sizeof($va_restrict_add_child_control_to_types)) {
+						$t_type_instance = $t_item->getTypeInstance();
+						if (!in_array($t_type_instance->get('idno'), $va_restrict_add_child_control_to_types) && !in_array($t_type_instance->getPrimaryKey(), $va_restrict_add_child_control_to_types)) {
+							$show_add_child_control = false;
+						}
+					}
+					if ($show_add_child_control) {
+						if ((bool)$view->request->config->get($table_name.'_enforce_strict_type_hierarchy')) {
+							// strict menu
+							$vs_type_list = $t_item->getTypeListAsHTMLFormElement('type_id', array('style' => 'width: 90px; font-size: 9px;'), array('childrenOfCurrentTypeOnly' => true, 'directChildrenOnly' => ($view->request->config->get($table_name.'_enforce_strict_type_hierarchy') == '~') ? false : true, 'returnHierarchyLevels' => true, 'access' => __CA_BUNDLE_ACCESS_EDIT__));
+						} else {
+							// all types
+							$vs_type_list = $t_item->getTypeListAsHTMLFormElement('type_id', array('style' => 'width: 90px; font-size: 9px;'), array('access' => __CA_BUNDLE_ACCESS_EDIT__));
+						}
+
+						if ($vs_type_list) {
+							$tools[] = "<div id='inspectorCreateChild' class='inspectorActionButton'><div id='inspectorCreateChildButton'><a href='#' onclick='caCreateChildPanel.showPanel(); return false;'>".caNavIcon(__CA_NAV_ICON_CHILD__, '20px', array('title' => _t('Create Child Record')))."</a></div></div>\n";
+
+							$create_child_view = new View($view->request, $view->request->getViewsDirectoryPath()."/bundles/");
+							$create_child_view->setVar('t_item', $t_item);
+							$create_child_view->setVar('type_list', $vs_type_list);
+
+							FooterManager::add($create_child_view->render("create_child_html.php"));
+							TooltipManager::add("#inspectorCreateChildButton", _t('Create a child record under this one'));
+						}
+					}
+				}
 			}
 
-			if ($view->request->user->canDoAction("can_change_type_{$table_name}") && (sizeof($t_item->getTypeList()) >= 1)) {
-				$tools[] = "<div id='inspectorChangeType' class='inspectorActionButton'><div id='inspectorChangeTypeButton'><a href='#' onclick='caTypeChangePanel.showPanel(); return false;'>".caNavIcon(__CA_NAV_ICON_CHANGE__, '20px', array('title' => _t('Change type')))."</a></div></div>\n";
+			if (method_exists($t_item, 'getTypeCode') && caHomeLocationsEnabled($t_item->tableName(), $t_item->getTypeCode()) && $view->request->user->canDoAction("can_set_home_location_".$table_name)) {
+				$tools[] = "<div id='inspectorSetHomeLocation' class='inspectorActionButton'><div id='inspectorSetHomeLocationButton'><a href='#' onclick='_initSetHomeLocationHierarchyBrowser(); return false;'>".caNavIcon(__CA_NAV_ICON_HOME__, '20px', array('title' => _t('Set home location')))."</a></div></div>\n";
 
 				$change_type_view = new View($view->request, $view->request->getViewsDirectoryPath()."/bundles/");
 				$change_type_view->setVar('t_item', $t_item);
 
-				FooterManager::add($change_type_view->render("change_type_html.php"));
-				TooltipManager::add("#inspectorChangeType", _t('Change Record Type'));
+				FooterManager::add($change_type_view->render("set_home_location_html.php"));
+				TooltipManager::add("#inspectorSetHomeLocation", _t('Set home location'));
 			}
 
-			if ($t_item->getPrimaryKey() && $view->request->config->get("{$table_name}_show_add_child_control_in_inspector")) {
-				$show_add_child_control = true;
-				if (is_array($va_restrict_add_child_control_to_types = $view->request->config->getList($table_name.'_restrict_child_control_in_inspector_to_types')) && sizeof($va_restrict_add_child_control_to_types)) {
-					$t_type_instance = $t_item->getTypeInstance();
-					if (!in_array($t_type_instance->get('idno'), $va_restrict_add_child_control_to_types) && !in_array($t_type_instance->getPrimaryKey(), $va_restrict_add_child_control_to_types)) {
-						$show_add_child_control = false;
-					}
-				}
-				if ($show_add_child_control) {
-					if ((bool)$view->request->config->get($table_name.'_enforce_strict_type_hierarchy')) {
-						// strict menu
-						$vs_type_list = $t_item->getTypeListAsHTMLFormElement('type_id', array('style' => 'width: 90px; font-size: 9px;'), array('childrenOfCurrentTypeOnly' => true, 'directChildrenOnly' => ($view->request->config->get($table_name.'_enforce_strict_type_hierarchy') == '~') ? false : true, 'returnHierarchyLevels' => true, 'access' => __CA_BUNDLE_ACCESS_EDIT__));
-					} else {
-						// all types
-						$vs_type_list = $t_item->getTypeListAsHTMLFormElement('type_id', array('style' => 'width: 90px; font-size: 9px;'), array('access' => __CA_BUNDLE_ACCESS_EDIT__));
-					}
-
-					if ($vs_type_list) {
-						$tools[] = "<div id='inspectorCreateChild' class='inspectorActionButton'><div id='inspectorCreateChildButton'><a href='#' onclick='caCreateChildPanel.showPanel(); return false;'>".caNavIcon(__CA_NAV_ICON_CHILD__, '20px', array('title' => _t('Create Child Record')))."</a></div></div>\n";
-
-						$create_child_view = new View($view->request, $view->request->getViewsDirectoryPath()."/bundles/");
-						$create_child_view->setVar('t_item', $t_item);
-						$create_child_view->setVar('type_list', $vs_type_list);
-
-						FooterManager::add($create_child_view->render("create_child_html.php"));
-						TooltipManager::add("#inspectorCreateChildButton", _t('Create a child record under this one'));
-					}
-				}
+			// Download media in lot ($num_objects is only set for object lots)
+			if ($num_objects > 0) {
+				$tools[] = "<div id='inspectorLotMediaDownloadButton' class='inspectorActionButton'>".caNavLink($view->request, caNavIcon(__CA_NAV_ICON_DOWNLOAD__, '20px'), "button", $view->request->getModulePath(), $view->request->getController(), 'getLotMedia', array('lot_id' => $t_item->getPrimaryKey(), 'download' => 1), array())."</div>\n";
+				TooltipManager::add('#inspectorLotMediaDownloadButton', _t("Download all media associated with objects in this lot"));
 			}
-		}
 
-		if($view->request->user->canDoAction("can_duplicate_{$table_name}") && $t_item->getPrimaryKey()) {
-			$tools[] = "<div id='caDuplicateItemButton' class='inspectorActionButton'>".
-							caFormTag($view->request, 'Edit', 'DuplicateItemForm', $view->request->getModulePath().'/'.$view->request->getController(), 'post', 'multipart/form-data', '_top', ['noCSRFToken' => false, 'disableUnsavedChangesWarning' => true, 'noTimestamp' => true]).
-							"<div>".caFormSubmitLink($view->request, caNavIcon(__CA_NAV_ICON_DUPLICATE__, '20px'), '', 'DuplicateItemForm', null, ['aria-label' => _t('Duplicate item')])."</div>".
-							caHTMLHiddenInput($t_item->primaryKey(), array('value' => $t_item->getPrimaryKey())).
-							caHTMLHiddenInput('mode', array('value' => 'dupe')).
-						"	</form>
-						</div>\n";
-
-			TooltipManager::add("#caDuplicateItemButton", _t('Duplicate this %1', mb_strtolower($type_name, 'UTF-8')));
-		}
-
-		if (method_exists($t_item, 'getTypeCode') && caHomeLocationsEnabled($t_item->tableName(), $t_item->getTypeCode()) && $view->request->user->canDoAction("can_set_home_location_".$table_name)) {	
-			$tools[] = "<div id='inspectorSetHomeLocation' class='inspectorActionButton'><div id='inspectorSetHomeLocationButton'><a href='#' onclick='_initSetHomeLocationHierarchyBrowser(); return false;'>".caNavIcon(__CA_NAV_ICON_HOME__, '20px', array('title' => _t('Set home location')))."</a></div></div>\n";
-
-			$change_type_view = new View($view->request, $view->request->getViewsDirectoryPath()."/bundles/");
-			$change_type_view->setVar('t_item', $t_item);
-
-			FooterManager::add($change_type_view->render("set_home_location_html.php"));
-			TooltipManager::add("#inspectorSetHomeLocation", _t('Set home location'));
-		}
-
-		// Download media in lot ($num_objects is only set for object lots)
-		if ($num_objects > 0) {
-			$tools[] = "<div id='inspectorLotMediaDownloadButton' class='inspectorActionButton'>".caNavLink($view->request, caNavIcon(__CA_NAV_ICON_DOWNLOAD__, '20px'), "button", $view->request->getModulePath(), $view->request->getController(), 'getLotMedia', array('lot_id' => $t_item->getPrimaryKey(), 'download' => 1), array())."</div>\n";
-			TooltipManager::add('#inspectorLotMediaDownloadButton', _t("Download all media associated with objects in this lot"));
-		}
+			if($view->request->user->canDoAction("can_duplicate_{$table_name}") && $t_item->getPrimaryKey()) {
+				if(!$view->request->user->getPreference($t_item->tableName().'_extended_duplication_options')) {
+					$tools[] = "<div id='caDuplicateItemButton' class='inspectorActionButton'>".
+								caFormTag($view->request, 'Edit', 'DuplicateItemForm', $view->request->getModulePath().'/'.$view->request->getController(), 'post', 'multipart/form-data', '_top', ['noCSRFToken' => false, 'disableUnsavedChangesWarning' => true, 'noTimestamp' => true]).
+								"<div>".caFormSubmitLink($view->request, caNavIcon(__CA_NAV_ICON_DUPLICATE__, '20px'), '', 'DuplicateItemForm', null, ['aria-label' => _t('Duplicate item')])."</div>".
+								caHTMLHiddenInput($t_item->primaryKey(), array('value' => $t_item->getPrimaryKey())).
+								caHTMLHiddenInput('mode', array('value' => 'dupe')).
+							"	</form>
+							</div>\n";
+	
+					TooltipManager::add("#caDuplicateItemButton", _t('Duplicate this %1', mb_strtolower($type_name, 'UTF-8')));
+				} else {
+					$tools[] = "<div id='caDuplicateItem' class='inspectorActionButton'><div id='caDuplicateItemButton'><a href='#' onclick='caDuplicationSettingsPanel.showPanel(); return false;'>".caNavIcon(__CA_NAV_ICON_DUPLICATE__, '20px', ['title' => _t('Duplicate item')])."</a></div></div>\n";
+					
+					$duplication_settings_view = new View($view->request, $view->request->getViewsDirectoryPath()."/bundles/");
+					$duplication_settings_view->setVar('t_item', $t_item);
+					$duplication_settings_view->setVar('type_name', $type_name ?? $t_item->getPropery('NAME_SINGULAR'));
+					$duplication_settings_view->setVar('last_duplication_mode', Session::getVar($t_item->tableName().'_editor_last_duplication_mode') ?? 'create');
+					
+					$duplication_settings_view->setVar('set_select', caHTMLSelect('pair_with_set_id', [], ['id' => 'caDuplicateItemFormSetList', 'class' => ''], ['width' => '200px']));
+					
+					FooterManager::add($duplication_settings_view->render("duplication_html.php"));
 		
-		// Download media in set
-		if(($table_name == 'ca_sets') && (sizeof($t_item->getItemRowIDs() ?? []) > 0)) {
-			$tools [] = "<div id='inspectorSetMediaDownloadButton' class='inspectorActionButton'>".caNavLink($view->request, caNavIcon(__CA_NAV_ICON_DOWNLOAD__, '20px'), "button", $view->request->getModulePath(), $view->request->getController(), 'getSetMedia', array('set_id' => $t_item->getPrimaryKey(), 'download' => 1), array())."</div>\n";
-
-			TooltipManager::add('#inspectorSetMediaDownloadButton', _t("Download all media associated with records in this set"));
-		}
-
-		$more_info = '';
-
-		// list of sets in which item is a member
-		$t_set = new ca_sets();
-		if (is_array($va_sets = caExtractValuesByUserLocale($t_set->getSetsForItem($t_item->tableNum(), $t_item->getPrimaryKey(), array('user_id' => $view->request->getUserID(), 'access' => __CA_SET_READ_ACCESS__)))) && sizeof($va_sets)) {
-			$va_links = array();
-
-			$last_set_id = Session::getVar('last_set_id');
-			foreach($va_sets as $vn_set_id => $va_set) {
-				$class = ($last_set_id == $vn_set_id) ? "class='currentSet'" : "";
-				$va_links[] = "<a {$class} href='".caEditorUrl($view->request, 'ca_sets', $vn_set_id)."'>".$va_set['name']."</a>";
+					TooltipManager::add("#caDuplicateItemButton", _t('Duplicate this %1', mb_strtolower($type_name, 'UTF-8')));
+				}
 			}
-			$more_info .= "<div><strong>".((sizeof($va_links) == 1) ? _t("In set") : _t("In sets"))."</strong> ".join(", ", $va_links)."</div>\n";
-		}
-		$creation = $t_item->getCreationTimestamp();
-		$last_change = $t_item->getLastChangeTimestamp();
-
-		if ($creation['timestamp'] || $last_change['timestamp']) {
-			$more_info .= "<div class='inspectorChangeDateList'>";
-
-			if($creation['timestamp']) {
-				if (!trim($vs_name = $creation['fname'].' '.$creation['lname'])) { $vs_name = null; }
-				$vs_interval = (($vn_t = (time() - $creation['timestamp'])) == 0) ? _t('Just now') : _t('%1 ago', caFormatInterval($vn_t , 2));
-
-				$more_info .= "<div class='inspectorChangeDateListLine'  id='caInspectorCreationDate'>".
-					($vs_name ? _t('<strong>Created</strong><br/>%1 by %2', $vs_interval, $vs_name) : _t('<strong>Created</strong><br/>%1', $vs_interval)).
-					"</div>";
-
-				TooltipManager::add("#caInspectorCreationDate", "<div class='tooltipHead'>"._t('Created on')."</div>"._t('Created on %1', caGetLocalizedDate($creation['timestamp'], array('dateFormat' => 'delimited'))));
+	
+			// Download media in lot ($num_objects is only set for object lots)
+			if ($num_objects > 0) {
+				$tools[] = "<div id='inspectorLotMediaDownloadButton' class='inspectorActionButton'>".caNavLink($view->request, caNavIcon(__CA_NAV_ICON_DOWNLOAD__, '20px'), "button", $view->request->getModulePath(), $view->request->getController(), 'getLotMedia', array('lot_id' => $t_item->getPrimaryKey(), 'download' => 1), array())."</div>\n";
+				TooltipManager::add('#inspectorLotMediaDownloadButton', _t("Download all media associated with objects in this lot"));
 			}
+			
+			// Download media in set
+			if(($table_name == 'ca_sets') && (sizeof($t_item->getItemRowIDs() ?? []) > 0)) {
+				$tools [] = "<div id='inspectorSetMediaDownloadButton' class='inspectorActionButton'>".caNavLink($view->request, caNavIcon(__CA_NAV_ICON_DOWNLOAD__, '20px'), "button", $view->request->getModulePath(), $view->request->getController(), 'getSetMedia', array('set_id' => $t_item->getPrimaryKey(), 'download' => 1), array())."</div>\n";
+	
+				TooltipManager::add('#inspectorSetMediaDownloadButton', _t("Download all media associated with records in this set"));
+			}
+		
+			// Auto-delete set?
+			if(($table_name == 'ca_sets') && ($view->request->user->getPreference('autodelete_sets') === 'yes')) {
+				$autodelete = "<div class='inspectorActionButton'><div><a href='#' title='"._t('Set auto-deletion of set.')."' onclick='caToggleAutoDelete(); return false;' id='inspectorSetAutoDeleteButton'>".caNavIcon($t_item->willAutoDelete() ? __CA_NAV_ICON_AUTO_DELETE__ : __CA_NAV_ICON_NO_AUTO_DELETE__, '20px')."</a></div></div>";
 
-			if ($last_change['timestamp'] && ($creation['timestamp'] != $last_change['timestamp'])) {
-				if (!trim($vs_name = $last_change['fname'].' '.$last_change['lname'])) { $vs_name = null; }
-				$vs_interval = (($vn_t = (time() - $last_change['timestamp'])) == 0) ? _t('Just now') : _t('%1 ago', caFormatInterval($vn_t , 2));
+				$tools[] = "{$autodelete}\n<script type='text/javascript'>
+	function caToggleAutoDelete() {
+		var url = '".caNavUrl($view->request, $view->request->getModulePath(), $view->request->getController(), 'toggleAutoDelete', [$t_item->primaryKey() => $item_id])."';
 
-				$more_info .= "<div class='inspectorChangeDateListLine' id='caInspectorChangeDate'>".
-					($vs_name ? _t('<strong>Last changed</strong><br/>%1 by %2', $vs_interval, $vs_name) : _t('<strong>Last changed</strong><br/>%1', $vs_interval)).
-					"</div>";
-
-				TooltipManager::add("#caInspectorChangeDate", "<div class='tooltipHead'>"._t('Last changed on')."</div>"._t('Last changed on %1', caGetLocalizedDate($last_change['timestamp'], array('dateFormat' => 'delimited'))));
+		jQuery.getJSON(url, {'csrfToken': ".json_encode(caGenerateCSRFToken($view->request))."}, function(data, status) {
+			if (data['status'] == 'ok') {
+				jQuery('#inspectorSetAutoDeleteButton').html((data['state'] == 'autodelete') ? ".json_encode(caNavIcon(__CA_NAV_ICON_AUTO_DELETE__, '20px'))." : ".json_encode(caNavIcon(__CA_NAV_ICON_NO_AUTO_DELETE__, '20px')).");
+				jQuery('#inspectorAutoDeleteMessage').html(data['message'] ?? '');
+			} else {
+				console.log('Error toggling autodelete status for item: ' + data['errors']);
+			}
+		});
+	}
+	</script>\n";
+				TooltipManager::add('#inspectorSetAutoDeleteButton', _t("Auto-delete set when older than %1 days?", 10));
 			}
 
-			if (method_exists($t_item, 'getMetadataDictionaryRuleViolations') && is_array($violations = $t_item->getMetadataDictionaryRuleViolations()) && (($total_num_violations = (sizeof($violations))) > 0)) {
-				$screen_id = $view->request->getActionExtra();
-				if (!$screen_id || !is_array($violations_for_current_screen = $t_item->getMetadataDictionaryRuleViolations(null, ['screen_id' => $screen_id]))) { $violations_for_current_screen = []; }
-				$total_num_violations_for_current_screen = sizeof($violations_for_current_screen);
 
-				$violation_messages = [];
-				foreach($violations as $violation_id => $violation) {
-					$label = $t_item->getDisplayLabel($violation['bundle_name']);
-					$screen = '';
-					$in_this_tab = false;
-					if (isset($violations_for_current_screen[$violation_id])) {
-						$screen = _t('(on this tab)');
-						$in_this_tab = true;
-					} else {
-						$b = explode(".", $violation['bundle_name']);
-						$bundle = array_pop($b);
-							
-						$placements = $t_ui->getPlacementsForBundle($violation['bundle_name'], $view->request, []);
-						if (!is_array($placements) || !sizeof($placements)) {
-							$placements = $t_ui->getPlacementsForBundle("ca_attribute_{$bundle}", $view->request, []);
+			$more_info = '';
+
+			// list of sets in which item is a member
+			$t_set = new ca_sets();
+			if (is_array($va_sets = caExtractValuesByUserLocale($t_set->getSetsForItem($t_item->tableNum(), $t_item->getPrimaryKey(), array('user_id' => $view->request->getUserID(), 'access' => __CA_SET_READ_ACCESS__)))) && sizeof($va_sets)) {
+				$va_links = array();
+
+				$last_set_id = Session::getVar('last_set_id');
+				foreach($va_sets as $vn_set_id => $va_set) {
+					$class = ($last_set_id == $vn_set_id) ? "class='currentSet'" : "";
+					$va_links[] = "<a {$class} href='".caEditorUrl($view->request, 'ca_sets', $vn_set_id)."'>".$va_set['name']."</a>";
+				}
+				$more_info .= "<div><strong>".((sizeof($va_links) == 1) ? _t("In set") : _t("In sets"))."</strong> ".join(", ", $va_links)."</div>\n";
+			}
+
+			if(($table_name === 'ca_sets') && ($view->request->user->getPreference('autodelete_sets'))) {
+				$autodelete_info = ca_sets::getAutoDeleteInfo($t_item, $view->request->user);
+				$msg = $autodelete_info['message'] ?? null;
+				$more_info .= "<div id='inspectorAutoDeleteMessage' class='inspectorAutodeleteSet'>{$msg}</div>\n";
+			}
+
+			$set_access_for_related_tables = $view->request->config->getAssoc('set_access_for_related_tables');
+			if($view->request->user->canDoAction("can_set_access_for_related_{$table_name}") && is_array($set_access_for_related_tables) && is_array($set_access_for_related_tables[$table_name]) && sizeof($set_access_for_related_tables[$table_name])) {
+				$set_access_for_related_tables = $set_access_for_related_tables[$table_name];
+				$tools[] = "<div id='inspectorSetAccessForRelated' class='inspectorActionButton'><div id='inspectorSetAccessForRelatedButon'><a href='#' onclick='caSetAccessForRelatedPanel.showPanel(); return false;'>".caNavIcon(__CA_NAV_ICON_SET_ACCESS__, '20px', array('title' => _t('Set access for related')))."</a></div></div>\n";
+
+				$set_access_for_related_tables_view = new View($view->request, $view->request->getViewsDirectoryPath()."/bundles/");
+				$set_access_for_related_tables_view->setVar('t_item', $t_item);
+				$set_access_for_related_tables_view->setVar('targets', $set_access_for_related_tables);
+
+				FooterManager::add($set_access_for_related_tables_view->render("set_access_for_related_html.php"));
+				TooltipManager::add("#inspectorSetAccessForRelated", _t('Set Access For Related'));
+			}
+
+			$creation = $t_item->getCreationTimestamp();
+			$last_change = $t_item->getLastChangeTimestamp();
+
+			if ($creation['timestamp'] || $last_change['timestamp']) {
+				$more_info .= "<div class='inspectorChangeDateList'>";
+
+				if($creation['timestamp']) {
+					if (!trim($vs_name = $creation['fname'].' '.$creation['lname'])) { $vs_name = null; }
+					$vs_interval = (($vn_t = (time() - $creation['timestamp'])) == 0) ? _t('Just now') : _t('%1 ago', caFormatInterval($vn_t , 2));
+
+					$more_info .= "<div class='inspectorChangeDateListLine'  id='caInspectorCreationDate'>".
+					              ($vs_name ? _t('<strong>Created</strong><br/>%1 by %2', $vs_interval, $vs_name) : _t('<strong>Created</strong><br/>%1', $vs_interval)).
+					              "</div>";
+
+					TooltipManager::add("#caInspectorCreationDate", "<div class='tooltipHead'>"._t('Created on')."</div>"._t('Created on %1', caGetLocalizedDate($creation['timestamp'], array('dateFormat' => 'delimited'))));
+				}
+
+				if ($last_change['timestamp'] && ($creation['timestamp'] != $last_change['timestamp'])) {
+					if (!trim($vs_name = $last_change['fname'].' '.$last_change['lname'])) { $vs_name = null; }
+					$vs_interval = (($vn_t = (time() - $last_change['timestamp'])) == 0) ? _t('Just now') : _t('%1 ago', caFormatInterval($vn_t , 2));
+
+					$more_info .= "<div class='inspectorChangeDateListLine' id='caInspectorChangeDate'>".
+					              ($vs_name ? _t('<strong>Last changed</strong><br/>%1 by %2', $vs_interval, $vs_name) : _t('<strong>Last changed</strong><br/>%1', $vs_interval)).
+					              "</div>";
+
+					TooltipManager::add("#caInspectorChangeDate", "<div class='tooltipHead'>"._t('Last changed on')."</div>"._t('Last changed on %1', caGetLocalizedDate($last_change['timestamp'], array('dateFormat' => 'delimited'))));
+				}
+
+				if (method_exists($t_item, 'getMetadataDictionaryRuleViolations') && is_array($violations = $t_item->getMetadataDictionaryRuleViolations()) && (($total_num_violations = (sizeof($violations))) > 0)) {
+					$screen_id = $view->request->getActionExtra();
+					if (!$screen_id || !is_array($violations_for_current_screen = $t_item->getMetadataDictionaryRuleViolations(null, ['screen_id' => $screen_id]))) { $violations_for_current_screen = []; }
+					$total_num_violations_for_current_screen = sizeof($violations_for_current_screen);
+
+					$violation_messages = [];
+					foreach($violations as $violation_id => $violation) {
+						$label = $t_item->getDisplayLabel($violation['bundle_name']);
+						$screen = '';
+						$in_this_tab = false;
+						if (isset($violations_for_current_screen[$violation_id])) {
+							$screen = _t('(on this tab)');
+							$in_this_tab = true;
+						} else {
+							$b = explode(".", $violation['bundle_name']);
+							$bundle = array_pop($b);
+
+							$placements = $t_ui->getPlacementsForBundle($violation['bundle_name'], $view->request, []);
 							if (!is_array($placements) || !sizeof($placements)) {
-								$placements = $t_ui->getPlacementsForBundle($bundle, $view->request, []);
+								$placements = $t_ui->getPlacementsForBundle("ca_attribute_{$bundle}", $view->request, []);
+								if (!is_array($placements) || !sizeof($placements)) {
+									$placements = $t_ui->getPlacementsForBundle($bundle, $view->request, []);
+								}
+							}
+							if(is_array($placements)) {
+								$placement = array_shift($placements);
+								$screen = _t("(on tab <em>%1</em>)", $placement['screen_label']);
 							}
 						}
-						if(is_array($placements)) {
-							$placement = array_shift($placements);
-							$screen = _t("(on tab <em>%1</em>)", $placement['screen_label']);
-						}
+						$violation_messages[] = "<li ".($in_this_tab ? "class='caMetadataDictionaryViolationInCurrentTab'" : "class='caMetadataDictionaryViolationNotInCurrentTab'")."><em><u>{$label}</u></em> ".caExtractSettingsValueByUserLocale('violationMessage', $violation)." {$screen}</li>";
 					}
-					$violation_messages[] = "<li ".($in_this_tab ? "class='caMetadataDictionaryViolationInCurrentTab'" : "class='caMetadataDictionaryViolationNotInCurrentTab'")."><em><u>{$label}</u></em> ".caExtractSettingsValueByUserLocale('violationMessage', $violation)." {$screen}</li>";
+
+					$num_violations_display = null;
+					if($total_num_violations_for_current_screen > 0) {
+						if ($total_num_violations_for_current_screen != $total_num_violations) {
+							$more_info .= "<div id='caInspectorViolationsList'>".caNavIcon(__CA_NAV_ICON_ALERT__, "14px")." ".($num_violations_display = (($total_num_violations_for_current_screen > 1) ? _t('%1 problems on this tab require attention (of %2 total)', $total_num_violations_for_current_screen, $total_num_violations) : _t('%1 problem on this tab requires attention (of %2 total)', $total_num_violations_for_current_screen, $total_num_violations)))."</div>\n";
+						} else {
+							$more_info .= "<div id='caInspectorViolationsList'>".caNavIcon(__CA_NAV_ICON_ALERT__, "14px")." ".($num_violations_display = (($total_num_violations_for_current_screen > 1) ? _t('%1 problems on this tab require attention', $total_num_violations) : _t('%1 problem on this tab requires attention', $total_num_violations)))."</div>\n";
+						}
+					} else {
+						$more_info .= "<div id='caInspectorViolationsList'>".caNavIcon(__CA_NAV_ICON_ALERT__, "14px")." ".($num_violations_display = (($total_num_violations > 1) ? _t('%1 problems require attention', $total_num_violations) : _t('%1 problem requires attention', $total_num_violations)))."</div>\n";
+					}
+					if($num_violations_display) {
+						TooltipManager::add("#caInspectorViolationsList", "<div class='tooltipHead'>{$num_violations_display}</div><ol>".join("\n", $violation_messages)."</ol>\n");
+					}
 				}
 
-				$num_violations_display = null;
-				if($total_num_violations_for_current_screen > 0) {
-					if ($total_num_violations_for_current_screen != $total_num_violations) {
-						$more_info .= "<div id='caInspectorViolationsList'>".caNavIcon(__CA_NAV_ICON_ALERT__, "14px")." ".($num_violations_display = (($total_num_violations_for_current_screen > 1) ? _t('%1 problems on this tab require attention (of %2 total)', $total_num_violations_for_current_screen, $total_num_violations) : _t('%1 problem on this tab requires attention (of %2 total)', $total_num_violations_for_current_screen, $total_num_violations)))."</div>\n"; 
-					} else {
-						$more_info .= "<div id='caInspectorViolationsList'>".caNavIcon(__CA_NAV_ICON_ALERT__, "14px")." ".($num_violations_display = (($total_num_violations_for_current_screen > 1) ? _t('%1 problems on this tab require attention', $total_num_violations) : _t('%1 problem on this tab requires attention', $total_num_violations)))."</div>\n"; 
-					}
-				} else {
-					$more_info .= "<div id='caInspectorViolationsList'>".caNavIcon(__CA_NAV_ICON_ALERT__, "14px")." ".($num_violations_display = (($total_num_violations > 1) ? _t('%1 problems require attention', $total_num_violations) : _t('%1 problem requires attention', $total_num_violations)))."</div>\n"; 
-				}
-				if($num_violations_display) { 
-					TooltipManager::add("#caInspectorViolationsList", "<div class='tooltipHead'>{$num_violations_display}</div><ol>".join("\n", $violation_messages)."</ol>\n");
-				}
+				$more_info .= "</div>\n";
 			}
 
-			$more_info .= "</div>\n";
-		}
-
-		if ($get_spec = $view->request->config->get("{$table_name}_inspector_display_more_info")) {
-			$more_info .= caProcessTemplateForIDs($get_spec, $table_name, [$t_item->getPrimaryKey()]);
-		}
-		if (strlen($more_info) > 0) {
-			$tools[] = "
+			if ($get_spec = $view->request->config->get("{$table_name}_inspector_display_more_info")) {
+				$more_info .= caProcessTemplateForIDs($get_spec, $table_name, [$t_item->getPrimaryKey()]);
+			}
+			if (strlen($more_info) > 0) {
+				$tools[] = "
 <div id='inspectorMoreInfo' class='inspectorActionButton'>
 	<div id='inspectorMoreInfoButton'>
 		<a href='#'>".caNavIcon(__CA_NAV_ICON_INFO__, '20px')."</a>
 	</div>
 </div>\n";
 
-			TooltipManager::add("#inspectorMoreInfo", _t('See more information about this record'));
-		}
-		
-		// Get component information
-		$object_container_types = $view->request->config->getList('ca_objects_container_types');
-		$object_component_types = $view->request->config->getList('ca_objects_component_types');
-		$takes_components = (method_exists($t_item, "getTypeCode") && (in_array($t_item->getTypeCode(), $object_container_types) || in_array('*', $object_container_types)));
-		
-		$can_add_component = (($table_name === 'ca_objects') && $t_item->getPrimaryKey() && ($view->request->user->canDoAction('can_create_ca_objects')) && ($t_item->canTakeComponents() || $t_item->isComponent()));
-
-		if((($takes_components && isset($object_component_types[0])) || ($takes_components && in_array($t_item->getTypeCode(), $object_component_types)))) {
-			if (method_exists($t_item, 'getComponentCount')) {
-				$component_count = $t_item->getComponentCount();
-				if ($t_ui && ($component_list_screen = $t_ui->getScreenWithBundle("ca_objects_components_list", $view->request)) && ($vs_component_list_screen !== $view->request->getActionExtra())) { 
-					$component_count_link = caNavLink($view->request, $component_count, '', '*', '*', $view->request->getAction().'/'.$component_list_screen, [$t_item->primaryKey() => $t_item->getPrimaryKey()]);
-				} else {
-					$component_count_link = $component_count;
-				}
-				$components_tools[] = "<div><strong>"._t('Components').":</strong> {$component_count_link}</div>";
+				TooltipManager::add("#inspectorMoreInfo", _t('See more information about this record'));
 			}
-	
+
+			// Get component information
+			$object_container_types = $view->request->config->getList('ca_objects_container_types');
+			$object_component_types = method_exists($t_item, 'getComponentTypes') ? $t_item->getComponentTypes() : [];
+			$takes_components = (method_exists($t_item, "getTypeCode") && (in_array($t_item->getTypeCode(), $object_container_types) || in_array('*', $object_container_types)));
+
+			$can_add_component = (($table_name === 'ca_objects') && $t_item->getPrimaryKey() && ($view->request->user->canDoAction('can_create_ca_objects')) && ($t_item->canTakeComponents() || $t_item->isComponent()));
+
+			if((($takes_components && isset($object_component_types[0])) || ($takes_components && in_array($t_item->getTypeCode(), $object_component_types)))) {
+				if (method_exists($t_item, 'getComponentCount')) {
+					$component_count = $t_item->getComponentCount();
+					if ($t_ui && ($component_list_screen = $t_ui->getScreenWithBundle("ca_objects_components_list", $view->request)) && ($vs_component_list_screen !== $view->request->getActionExtra())) {
+						$component_count_link = caEditorLink($view->request, $component_count, '', $t_item->tableName(), $t_item->getPrimaryKey(), [], [], ['bundle' => 'ca_objects_components_list']);
+					} else {
+						$component_count_link = $component_count;
+					}
+					$components_tools[] = "<div><strong>".($view->request->config->get(['ca_objects_'.$t_item->getTypeCode().'_component_count_label', 'ca_objects_component_count_label']) ?? _t('Components')).":</strong> {$component_count_link}</div>";
+				}
+
+				// Component hierarchy tools
+				if(($table_name === 'ca_objects') && $view->request->config->get("ca_objects_component_allow_merge_unmerge") && (($takes_components && isset($object_component_types[0])) || in_array($t_item->getTypeCode(), $object_component_types))) {
+					$container_type_name = mb_strtolower($t_item->getTypeName());
+					$container_target_type_name = $object_container_types[0];
+					$component_type_name = mb_strtolower(caGetListItemForDisplay('object_types', $object_component_types[0], ['return' => 'plural']));
+					if($component_count > 0) {
+						$tools [] = "<div id='inspectorHierarchyMerge' class='inspectorActionButton'>".caNavLink($view->request, caNavIcon(__CA_NAV_ICON_MERGE__, '20px'), "button", 'editor', 'HierarchyTools', 'merge', ['t' => 'ca_objects', 'id' => $t_item->getPrimaryKey()], [])."</div>\n";
+						TooltipManager::add('#inspectorHierarchyMerge', _t("Merge media from component %1 into this %2 and delete %1", $component_type_name, $container_type_name));
+					} elseif($t_item->getRepresentationCount() > 0) {
+						$tools [] = "<div id='inspectorHierarchySplit' class='inspectorActionButton'>".caNavLink($view->request, caNavIcon(__CA_NAV_ICON_SPLIT__, '20px'), "button", 'editor', 'HierarchyTools', 'split', ['t' => 'ca_objects', 'id' => $t_item->getPrimaryKey()], [])."</div>\n";
+						TooltipManager::add('#inspectorHierarchySplit', _t("Split media in this %1 into %2 with component %3", $container_type_name, $container_target_type_name, $component_type_name));
+					}
+				}
+			}
 			if ($can_add_component) {
-				$components_tools[] = '<div><a href="#" onclick=\'caObjectComponentPanel.showPanel("'.caNavUrl($view->request, '*', 'ObjectComponent', 'Form', ['parent_id' => $t_item->getPrimaryKey()]).'"); return false;\')>'.caNavIcon(__CA_NAV_ICON_ADD__, '12px').'</a></div>';
-	
+				$label = $view->request->config->get(['ca_objects_'.$t_item->getTypeCode().'_component_add_button_text', 'ca_objects_component_add_button_text']);
+				$components_tools[] = '<div><a href="#" onclick=\'caObjectComponentPanel.showPanel("'.caNavUrl($view->request, '*', 'ObjectComponent', 'Form', ['parent_id' => $t_item->getPrimaryKey()]).'"); return false;\')>'.caNavIcon(__CA_NAV_ICON_ADD__, '12px').($label ? " {$label}" : '').'</a></div>';
+
 				$change_type_view = new View($view->request, $view->request->getViewsDirectoryPath()."/bundles/");
 				$change_type_view->setVar('t_item', $t_item);
-	
+
 				FooterManager::add($change_type_view->render("create_component_html.php"));
 			}
-			
-			// Component hierarchy tools
-			if(($table_name === 'ca_objects') && $view->request->config->get("ca_objects_component_allow_merge_unmerge") && (($takes_components && isset($object_component_types[0])) || in_array($t_item->getTypeCode(), $object_component_types))) {
-				$container_type_name = mb_strtolower($t_item->getTypeName());
-				$container_target_type_name = $object_container_types[0];
-				$component_type_name = mb_strtolower(caGetListItemForDisplay('object_types', $object_component_types[0], ['return' => 'plural']));
-				if($component_count > 0) {
-					$tools [] = "<div id='inspectorHierarchyMerge' class='inspectorActionButton'>".caNavLink($view->request, caNavIcon(__CA_NAV_ICON_MERGE__, '20px'), "button", 'editor', 'HierarchyTools', 'merge', ['t' => 'ca_objects', 'id' => $t_item->getPrimaryKey()], [])."</div>\n";
-					TooltipManager::add('#inspectorHierarchyMerge', _t("Merge media from component %1 into this %2 and delete %1", $component_type_name, $container_type_name));
-				} elseif($t_item->getRepresentationCount() > 0) {
-					$tools [] = "<div id='inspectorHierarchySplit' class='inspectorActionButton'>".caNavLink($view->request, caNavIcon(__CA_NAV_ICON_SPLIT__, '20px'), "button", 'editor', 'HierarchyTools', 'split', ['t' => 'ca_objects', 'id' => $t_item->getPrimaryKey()], [])."</div>\n";
-					TooltipManager::add('#inspectorHierarchySplit', _t("Split media in this %1 into %2 with component %3", $container_type_name, $container_target_type_name, $component_type_name));
+
+			if(sizeof($tools) > 0) {
+				$buf .= "<div id='toolIcons'>".join(" ", $tools)."</div><!--End tooIcons-->";
+			}
+
+			$next_by_idno = $prev_by_idno = null;
+			if($view->request->config->get("{$table_name}_inspector_display_idno_sequence_navigation")) {
+				$next_by_idno = $t_item->getAdjacentByIdno('next');
+				$prev_by_idno = $t_item->getAdjacentByIdno('previous');
+			}
+			if($prev_by_idno || $next_by_idno) {
+				$buf .= "<div style='text-align: center;'><strong>"._t('Sequence:')."</strong><br>\n";
+				if($prev_by_idno) {
+					$buf .= caEditorLink($view->request, '&lt; '.$prev_by_idno['idno'], '', $table_name, $prev_by_idno['id']);
 				}
+				if($prev_by_idno && $next_by_idno) { $buf .= ' | '; }
+				if($next_by_idno) {
+					$buf .= caEditorLink($view->request, $next_by_idno['idno'].' &gt;', '', $table_name, $next_by_idno['id']);
+				}
+				$buf .= "</div>";
+			}
+
+			if($more_info) {
+				$buf .= "<div id='inspectorInfo' >{$more_info}</div>\n";
 			}
 		}
 
-		if(sizeof($tools) > 0) {
-			$buf .= "<div id='toolIcons'>".join(" ", $tools)."</div><!--End tooIcons-->";
-		}
-		
-		$next_by_idno = $prev_by_idno = null;
-		if($view->request->config->get("{$table_name}_inspector_display_idno_sequence_navigation")) {
-			$next_by_idno = $t_item->getAdjacentByIdno('next');
-			$prev_by_idno = $t_item->getAdjacentByIdno('previous');
-		}					
-		if($prev_by_idno || $next_by_idno) {
-			$buf .= "<div style='text-align: center;'><strong>"._t('Sequence:')."</strong><br>\n";	
-			if($prev_by_idno) {
-				$buf .= caEditorLink($view->request, '&lt; '.$prev_by_idno['idno'], '', $table_name, $prev_by_idno['id']);
-			}
-			if($prev_by_idno && $next_by_idno) { $buf .= ' | '; }
-			if($next_by_idno) {
-				$buf .= caEditorLink($view->request, $next_by_idno['idno'].' &gt;', '', $table_name, $next_by_idno['id']);
-			}	
-			$buf .= "</div>";
-		}
-		
-		if($more_info) {
-			$buf .= "<div id='inspectorInfo' >{$more_info}</div>\n";
-		}
-	}
-
-	// -------------------------------------------------------------------------------------
-	//
-	// Item-specific information
-	//
+		// -------------------------------------------------------------------------------------
+		//
+		// Item-specific information
+		//
 		//
 		// Output info for related items
 		//
@@ -1707,7 +1789,7 @@ jQuery(document).ready(function() {
 </script>\n";
 			}
 		}
-
+//$po_request, $ps_content, $ps_classname, $ps_table, $pn_id, $pa_additional_parameters=null, $pa_attributes=null, $pa_options=null)
 		//
 		// Output related counts
 		//
@@ -1719,16 +1801,32 @@ jQuery(document).ready(function() {
 					if(sizeof($show_counts_config['types']) > 0) {
 						foreach($show_counts_config['types'] as $type_id => $type_info) {
 							if(($count = (int)$t_item->getRelatedItems($show_counts_config['table'], ['returnAs' => 'count', 'limit' => 100000, 'restrictToTypes' => [$type_id]])) > 0) {
-								$links[$show_counts_config['table'].'/'.$type_info['idno']] = caSearchLink($view->request, _t('%1 related %2', $count, ($count === 1) ? $type_info['name_singular'] : $type_info['name_plural']), '', $show_counts_config['table'], $t_item->primaryKey(true).":".$t_item->getPrimaryKey(), ['type_id' => $type_id]);
+								$label = _t('%1 related %2', $count, ($count === 1) ? $type_info['name_singular'] : $type_info['name_plural']);
+								if($count === 1) {
+									if(is_array($ids = $t_item->get($show_counts_config['table'].'.related.'.Datamodel::primaryKey($show_counts_config['table']), ['returnAsArray' => true, 'restrictToTypes' => [$type_id]])) && sizeof($ids)) {
+										$links[$show_counts_config['table'].'/'.$type_info['idno']] = caEditorLink($view->request, $label, '', $show_counts_config['table'], $ids[0]);
+									}
+								} else {
+									$links[$show_counts_config['table'].'/'.$type_info['idno']] = caSearchLink($view->request, $label, '', $show_counts_config['table'], $t_item->primaryKey(true).":".$t_item->getPrimaryKey(), ['type_id' => $type_id]);
+								}
 							}
 						}
 					} elseif (($count = (int)$t_item->getRelatedItems($show_counts_config['table'], ['returnAs' => 'count', 'limit' => 100000])) > 0) {
-						$links[$show_counts_config['table']] = caSearchLink($view->request, _t('%1 related %2', $count, Datamodel::getTableProperty($show_counts_config['table'], ($count === 1) ? 'NAME_SINGULAR' : 'NAME_PLURAL')), '', $show_counts_config['table'], $t_item->primaryKey(true).":".$t_item->getPrimaryKey());
+						$label = _t('%1 related %2', $count, Datamodel::getTableProperty($show_counts_config['table'], ($count === 1) ? 'NAME_SINGULAR' : 'NAME_PLURAL'));
+						if($count === 1) {
+							if(is_array($ids = $t_item->get($show_counts_config['table'].'.related.'.Datamodel::primaryKey($show_counts_config['table']), ['returnAsArray' => true])) && sizeof($ids)) {
+								$links[$show_counts_config['table'].'/'.$type_info['idno']] = caEditorLink($view->request, $label, '', $show_counts_config['table'], $ids[0]);
+							}
+						} else {
+							$links[$show_counts_config['table']] = caSearchLink($view->request, $label, '', $show_counts_config['table'], $t_item->primaryKey(true).":".$t_item->getPrimaryKey());
+						}
 					}
-				} 
+				}
 			}
-			ksort($links, SORT_NATURAL|SORT_FLAG_CASE);
-			$buf .= join("<br/>\n", $links);
+			if(sizeof($links) > 0) {
+				ksort($links, SORT_NATURAL|SORT_FLAG_CASE);
+				$buf .= '<br>'.join("<br>\n", $links);
+			}
 		}
 
 		//
@@ -1878,17 +1976,17 @@ jQuery(document).ready(function() {
 		//
 		if (($table_name === 'ca_lists') && $t_item->getPrimaryKey()) {
 			$buf .= "<strong>"._t("Number of items")."</strong>: ".$t_item->numItemsInList()."<br/>\n";
-				$t_list_item = new ca_list_items();
-				$t_list_item->load(array('list_id' => $t_item->getPrimaryKey(), 'parent_id' => null));
-				$vs_type_list = $t_list_item->getTypeListAsHTMLFormElement('type_id', array('style' => 'width: 90px; font-size: 9px;'), array('access' => __CA_BUNDLE_ACCESS_EDIT__));
+			$t_list_item = new ca_list_items();
+			$t_list_item->load(array('list_id' => $t_item->getPrimaryKey(), 'parent_id' => null));
+			$vs_type_list = $t_list_item->getTypeListAsHTMLFormElement('type_id', array('style' => 'width: 90px; font-size: 9px;'), array('access' => __CA_BUNDLE_ACCESS_EDIT__));
 
-				if ($vs_type_list) {
-					$buf .= '<div style="border-top: 1px solid #aaaaaa; margin-top: 5px; font-size: 10px;">';
-					$buf .= caFormTag($view->request, 'Edit', 'NewChildForm', 'administrate/setup/list_item_editor/ListItemEditor', 'post', 'multipart/form-data', '_top', array('noCSRFToken' => false, 'disableUnsavedChangesWarning' => true));
-					$buf .= _t('Add a %1 to this list', $vs_type_list).caHTMLHiddenInput($t_list_item->primaryKey(), array('value' => '0')).caHTMLHiddenInput('parent_id', array('value' => $t_list_item->getPrimaryKey()));
-					$buf .= caFormSubmitLink($view->request, caNavIcon(__CA_NAV_ICON_ADD__, '16px'), '', 'NewChildForm', null, ['aria-label' => _t('Add a %1 to this list', $vs_type_list)]);
-					$buf .= "</form></div>\n";
-				}
+			if ($vs_type_list) {
+				$buf .= '<div style="border-top: 1px solid #aaaaaa; margin-top: 5px; font-size: 10px;">';
+				$buf .= caFormTag($view->request, 'Edit', 'NewChildForm', 'administrate/setup/list_item_editor/ListItemEditor', 'post', 'multipart/form-data', '_top', array('noCSRFToken' => false, 'disableUnsavedChangesWarning' => true));
+				$buf .= _t('Add a %1 to this list', $vs_type_list).caHTMLHiddenInput($t_list_item->primaryKey(), array('value' => '0')).caHTMLHiddenInput('parent_id', array('value' => $t_list_item->getPrimaryKey()));
+				$buf .= caFormSubmitLink($view->request, caNavIcon(__CA_NAV_ICON_ADD__, '16px'), '', 'NewChildForm', null, ['aria-label' => _t('Add a %1 to this list', $vs_type_list)]);
+				$buf .= "</form></div>\n";
+			}
 		}
 
 		//
@@ -2053,71 +2151,71 @@ jQuery(document).ready(function() {
 				}
 			}
 		}
-	// -------------------------------------------------------------------------------------
-	// Export
+		// -------------------------------------------------------------------------------------
+		// Export
 
 
-	if ($t_item->getPrimaryKey() && $view->request->config->get($table_name.'_show_add_child_control_in_inspector')) {
-		$show_add_child_control = true;
-		if (is_array($va_restrict_add_child_control_to_types = $view->request->config->getList($table_name.'_restrict_child_control_in_inspector_to_types')) && sizeof($va_restrict_add_child_control_to_types)) {
-			$t_type_instance = $t_item->getTypeInstance();
-			if (!in_array($t_type_instance->get('idno'), $va_restrict_add_child_control_to_types) && !in_array($t_type_instance->getPrimaryKey(), $va_restrict_add_child_control_to_types)) {
-				$show_add_child_control = false;
+		if ($t_item->getPrimaryKey() && $view->request->config->get($table_name.'_show_add_child_control_in_inspector')) {
+			$show_add_child_control = true;
+			if (is_array($va_restrict_add_child_control_to_types = $view->request->config->getList($table_name.'_restrict_child_control_in_inspector_to_types')) && sizeof($va_restrict_add_child_control_to_types)) {
+				$t_type_instance = $t_item->getTypeInstance();
+				if (!in_array($t_type_instance->get('idno'), $va_restrict_add_child_control_to_types) && !in_array($t_type_instance->getPrimaryKey(), $va_restrict_add_child_control_to_types)) {
+					$show_add_child_control = false;
+				}
 			}
 		}
-	}
 
-	if($view->request->user->canDoAction('can_export_'.$table_name) && $t_item->getPrimaryKey()) {
-		if (ca_data_exporters::getExporters($t_item->tableNum(), ['countOnly' => true]) > 0) {
-			$buf .= '<div style="border-top: 1px solid #aaaaaa; margin-top: 5px; font-size: 10px; text-align: right;" id="caExportItemButton">';
+		if($view->request->user->canDoAction('can_export_'.$table_name) && $t_item->getPrimaryKey()) {
+			if (ca_data_exporters::getExporters($t_item->tableNum(), ['countOnly' => true]) > 0) {
+				$buf .= '<div style="border-top: 1px solid #aaaaaa; margin-top: 5px; font-size: 10px; text-align: right;" id="caExportItemButton">';
 
-			$buf .= _t('Export data')." ";
-			$buf .= "<a class='button' onclick='jQuery(\"#exporterFormList\").show();' style='text-align:right;' href='#'>".caNavIcon(__CA_NAV_ICON_EXPORT_SMALL__, '16px')."</a>";
+				$buf .= _t('Export data')." ";
+				$buf .= "<a class='button' onclick='jQuery(\"#exporterFormList\").show();' style='text-align:right;' href='#'>".caNavIcon(__CA_NAV_ICON_EXPORT_SMALL__, '16px')."</a>";
 
 
-			$buf .= caFormTag($view->request, 'ExportSingleData', 'caExportForm', 'manage/MetadataExport', 'post', 'multipart/form-data', '_top', array('disableUnsavedChangesWarning' => true));
-			$buf .= "<div id='exporterFormList'>";
-			$buf .= ca_data_exporters::getExporterListAsHTMLFormElement('exporter_id', $t_item->tableNum(), array('id' => 'caExporterList'), array('width' => '120px', 'recordType' => $t_item->getTypeCode(), 'value' => Session::getVar('exporter_id')));
-			$buf .= caHTMLHiddenInput('item_id', array('value' => $t_item->getPrimaryKey()));
-			$buf .= caFormSubmitLink($view->request, _t('Export')." &rsaquo;", "button", "caExportForm", null, ['aria-label' => _t('Export data')]);
-			$buf .= "</div>\n";
-			$buf .= "</form>";
+				$buf .= caFormTag($view->request, 'ExportSingleData', 'caExportForm', 'manage/MetadataExport', 'post', 'multipart/form-data', '_top', array('disableUnsavedChangesWarning' => true));
+				$buf .= "<div id='exporterFormList'>";
+				$buf .= ca_data_exporters::getExporterListAsHTMLFormElement('exporter_id', $t_item->tableNum(), array('id' => 'caExporterList'), array('width' => '120px', 'recordType' => $t_item->getTypeCode(), 'value' => Session::getVar('exporter_id')));
+				$buf .= caHTMLHiddenInput('item_id', array('value' => $t_item->getPrimaryKey()));
+				$buf .= caFormSubmitLink($view->request, _t('Export')." &rsaquo;", "button", "caExportForm", null, ['aria-label' => _t('Export data')]);
+				$buf .= "</div>\n";
+				$buf .= "</form>";
 
-			$buf .= "</div>";
+				$buf .= "</div>";
 
-			$buf .= "<script type='text/javascript'>";
-			$buf .= "jQuery(document).ready(function() {";
-			$buf .= "jQuery(\"#exporterFormList\").hide();";
-			$buf .= "});";
-			$buf .= "</script>";
+				$buf .= "<script type='text/javascript'>";
+				$buf .= "jQuery(document).ready(function() {";
+				$buf .= "jQuery(\"#exporterFormList\").hide();";
+				$buf .= "});";
+				$buf .= "</script>";
+			}
+
+			require_once(__CA_LIB_DIR__."/ExternalExportManager.php");
+			if (ExternalExportManager::getTargets(['countOnly' => true, 'table' => $t_item->tableNum(), 'restrictToTypes' => [$t_item->getTypeCode()]]) > 0) {
+				$buf .= '<div style="border-top: 1px solid #aaaaaa; margin-top: 5px; font-size: 10px; text-align: right;" id="caExternalExportItemButton">';
+				$buf .= _t('Export to external repository')." ";
+				$buf .= "<a class='button' onclick='jQuery(\"#externalExporterFormList\").show();' style='text-align:right;' href='#'>".caNavIcon(__CA_NAV_ICON_EXPORT_SMALL__, '16px')."</a>";
+
+				$buf .= caFormTag($view->request, 'ExternalExportSingle', 'caExternalExportForm', 'manage/MetadataExport', 'post', 'multipart/form-data', '_top', array('disableUnsavedChangesWarning' => true));
+				$buf .= "<div id='externalExporterFormList'>";
+				$buf .= ExternalExportManager::getTargetListAsHTMLFormElement('target', $t_item->tableNum(), array('id' => 'caExternalExporterList'), array('width' => '120px', 'restrictToTypes' => [$t_item->getTypeCode()]));
+				$buf .= caHTMLHiddenInput('item_id', array('value' => $t_item->getPrimaryKey()));
+				$buf .= caFormSubmitLink($view->request, _t('Export')." &rsaquo;", "button", "caExternalExportForm", null, ['aria-label' => _t('Export to external repository')]);
+				$buf .= "</div>\n";
+				$buf .= "</form>";
+				$buf .= "</div>";
+
+				$buf .= "<script type='text/javascript'>";
+				$buf .= "jQuery(document).ready(function() {";
+				$buf .= "jQuery(\"#externalExporterFormList\").hide();";
+				$buf .= "});";
+				$buf .= "</script>";
+			}
 		}
 
-		require_once(__CA_LIB_DIR__."/ExternalExportManager.php");
-		if (ExternalExportManager::getTargets(['countOnly' => true, 'table' => $t_item->tableNum(), 'restrictToTypes' => [$t_item->getTypeCode()]]) > 0) {
-			$buf .= '<div style="border-top: 1px solid #aaaaaa; margin-top: 5px; font-size: 10px; text-align: right;" id="caExternalExportItemButton">';
-			$buf .= _t('Export to external repository')." ";
-			$buf .= "<a class='button' onclick='jQuery(\"#externalExporterFormList\").show();' style='text-align:right;' href='#'>".caNavIcon(__CA_NAV_ICON_EXPORT_SMALL__, '16px')."</a>";
+		$buf .= "</div></h4>\n";
 
-			$buf .= caFormTag($view->request, 'ExternalExportSingle', 'caExternalExportForm', 'manage/MetadataExport', 'post', 'multipart/form-data', '_top', array('disableUnsavedChangesWarning' => true));
-			$buf .= "<div id='externalExporterFormList'>";
-			$buf .= ExternalExportManager::getTargetListAsHTMLFormElement('target', $t_item->tableNum(), array('id' => 'caExternalExporterList'), array('width' => '120px', 'restrictToTypes' => [$t_item->getTypeCode()]));
-			$buf .= caHTMLHiddenInput('item_id', array('value' => $t_item->getPrimaryKey()));
-			$buf .= caFormSubmitLink($view->request, _t('Export')." &rsaquo;", "button", "caExternalExportForm", null, ['aria-label' => _t('Export to external repository')]);
-			$buf .= "</div>\n";
-			$buf .= "</form>";
-			$buf .= "</div>";
-
-			$buf .= "<script type='text/javascript'>";
-			$buf .= "jQuery(document).ready(function() {";
-			$buf .= "jQuery(\"#externalExporterFormList\").hide();";
-			$buf .= "});";
-			$buf .= "</script>";
-		}
-	}
-	
-	$buf .= "</div></h4>\n";
-
-	$buf .= "<script type='text/javascript'>
+		$buf .= "<script type='text/javascript'>
 		var inspectorCookieJar = jQuery.cookieJar('caCookieJar');";
 		if($t_item->getPrimaryKey()) {
 			if ($more_info) {
@@ -2166,7 +2264,7 @@ jQuery(document).ready(function() {
 
 		$buf .= "</script>\n";
 	}
-	
+
 	// Search results debug
 	if($view->request->user->getPreference('show_search_result_desc') === 'show') {
 		$result_desc = $o_result_context->getResultDesc() ?? null;
@@ -2198,7 +2296,7 @@ jQuery(document).ready(function() {
 function caParseTableTypesFromSpecification(string $table, string $spec, ?array $options=null) : ?array {
 	$config = Configuration::load();
 	$tmp = explode('/', $spec);
-	
+
 	$rel_table = $types = null;
 	switch(sizeof($tmp)) {
 		case 1:
@@ -2210,15 +2308,15 @@ function caParseTableTypesFromSpecification(string $table, string $spec, ?array 
 			$types = preg_split('![;,]+!', $tmp[1]);
 			break;
 	}
-	
+
 	if(!($t_rel_instance = Datamodel::getInstance($rel_table, true))) {
 		return null;
 	}
 	$by_type = (bool)$config->get($rel_table.'_breakout_find_by_type_in_menu');
 	$dont_expand_hierarchically = $config->getList($rel_table.'_find_dont_expand_hierarchically') ?? [];
-	
+
 	if($by_type && !$types) { $types = ['*']; }
-	
+
 	$types_proc = [];
 	if(is_array($types)) {
 		$type_list = $t_rel_instance->getTypeList();
@@ -2252,11 +2350,63 @@ function caEditorACLEditor(View $view, BaseModel $t_instance, ?array $options=nu
 	$o_view = new View($view->request, "{$view_path}/bundles/");
 
 	$o_view->setVar('t_instance', $t_instance);
-	
+
 	// Get inheritance usage stats
 	$o_view->setVar('statistics', ca_acl::getStatisticsForRow($t_instance, $t_instance->getPrimaryKey()));
-	
+
+	$config = $t_instance->getAppConfig();
+
+	// Get inheritance usage stats
+	$o_view->setVar('statistics', ca_acl::getStatisticsForRow($t_instance, $t_instance->getPrimaryKey()));
+	$o_view->setVar('allow_rep_access_inheritance', $z=$config->get('ca_object_representations_allow_access_inheritance'));
+
+
+	$o_view->setVar('acl_enabled', caACLIsEnabled($t_instance));
+	$o_view->setVar('pawtucket_only_acl_enabled', caACLIsEnabled($t_instance, ['forPawtucket' => true]));
+
+	$o_view->setVar('pawtucket_only_acl_separate_inheritance_controls', ($config->get('pawtucket_only_acl_separate_inheritance_controls') || $config->get("{tablename}_pawtucket_only_acl_separate_inheritance_controls")));
+	$o_view->setVar('show_public_access_controls', ($config->get('acl_show_public_access_controls') || $config->get("{$tablename}_acl_show_public_access_controls")));
+	$o_view->setVar('show_public_access_counts', ($config->get('acl_show_public_access_counts') || $config->get("{$tablename}_acl_show_public_access_counts")));
+
+	$o_view->setVar('typename', mb_strtolower($t_instance->getTypeName(null, ['useSingular' => true])));
+
 	return $o_view->render('ca_acl_access.php');
+}
+# ------------------------------------------------------------------------------------------------
+/**
+ * Generates access control list (ACL) editor for batch editor
+ *
+ * @param View $view Inspector view object
+ * @param RecordSelection $rs
+ * @param array $options None implemented yet
+ *
+ * @return string HTML implementing the inspector
+ */
+function caBatchEditorACLEditor(View $view, RecordSelection $rs, ?array $options=null) : ?string {
+	$view_path = (isset($options['viewPath']) && $options['viewPath']) ? $options['viewPath'] : $view->request->getViewsDirectoryPath();
+	$o_view = new View($view->request, "{$view_path}/bundles/");
+
+	$o_view->setVar('rs', $rs);
+	$o_view->assignVars($view->getAllVars());	// copy vars from parent view
+
+	// Get inheritance usage stats
+	$o_view->setVar('statistics', ca_acl::getStatisticsForBatch($rs));
+
+	$t_instance = Datamodel::getInstance($rs->tableName());
+	$config = $t_instance->getAppConfig();
+
+	// Get inheritance usage stats
+	$o_view->setVar('allow_rep_access_inheritance', $config->get('ca_object_representations_allow_access_inheritance'));
+
+	$o_view->setVar('acl_enabled', caACLIsEnabled($t_instance));
+	$o_view->setVar('pawtucket_only_acl_enabled', caACLIsEnabled($t_instance, ['forPawtucket' => true]));
+
+	$o_view->setVar('pawtucket_only_acl_separate_inheritance_controls', ($config->get('pawtucket_only_acl_separate_inheritance_controls') || $config->get("{tablename}_pawtucket_only_acl_separate_inheritance_controls")));
+	$o_view->setVar('show_public_access_controls', ($config->get('acl_show_public_access_controls') || $config->get("{$tablename}_acl_show_public_access_controls")));
+
+	$o_view->setVar('typename', mb_strtolower($t_instance->getTypeName(null, ['useSingular' => true])));
+
+	return $o_view->render('ca_acl_batch_access.php');
 }
 # ------------------------------------------------------------------------------------------------
 /**
@@ -2278,7 +2428,7 @@ function caBatchEditorInspector(View $po_view, ?array $pa_options=null) : ?strin
 
 	$o_result_context		= $po_view->getVar('result_context');
 	$t_ui 					= $po_view->getVar('t_ui');
-	
+
 	$vs_buf = '<h3 class="nextPrevious"><span class="resultCount" style="padding-top:10px;">'.$rs->getResultsLink($po_view->request)."</span></h3>\n";
 
 	$vs_color = $vs_type_name = null;
@@ -2292,7 +2442,7 @@ function caBatchEditorInspector(View $po_view, ?array $pa_options=null) : ?strin
 	if (!$vs_color) { $vs_color = "444444"; }
 
 	$vs_buf .= "<h4><div id='caColorbox' style='border: 6px solid #{$vs_color}; padding-bottom:15px;'>\n";
-	
+
 	$vn_item_count = $rs->getItemCount(['user_id' => $po_view->request->getUserID()]);
 	$vs_item_name = ($vn_item_count == 1) ? $t_item->getProperty("NAME_SINGULAR"): $t_item->getProperty("NAME_PLURAL");
 
@@ -2322,7 +2472,7 @@ function caBatchEditorInspector(View $po_view, ?array $pa_options=null) : ?strin
 
 		$vs_buf .= "<div class='button' style='text-align:right;'><a href='#' id='inspectorMoreInfo'>"._t("More options")."</a> &rsaquo;</div>
 			<div id='inspectorInfo' class='setDelete'>";
-		$vs_buf .= caNavLink($po_view->request, 
+		$vs_buf .= caNavLink($po_view->request,
 			caNavIcon(__CA_NAV_ICON_NUKE__, '24px', array('style' => 'margin-top:7px; vertical-align: text-bottom;'))." "._t("Delete <strong><em>all</em></strong> records in set")
 			, null, 'batch', 'Editor', 'Delete', array('id' => $rs->ID())
 		);
@@ -2409,8 +2559,8 @@ function caBatchMetadataExportInspector($po_view) {
 }
 # ------------------------------------------------------------------------------------------------
 /**
-  *
-  */
+ *
+ */
 function caTableIsActive($pm_table) {
 	$t_instance = is_numeric($pm_table) ? Datamodel::getInstanceByTableNum($pm_table, true) : Datamodel::getInstanceByTableName($pm_table, true);
 	if (!$t_instance) { return null; }
@@ -2435,24 +2585,24 @@ function caTableIsActive($pm_table) {
 				if ((int)($o_config->get($vs_table_name.'_disable'))) { return false; }
 				break;
 		}
-		
+
 	}
 
 	return true;
 }
 # ------------------------------------------------------------------------------------------------
 /**
-  *
-  */
+ *
+ */
 function caFilterTableList($pa_tables, $pa_options=null) {
 	$o_config = Configuration::load();
-	
+
 	// allow ca_object_representations by default as it's always active as object media, even when
 	// disabled as a top-level record type
 	if(!is_array($force_table_nums = caGetOption('alwaysAllowTableNums', $pa_options, [56]))) {
 		$force_table_nums = [];
 	}
-	
+
 	// assume table display names (*not actual database table names*) are keys and table_nums are values
 	$va_filtered_tables = array();
 	foreach($pa_tables as $vs_display_name => $vn_table_num) {
@@ -2479,13 +2629,13 @@ function caGetTableDisplayName($pm_table_name_or_num, $pb_use_plural=true) {
 	switch($vs_table) {
 		case 'ca_occurrences':
 			$t_occ = new ca_occurrences();
-				$va_types = $t_occ->getTypeList();
-				$va_type_labels = array();
-				foreach($va_types as $vn_item_id => $va_type_info) {
-					$va_type_labels[] = $va_type_info[($pb_use_plural ? 'name_plural' : 'name_singular')];
-				}
+			$va_types = $t_occ->getTypeList();
+			$va_type_labels = array();
+			foreach($va_types as $vn_item_id => $va_type_info) {
+				$va_type_labels[] = $va_type_info[($pb_use_plural ? 'name_plural' : 'name_singular')];
+			}
 
-				return join('/', $va_type_labels);
+			return join('/', $va_type_labels);
 			break;
 		default:
 			if($t_instance = Datamodel::getInstanceByTableName($vs_table, true)) {
@@ -2506,7 +2656,7 @@ function caGetTableDisplayName($pm_table_name_or_num, $pb_use_plural=true) {
  */
 function caGetMediaDisplayConfig() {
 	$o_config = Configuration::load();
-	return Configuration::load(__CA_APP_DIR__.'/conf/media_display.conf');
+	return Configuration::load('media_display.conf');
 }
 # ------------------------------------------------------------------------------------------------
 /**
@@ -2616,7 +2766,7 @@ function caGetTemplateTags($ps_template, $pa_options=null) {
 	if(!strlen($ps_template)) { return []; }
 	$key = caMakeCacheKeyFromOptions($pa_options ?? [], $ps_template);
 	if(MemoryCache::contains($key, 'DisplayTemplateParserUtils')) { return MemoryCache::fetch($key, 'DisplayTemplateParserUtils'); }
-	
+
 	$va_tags = caExtractTagsFromTemplate($ps_template, $pa_options);
 
 	if (caGetOption('firstPartOnly', $pa_options, false)) {
@@ -2659,10 +2809,10 @@ function caGetTemplateTags($ps_template, $pa_options=null) {
 function caProcessTemplate($ps_template, $pa_values, $pa_options=null) {
 	$key = caMakeCacheKeyFromOptions(['options' => $pa_options, 'values' => $pa_values], $ps_template);
 	if(MemoryCache::contains($key, 'DisplayTemplateParserUtils')) { return MemoryCache::fetch($key, 'DisplayTemplateParserUtils'); }
-	
+
 	$ret = DisplayTemplateParser::processTemplate($ps_template, $pa_values, $pa_options);
 	MemoryCache::save($key, $ret, 'DisplayTemplateParserUtils');
-	
+
 	return $ret;
 }
 # ------------------------------------------------------------------------------------------------
@@ -2687,7 +2837,7 @@ function caProcessTemplate($ps_template, $pa_values, $pa_options=null) {
 function caProcessTemplateTagDirectives($ps_value, $pa_directives, $pa_options=null) {
 	global $g_ui_locale;
 	if (!is_array($pa_directives) || !sizeof($pa_directives)) { return $ps_value; }
-	
+
 	$key = caMakeCacheKeyFromOptions(['options' => $pa_options, 'directives' => $pa_directives], $ps_value);
 	if(MemoryCache::contains($key, 'DisplayTemplateParserUtils')) { return MemoryCache::fetch($key, 'DisplayTemplateParserUtils'); }
 
@@ -2695,7 +2845,7 @@ function caProcessTemplateTagDirectives($ps_value, $pa_directives, $pa_options=n
 	$force_english_units = caGetOption('forceEnglishUnits', $pa_options, null, ['validValues' => ['ft', 'in']]);
 	$force_metric_units = caGetOption('forceMetricUnits', $pa_options, null, ['validValues' => ['m', 'cm', 'mm']]);
 
-	$o_dimensions_config = Configuration::load(__CA_APP_DIR__."/conf/dimensions.conf");
+	$o_dimensions_config = Configuration::load('dimensions.conf');
 	$va_add_periods_list = $o_dimensions_config->get('add_period_after_units');
 
 	$vn_precision = ini_get('precision');
@@ -2779,9 +2929,18 @@ function caProcessTemplateTagDirectives($ps_value, $pa_directives, $pa_options=n
 							break;
 					}
 
+					if(preg_match("!\.[0]+[ ]+!", $vs_measure_conv)) { // remove trailing zero decimals
+						$vs_measure_conv = preg_replace("!\.[0]+[ ]+!", " ", $vs_measure_conv);
+					}
+
 					if ($vs_measure_conv) {
 						if ($pb_omit_units) { $vs_measure_conv = trim(preg_replace("![^\d\-\.\/ ]+!", "", $vs_measure_conv)); }
 						$ps_value = "{$vs_measure_conv}";
+					}
+					if(is_array($pa_options['displayUnits'])) {
+						foreach($pa_options['displayUnits'] as $b => $a) {
+							$ps_value = preg_replace("!".preg_quote($b, '!')."\.*$!u", $a, $ps_value);
+						}
 					}
 				} catch (Exception $e) {
 					// noop
@@ -2826,12 +2985,14 @@ function caProcessTemplateTagDirectives($ps_value, $pa_directives, $pa_options=n
 				break;
 			case 'TRUNCATE':
 				$ellipsis = ((bool)$va_tmp[2]);
-				if((int)$va_tmp[1] > 0) { 
+				if((int)$va_tmp[1] > 0) {
 					$ellipsis = $ellipsis && (mb_strlen($ps_value) > (int)$va_tmp[1]);
-					$ps_value = mb_substr($ps_value, 0, (int)$va_tmp[1]); 
+					$ps_value = mb_substr($ps_value, 0, (int)$va_tmp[1]);
 					if($ellipsis) { $ps_value .= '...'; }
 				}
-				
+				break;
+			case 'STRIPEXTENSION':
+				$ps_value = preg_replace("!\.[A-Z0-9]+$!i", "", $ps_value);
 				break;
 		}
 	}
@@ -2907,7 +3068,7 @@ function caGetRelationDisplayString($po_request, $ps_table, $pa_attributes=null,
 			return "{$vs_reltype_disp} {$vs_display}";
 			break;
 		case 'none':
-			return "{$vs_display}";
+			return "{$vs_display} <input type='hidden' name='{$ps_prefix}_type_id{n}' id='{$ps_prefix}_type_id{n}' value='{type_id}'/>";
 			break;
 		default:
 		case 'right':
@@ -2920,7 +3081,7 @@ function caGetRelationDisplayString($po_request, $ps_table, $pa_attributes=null,
  * Determines if template includes link tags (<l>).
  *
  * @param string $template
- 
+
  * @return bool
  */
 function caTemplateHasLinks($template) {
@@ -3126,7 +3287,7 @@ function caGetDateRangeForCalendar($pa_historic_timestamps, $pa_options=null) {
 function caGetRepresentationDimensionsForDisplay($po_rep, $ps_version, $pa_options=null) {
 	$va_tmp = $po_rep->getMediaInfo('media', $ps_version);
 	$va_dimensions = array();
-		if (isset($va_tmp['WIDTH']) && isset($va_tmp['HEIGHT'])) {
+	if (isset($va_tmp['WIDTH']) && isset($va_tmp['HEIGHT'])) {
 		if (($vn_w = $va_tmp['WIDTH']) && ($vn_h = $va_tmp['HEIGHT'])) {
 			$va_dimensions[] = $va_tmp['WIDTH'].'p x '.$va_tmp['HEIGHT'].'p';
 		}
@@ -3203,8 +3364,8 @@ function caFormatFileSize($pn_bytes) {
  *		inlineCreateQuery =
  *		inlineCreateMessageDoesNotExist =
  *		template =
- *		relatedItems = 
- *		sortOrder = 
+ *		relatedItems =
+ *		sortOrder =
  *		self_id = ID of record being related to when relationship is to self (Eg. object-object). This id will be omitted from returned items.
  *		primaryIDs = row_ids for primary rows in related table, keyed by table name; when resolving ambiguous relationships the row_ids will be excluded from consideration. This option is rarely used and exists primarily to take care of a single
  *						edge case: you are processing a template relative to a self-relationship such as ca_entities_x_entities that includes references to the subject table (ca_entities, in the case of ca_entities_x_entities). There are
@@ -3237,11 +3398,20 @@ function caProcessRelationshipLookupLabel($qr_rel_items, $pt_rel, $pa_options=nu
 
 	$va_exclude = 								caGetOption('exclude', $pa_options, array(), array('castTo' => 'array'));
 	$po_request = 								caGetOption('request', $pa_options, null);
+
+	$always_show_quickadd = 					(bool)$o_config->get(["{$vs_rel_table}_always_include_quickadd_option", 'always_include_quickadd_option']);
+
 	if(!$po_request) { global $g_request; $po_request = $g_request; }
 
 	if($self_id) { $va_exclude[] = $self_id; }
 
-	if (!is_array($va_display_format = $o_config->getList("{$vs_rel_table}_lookup_settings"))) { $va_display_format = ['^label']; }
+	if (!is_array($va_display_format = $o_config->get("{$vs_rel_table}_lookup_settings"))) {
+		if($va_display_format) {
+			$va_display_format = [$va_display_format];
+		} else {
+			$va_display_format = ['^label'];
+		}
+	}
 	if (!($vs_display_delimiter = $o_config->get("{$vs_rel_table}_lookup_delimiter"))) { $vs_display_delimiter = ''; }
 	if (!$vs_template) { $vs_template = join($vs_display_delimiter, $va_display_format); }
 
@@ -3264,10 +3434,8 @@ function caProcessRelationshipLookupLabel($qr_rel_items, $pt_rel, $pa_options=nu
 			if ($ps_inline_create_does_not_exist_message) {
 				$vb_include_inline_add_does_not_exist_message = true;
 				$vb_include_inline_add_message = false;
-			} else {
-				if ($ps_empty_result_message) {
-					$vb_include_empty_result_message = true;
-				}
+			} elseif ($ps_empty_result_message) {
+				$vb_include_empty_result_message = true;
 			}
 		} else {
 			$vs_table = 	$qr_rel_items->tableName();
@@ -3367,7 +3535,7 @@ function caProcessRelationshipLookupLabel($qr_rel_items, $pt_rel, $pa_options=nu
 		$va_items = $va_items_sorted;
 	}
 
-	foreach ($va_items as $va_item) {
+	foreach($va_items as $va_item) {
 		$vn_id = $va_item[$vs_rel_pk];
 		if(in_array($vn_id, $va_exclude)) { continue; }
 
@@ -3394,7 +3562,13 @@ function caProcessRelationshipLookupLabel($qr_rel_items, $pt_rel, $pa_options=nu
 		}
 
 		$vs_display_lc = mb_strtolower($vs_display);
-		if (($vs_display_lc == $ps_inline_create_query_lc) || (isset($va_item['label']) && ($va_item['label'] == $ps_inline_create_query_lc))) {
+		if (
+			(
+				($vs_display_lc == $ps_inline_create_query_lc) ||
+				(isset($va_item['label']) && ($va_item['label'] == $ps_inline_create_query_lc))
+			) &&
+			!$always_show_quickadd
+		) {
 			$vb_include_inline_add_message = false;
 		}
 
@@ -3409,7 +3583,7 @@ function caProcessRelationshipLookupLabel($qr_rel_items, $pt_rel, $pa_options=nu
 			$va_item['relation_id'] = $va_item[$vs_rel_pk] ?? null;
 		}
 		$va_item['relation_id'] = (int)$va_item['relation_id'] ;
-		
+
 		$va_initial_values[$va_item['relation_id']] = array_merge(
 			$va_item,
 			array(
@@ -3419,22 +3593,22 @@ function caProcessRelationshipLookupLabel($qr_rel_items, $pt_rel, $pa_options=nu
 	}
 
 	if($vb_include_inline_add_message && $ps_inline_create_message) {
-		array_unshift($va_initial_values, 
-				array(
-					'label' => $ps_inline_create_message,
-					'id' => 0,
-					$vs_rel_pk => 0,
-					'_query' => $ps_inline_create_query
-				)
+		array_unshift($va_initial_values,
+			array(
+				'label' => $ps_inline_create_message,
+				'id' => 0,
+				$vs_rel_pk => 0,
+				'_query' => $ps_inline_create_query
+			)
 		);
 	} elseif ($vb_include_inline_add_does_not_exist_message && $ps_inline_create_does_not_exist_message) {
 		array_unshift($va_initial_values,
-				array(
-					'label' => $ps_inline_create_does_not_exist_message,
-					'id' => 0,
-					$vs_rel_pk => 0,
-					'_query' => $ps_inline_create_query
-				)
+			array(
+				'label' => $ps_inline_create_does_not_exist_message,
+				'id' => 0,
+				$vs_rel_pk => 0,
+				'_query' => $ps_inline_create_query
+			)
 		);
 	} elseif ($vb_include_empty_result_message) {
 		array_unshift($va_initial_values,
@@ -3654,7 +3828,11 @@ function caGetBundleDisplayTemplate($pt_subject, $ps_related_table, $pa_bundle_s
 	// If no display_template set try to get a default out of the app.conf file
 	if (!$vs_template) {
 		if(!trim($vs_template = $pt_subject->getAppConfig()->get("{$ps_related_table}_default_editor_display_template"))) {	// use explicit setting
-			if (is_array($va_lookup_settings = $pt_subject->getAppConfig()->getList("{$ps_related_table}_lookup_settings"))) {	// fall back to derive from lookup setting
+			$va_lookup_settings = $pt_subject->getAppConfig()->get("{$ps_related_table}_lookup_settings");
+			if($va_lookup_settings && !is_array($va_lookup_settings)) {
+				$va_lookup_settings = [$va_lookup_settings];
+			}
+			if (is_array($va_lookup_settings)) {	// fall back to derive from lookup setting
 				if (!($vs_lookup_delimiter = $pt_subject->getAppConfig()->get("{$ps_related_table}_lookup_delimiter"))) { $vs_lookup_delimiter = ''; }
 				$vs_template = join($vs_lookup_delimiter, $va_lookup_settings);
 			}
@@ -3671,75 +3849,73 @@ function caGetBundleDisplayTemplate($pt_subject, $ps_related_table, $pa_bundle_s
 /**
  * Generates show/hide control HTML for bundles
  *
- * @param RequestHTTP $po_request
- * @param string $ps_id_prefix
- * @param array $pa_settings bundle placement option array
+ * @param RequestHTTP $request
+ * @param string $id_prefix
+ * @param array $settings bundle placement option array
  * @param bool $pb_has_value
- * @param string $ps_preview_init string to initialize bundle preview content section with
+ * @param string $preview_init string to initialize bundle preview content section with
  *
  * @return string HTML implementing the control
  */
-function caEditorBundleShowHideControl($po_request, $ps_id_prefix, $pa_settings=null, $pb_has_value=false, $ps_preview_init="&nbsp;") {
-	if (caGetOption('dont_allow_bundle_show_hide', $pa_settings, false)) { return ''; }
-	$vs_expand_collapse_value = caGetOption('expand_collapse_value', $pa_settings, 'dont_force');
-	$vs_expand_collapse_no_value = caGetOption('expand_collapse_no_value', $pa_settings, 'dont_force');
-	$vs_expand_collapse = caGetOption('expand_collapse', $pa_settings, false);
+function caEditorBundleShowHideControl($request, $id_prefix, $settings=null, $pb_has_value=false, $preview_init="&nbsp;") {
+	if (caGetOption('dont_allow_bundle_show_hide', $settings, false)) { return ''; }
+	$expand_collapse_value = caGetOption('expand_collapse_value', $settings, 'dont_force');
+	$expand_collapse_no_value = caGetOption('expand_collapse_no_value', $settings, 'dont_force');
+	$expand_collapse = caGetOption('expand_collapse', $settings, false);
 
-
-
-	if(!$vs_expand_collapse) {
-		$vs_expand_collapse = ($pb_has_value ? $vs_expand_collapse_value : $vs_expand_collapse_no_value);
+	if(!$expand_collapse) {
+		$expand_collapse = ($pb_has_value ? $expand_collapse_value : $expand_collapse_no_value);
 	}
 
-	switch(strtolower($vs_expand_collapse)) {
+	switch(strtolower($expand_collapse)) {
 		case 'collapse':
-			$vs_force = 'closed';
+			$force = 'closed';
 			break;
 		case 'expand':
-			$vs_force = 'open';
+			$force = 'open';
 			break;
 		case 'dont_force':
 		default:
-			$vs_force = '';
+			$force = '';
 			break;
 	}
 
-	$ps_preview_id_prefix = preg_replace("/[0-9]+\_rel/", "", $ps_id_prefix);
+	$preview_id_prefix = preg_replace("/[0-9]+\_rel/", "", $id_prefix);
 
-	$vs_buf  = "<span class='bundleContentPreview' id='{$ps_preview_id_prefix}_BundleContentPreview'>{$ps_preview_init}</span>";
-	$vs_buf .= "<span class='iconButton'>";
-	$vs_buf .= "<a href='#' onclick='caBundleVisibilityManager.toggle(\"{$ps_id_prefix}\");  return false;' aria-label='" . _t('Toggle visibility') . "'>".caNavIcon(__CA_NAV_ICON_VISIBILITY_TOGGLE__, '18px', array('id' =>"{$ps_id_prefix}VisToggleButton"))."</a>";
-	$vs_buf .= "</span>\n";
-	$vs_buf .= "<script type='text/javascript'>jQuery(document).ready(function() { caBundleVisibilityManager.registerBundle('{$ps_id_prefix}', '{$vs_force}'); }); </script>";
+	$buf  = "<span class='bundleContentPreview' id='{$preview_id_prefix}_BundleContentPreview'>{$preview_init}</span>";
+	$buf .= "<span class='iconButton'>";
+	$buf .= "<a href='#' onclick='caBundleVisibilityManager.toggle(\"{$id_prefix}\");  return false;' aria-label='" . _t('Toggle visibility') . "'>".caNavIcon(__CA_NAV_ICON_VISIBILITY_TOGGLE__, '18px', array('id' =>"{$id_prefix}VisToggleButton"))."</a>";
+	$buf .= "</span>\n";
+	$buf .= "<script type='text/javascript'>jQuery(document).ready(function() { caBundleVisibilityManager.registerBundle('{$id_prefix}', '{$force}'); }); </script>";
 
-	return $vs_buf;
+	return $buf;
 }
 # ---------------------------------------
 /**
  * Generates metadata dictionary control HTML for bundles
  *
- * @param RequestHTTP $po_request
- * @param string $ps_id_prefix
- * @param array $pa_settings
+ * @param RequestHTTP $request
+ * @param string $id_prefix
+ * @param array $settings
  *
  * @return string HTML implementing the control
  */
-function caEditorBundleMetadataDictionary($po_request, $ps_id_prefix, $pa_settings) {
+function caEditorBundleMetadataDictionary($request, $id_prefix, $settings) {
 	global $g_ui_locale;
 
-	$definition = caGetOption($g_ui_locale, $pa_settings['definition'] ?? null, null);
+	$definition = caGetOption($g_ui_locale, $settings['definition'] ?? null, null);
 	if(is_array($definition)) { $definition = join ("", $definition); }
-	if (!($vs_definition = trim($definition))) { return ''; }
+	if (!($definition = trim($definition))) { return ''; }
 
-	$vs_buf = '';
-	$vs_buf .= "<span class='iconButton'>";
-	$vs_buf .= "<a href='#' class='caMetadataDictionaryDefinitionToggle' onclick='caBundleVisibilityManager.toggleDictionaryEntry(\"{$ps_id_prefix}\");  return false;'>".caNavIcon(__CA_NAV_ICON_INFO__, 1, array('id' => "{$ps_id_prefix}MetadataDictionaryToggleButton"))."</a>";
+	$buf = '';
+	$buf .= "<span class='iconButton'>";
+	$buf .= "<a href='#' class='caMetadataDictionaryDefinitionToggle' onclick='caBundleVisibilityManager.toggleDictionaryEntry(\"{$id_prefix}\");  return false;'>".caNavIcon(__CA_NAV_ICON_INFO__, 1, array('id' => "{$id_prefix}MetadataDictionaryToggleButton"))."</a>";
 
-	$vs_buf .= "<div id='{$ps_id_prefix}DictionaryEntry' class='caMetadataDictionaryDefinition'>{$vs_definition}</div>";
-	$vs_buf .= "<script type='text/javascript'>jQuery(document).ready(function() { caBundleVisibilityManager.registerBundle('{$ps_id_prefix}'); }); </script>";	
-	$vs_buf .= "</span>\n";	
+	$buf .= "<div id='{$id_prefix}DictionaryEntry' class='caMetadataDictionaryDefinition'>{$definition}</div>";
+	$buf .= "<script type='text/javascript'>jQuery(document).ready(function() { caBundleVisibilityManager.registerBundle('{$id_prefix}'); }); </script>";
+	$buf .= "</span>\n";
 
-	return $vs_buf;
+	return $buf;
 }
 # ---------------------------------------
 /**
@@ -3750,7 +3926,7 @@ function caGetDefaultEditorBundleSortConfiguration(string $table, string $relate
 	$default_sorts = $config->getAssoc("{$related_table}_default_bundle_display_sorts");
 
 	$type_specific_sorts = null;
-	
+
 	if(!is_array($default_sorts) || !is_array($default_sort_options = caGetOption('options', $default_sorts, null))) { $default_sort_options = []; }
 	if(is_array($rel_types = caGetOption(['restrict_to_types', 'restrictToTypes'], $settings, null)) && sizeof($rel_types)) {
 		$path = array_keys(Datamodel::getPath($table, $related_table));
@@ -3773,9 +3949,9 @@ function caGetDefaultEditorBundleSortConfiguration(string $table, string $relate
  * @param string $ps_table
  * @param string $ps_related_table
  * @param array $pa_options
- *		sort = 
- *		sortDirection = 
- * 
+ *		sort =
+ *		sortDirection =
+ *
  * @return string HTML implementing the control
  */
 function caEditorBundleSortControls($request, $id_prefix, $table, $related_table, $options=null) {
@@ -3786,29 +3962,29 @@ function caEditorBundleSortControls($request, $id_prefix, $table, $related_table
 	$sort = caGetOption('sort', $options, null);
 	$sort_direction = caGetOption('sortDirection', $options, null);
 	$user_set_sort = caGetOption('userSetSort', $options, false);
-	
+
 	$type_id = null;
 	if($type_ids = caGetOption(['restrict_to_types', 'restrictToTypes'], $options, null)) {
 		$type_id = is_array($type_ids) ? array_shift($type_ids) : $type_ids;
 	}
-	
+
 	if (!is_array($sort_fields = caGetAvailableSortFields($table, $type_id, array_merge(['request' => $request], $options, ['naturalSortLabel' => _t('current order'), 'includeInterstitialSortsFor' => $related_table]))) || !sizeof($sort_fields)) { return ''; }
 
 	$allowed_sorts = caGetOption('allowedSorts', $options, null);
 	$user_set_sort = caGetOption('userSetSort', $options, false);
-	
+
 	if(!is_array($allowed_sorts) || !sizeof($allowed_sorts)) {
 		// apply global settings
 		$default_sort_config = caGetDefaultEditorBundleSortConfiguration($related_table, $table, $options);
 		$default_sorts = $default_sort_config['defaultSorts'];
 		$type_specific_sorts = $default_sort_config['typeSpecificSorts'];
 		$default_sort_options = $default_sort_config['sortOptions'];
-		
+
 		if(!$sort) {
 			$sort = caGetOption('sort', $type_specific_sorts ? $type_specific_sorts : $default_sorts, null);
 			$sort_direction = caGetOption('direction', $type_specific_sorts ? $type_specific_sorts : $default_sorts, null);
 		}
-		
+
 		// Translate truncated sorts to their standard multi-field equivalents
 		// (Eg. ca_entities.type_id => ca_entities.type_id;ca_entities.preferred_labels.surname;ca_entities.preferred_labels.forename)
 		$sort_field_trans = [];
@@ -3820,25 +3996,25 @@ function caEditorBundleSortControls($request, $id_prefix, $table, $related_table
 				}
 			}
 		}
-		
+
 		if(is_array($type_specific_sorts) ) {
 			$default_sort_options = $type_specific_sorts['options'];
 		}
-		
+
 		// Expand global sort list to include parents when sort is on container field
-		$default_sort_options = array_merge(['_natural' => false], array_reduce($default_sort_options, function($carry, $item) use ($sort_field_trans) { 
+		$default_sort_options = array_merge(['_natural' => false], array_reduce($default_sort_options, function($carry, $item) use ($sort_field_trans) {
 			if(array_key_exists($item, $sort_field_trans)) { $item = $sort_field_trans[$item]; }	// rewrite truncated fields 
-			
+
 			$tmp = explode('.', $item);
 			if(sizeof($tmp) > 2) {
 				$carry[join('.', array_slice($tmp, 0, 2))] =  true;
 			}
 			$carry[$item] = false;
-			
-		
+
+
 			return $carry;
 		}, []));
-	
+
 		if(is_array($default_sort_options) && sizeof($default_sort_options)) {
 			$sort_fields = array_filter(
 				$sort_fields,
@@ -3852,15 +4028,15 @@ function caEditorBundleSortControls($request, $id_prefix, $table, $related_table
 		$allowed_sorts = array_map(function($v) {
 			return strlen($v) ? $v : '_natural';
 		}, $allowed_sorts);
-		
+
 		if($sort && !$user_set_sort) {
 			$allowed_sorts = array_filter($allowed_sorts, function($v) {
 				return ($v !== '_natural');
 			});
 		}
-		
+
 		$sort_fields_proc = $default_sort_options = [];
-	
+
 		// Expand global sort list to include parents when sort is on container field
 		foreach($sort_fields as $sf => $n) {
 			if(!in_array($sf, $allowed_sorts)) { continue; }
@@ -3871,31 +4047,31 @@ function caEditorBundleSortControls($request, $id_prefix, $table, $related_table
 				$default_sort_options[$k] = true;
 			}
 			$sort_fields_proc[$sf] = $n;
-				
+
 		}
 		$sort_fields = $sort_fields_proc;
 	}
 
 	$sort_fields = array_map(function($v) { return mb_strtolower($v); }, $sort_fields);
-	return "<div class='editorBundleSortControl'>"._t('Sort using %1 %2', caHTMLSelect("{$id_prefix}_RelationBundleSortControl", 
-			array_flip($sort_fields), 
+	return "<div class='editorBundleSortControl'>"._t('Sort using %1 %2', caHTMLSelect("{$id_prefix}_RelationBundleSortControl",
+			array_flip($sort_fields),
 			[
-				'onChange' => "caRelationBundle{$id_prefix}.sort(jQuery(this).val())", 
-				'id' => "{$id_prefix}_RelationBundleSortControl", 
-				'class' => 'caItemListSortControlTrigger dontTriggerUnsavedChangeWarning'], 
+				'onChange' => "caRelationBundle{$id_prefix}.sort(jQuery(this).val())",
+				'id' => "{$id_prefix}_RelationBundleSortControl",
+				'class' => 'caItemListSortControlTrigger dontTriggerUnsavedChangeWarning'],
 			['value' => $sort, 'disabledOptions' => $default_sort_options]
-		), 
-		caHTMLSelect(
-			"{$id_prefix}_RelationBundleSortDirectionControl", 
-			[_t('↑') => 'ASC', _t('↓') => 'DESC'], 
-			[
-				'onChange' => "caRelationBundle{$id_prefix}.sort(jQuery('#{$id_prefix}_RelationBundleSortControl').val())", 
-				'id' => "{$id_prefix}_RelationBundleSortDirectionControl", 
-				'class' => 'caItemListSortControlTrigger dontTriggerUnsavedChangeWarning'
-			], 
-			['value' => strtoupper($sort_direction)]
-		)
-	)."</div>";
+		),
+			caHTMLSelect(
+				"{$id_prefix}_RelationBundleSortDirectionControl",
+				[_t('↑') => 'ASC', _t('↓') => 'DESC'],
+				[
+					'onChange' => "caRelationBundle{$id_prefix}.sort(jQuery('#{$id_prefix}_RelationBundleSortControl').val())",
+					'id' => "{$id_prefix}_RelationBundleSortDirectionControl",
+					'class' => 'caItemListSortControlTrigger dontTriggerUnsavedChangeWarning'
+				],
+				['value' => strtoupper($sort_direction)]
+			)
+		)."</div>";
 }
 # ---------------------------------------
 /**
@@ -3906,12 +4082,12 @@ function caEditorBundleSortControls($request, $id_prefix, $table, $related_table
  * @param BaseModel $t_instance
  * @param string $related_table
  * @param array $options
- * 
+ *
  * @return string HTML implementing the control
  */
 function caEditorBundleBatchEditorControls($request, $placement_id, $t_instance, $related_table, $options=null) {
 	if (!is_array($options)) { $options = []; }
-	
+
 	$buf = '';
 	if(caGetOption('showBatchEditorButton', $options, false)) {
 		$buf = '<div class="button batchEdit">'.caNavLink($request, "<span class='form-button'>".caNavIcon(__CA_NAV_ICON_BATCH_EDIT__, '15px')._t(' Batch edit')."</span>", 'form-button', '*', '*', 'BatchEdit', ['placement_id' => $placement_id, 'primary_id' => $t_instance->getPrimaryKey(), 'screen' => $request->getActionExtra()]).'</div>';
@@ -3919,10 +4095,10 @@ function caEditorBundleBatchEditorControls($request, $placement_id, $t_instance,
 	return $buf;
 }
 # ---------------------------------------
-/** 
+/**
  * Check if home location functionality is enabled for a given table and, optionally, type
  *
- * @param string $table 
+ * @param string $table
  * @param mixed $type Type code or type_id
  *
  * @return bool
@@ -3931,7 +4107,7 @@ function caHomeLocationsEnabled(string $table, $type=null, array $options=null) 
 	if(!in_array($table, ['ca_objects', 'ca_object_lots', 'ca_object_representations', 'ca_collections', 'ca_storage_locations'], true)) { return false; }
 	$o_config = Configuration::load();
 	if($type && (bool)$o_config->get("{$table}_{$type}_enable_home_location")) { return true; }
-	if($type && is_numeric($type) && ($t_instance = Datamodel::getInstance($table, true))) {	
+	if($type && is_numeric($type) && ($t_instance = Datamodel::getInstance($table, true))) {
 		// Try converting numeric type to type code
 		$type = $t_instance->getTypeCodeForID((int)$type);
 		if($type && (bool)$o_config->get("{$table}_{$type}_enable_home_location")) { return true; }
@@ -3949,7 +4125,7 @@ function caHomeLocationsEnabled(string $table, $type=null, array $options=null) 
 	return false;
 }
 # ---------------------------------------
-/** 
+/**
  * Used by ca_objects, ca_collections and ca_object_lots bundles
  */
 function caReturnToHomeLocationControlForRelatedBundle($po_request, $ps_id_prefix, $pt_primary, $ps_policy, $initial_values) {
@@ -3974,8 +4150,8 @@ function caReturnToHomeLocationControlForRelatedBundle($po_request, $ps_id_prefi
 	$interstitials = caGetOption('ca_storage_locations_setInterstitialElementsOnAdd', $settings, null);
 
 	$vs_buf = "<div id='{$ps_id_prefix}_editor_bundle_return_to_home_button' class='editorBundleReturnToHomeControl'>".
-		caJSButton($po_request, __CA_NAV_ICON_HOME__, _t("Return home"), "{$ps_id_prefix}_return_to_home_locations", ['onclick' => "caReturnToHomeLocationToggleForm{$ps_id_prefix}(); return false;"], ['size' => '15px']).
-		"</div>";
+	          caJSButton($po_request, __CA_NAV_ICON_HOME__, _t("Return home"), "{$ps_id_prefix}_return_to_home_locations", ['onclick' => "caReturnToHomeLocationToggleForm{$ps_id_prefix}(); return false;"], ['size' => '15px']).
+	          "</div>";
 
 	$vs_buf .= "<div id='{$ps_id_prefix}_editor_bundle_return_to_home_controls_message' class='editorBundleReturnToHomeControlsMessage'></div>\n";
 
@@ -3983,9 +4159,9 @@ function caReturnToHomeLocationControlForRelatedBundle($po_request, $ps_id_prefi
 	$primary_id = $pt_primary->getPrimaryKey();
 
 	$vs_buf .= "<div id='{$ps_id_prefix}_editor_bundle_return_to_home_controls' class='editorBundleReturnToHomeControls'>".
-		ca_storage_locations::getHistoryTrackingChronologyInterstitialElementAddHTMLForm($po_request, $ps_id_prefix, $pt_related->tableName(), $settings, ['placement_code' => $ps_id_prefix, 'noTemplate' => true]).
-		caJSButton($po_request, __CA_NAV_ICON_GO__, _t("Apply"), "{$ps_id_prefix}_return_to_home_locations_execute", ['onclick' => "caReturnToHomeLocation{$ps_id_prefix}(); return false;"], ['size' => '15px']).caJSButton($po_request, __CA_NAV_ICON_CANCEL__, _t("Cancel"), "{$ps_id_prefix}_return_to_home_locations_execute", ['onclick' => "caReturnToHomeLocationToggleForm{$ps_id_prefix}(); return false;"], ['size' => '15px']).
-		"</div>\n"; 
+	           ca_storage_locations::getHistoryTrackingChronologyInterstitialElementAddHTMLForm($po_request, $ps_id_prefix, $pt_related->tableName(), $settings, ['placement_code' => $ps_id_prefix, 'noTemplate' => true]).
+	           caJSButton($po_request, __CA_NAV_ICON_GO__, _t("Apply"), "{$ps_id_prefix}_return_to_home_locations_execute", ['onclick' => "caReturnToHomeLocation{$ps_id_prefix}(); return false;"], ['size' => '15px']).caJSButton($po_request, __CA_NAV_ICON_CANCEL__, _t("Cancel"), "{$ps_id_prefix}_return_to_home_locations_execute", ['onclick' => "caReturnToHomeLocationToggleForm{$ps_id_prefix}(); return false;"], ['size' => '15px']).
+	           "</div>\n";
 	$vs_buf .= "
 		<script type='text/javascript'>
 			function caReturnToHomeLocationToggleForm{$ps_id_prefix}() {
@@ -4027,220 +4203,284 @@ function caReturnToHomeLocationControlForRelatedBundle($po_request, $ps_id_prefi
 }
 # ---------------------------------------
 /**
- * 
+ *
  */
-function caProcessBottomLineTemplateForDisplay($po_request, $pt_display, $pr_res, $pa_options=null) {
-	if (!$pr_res) { return null; }
-	if (!$pt_display) { return null; }
-	$vs_template = $pt_display->getSetting('bottom_line');
-
-	$va_bundles_by_code = [];
-	if (!is_array($va_bundles = $pt_display->getPlacementsInDisplay())) { return null; }
-	foreach($va_bundles as $vn_placement_id => $va_placement) {
-		$va_bundles_by_code[$va_placement['bundle']] = $va_placement;
+function caProcessBottomLineTemplateForDisplay($request, $t_display, $qr_res, $options=null) {
+	if (!$qr_res) { return null; }
+	if (!$t_display) { return null; }
+	$template = $t_display->getSetting('bottom_line');
+	$bundles_by_code = [];
+	if (!is_array($bundles = $t_display->getPlacementsInDisplay())) { return null; }
+	foreach($bundles as $vn_placement_id => $placement) {
+		$bundles_by_code[$placement['bundle_name'] ?? $placement['bundle'] ?? null] = $placement;
 	}
 
-	$va_tags = caGetTemplateTags($vs_template, ['parseOptions' => true]);
-	$vb_is_set = false;
+	$tags = caGetTemplateTags($template, ['parseOptions' => true]);
+	$is_set = false;
 
-	foreach($va_tags as $va_tag) {
-		$va_fields = preg_split("/[ ;,]+/", $va_tag['options']['fields']);
+	foreach($tags as $tag) {
+		$fields = preg_split("/[ ;,]+/", $tag['options']['fields']);
 
-		$va_tag_bits = explode(':', $va_tag['tag']);
-		switch(strtolower($va_tag_bits[0])) {
+		$tag_bits = explode(':', $tag['tag']);
+		switch(strtolower($tag_bits[0])) {
 			case 'sum':
-				$va_placements = [];
-				foreach($va_fields as $vs_field) {
-					if (!isset($va_bundles_by_code[$vs_field])) { continue; }
-					$va_placements[] = $va_bundles_by_code[$vs_field];
+				$placements = [];
+				foreach($fields as $field) {
+					if (!isset($bundles_by_code[$field])) { continue; }
+					$placements[] = $bundles_by_code[$field];
 				}
 
-				$vs_val = caProcessBottomLineTemplateForPlacement($po_request, $va_placements, $pr_res, ['template' => '^SUM'.(isset($va_tag_bits[1]) ? ":{$va_tag_bits[1]}" : ""), 'multiple' => true]);
+				$val = caProcessBottomLineTemplateForPlacement($request, $placements, $qr_res, ['template' => '^SUM'.(isset($tag_bits[1]) ? ":{$tag_bits[1]}" : ""), 'multiple' => true]);
 
-				$vs_template = str_replace("^".$va_tag['originalTag'], $vs_val, $vs_template);
+				$template = str_replace("^".$tag['originalTag'], $val, $template);
 
-				$vb_is_set = true;
+				$is_set = true;
+				break;
+			case 'count':
+				$template = str_replace("^".$tag['originalTag'], caGetOption('total', $options, $qr_res->numHits()), $template);
+				$is_set = true;
+				break;
+			case 'pagecount':
+				$template = str_replace("^".$tag['originalTag'], $qr_res->numHits() ?? 0, $template);
+				$is_set = true;
 				break;
 		}
 	}
-	return $vb_is_set ? $vs_template : null;
+	return $is_set ? $template : null;
 }
 # ---------------------------------------
 /**
  *
  */
-function caProcessBottomLineTemplateForPlacement($po_request, $pa_placement, $pr_res, $pa_options=null) {
+function caProcessBottomLineTemplateForDisplayPlacements($request, $t_display, $res, $options=null) {
+	if (!$res) { return null; }
+	if (!$t_display) { return null; }
+
+	if (!is_array($bundles = $t_display->getPlacementsInDisplay())) { return null; }
+
+	$acc = [];
+	foreach($bundles as $placement_id => $placement) {
+		$acc[$placement_id] = caProcessBottomLineTemplateForPlacement($request, $placement, $res, $options);
+	}
+	return $acc;
+}
+# ---------------------------------------
+/**
+ *
+ */
+function caProcessBottomLineTemplateForPlacement($request, $placement, $res, $options=null) {
 	global $g_ui_units_pref, $g_ui_locale;
 
-	if (!$pr_res) { return null; }
+	if (!$res) { return null; }
 
-	if ($vb_is_multiple = caGetOption('multiple', $pa_options, false)) {
-		$pa_placements = $pa_placement;
+	if ($is_multiple = caGetOption('multiple', $options, false)) {
+		$placements = $placement;
 	} else {
-		$pa_placements = [$pa_placement];
+		$placements = [$placement];
 	}
 
-	if (($vn_current_index = $pr_res->currentIndex()) < 0) { $vn_current_index = 0; }
+	if (($current_index = $res->currentIndex()) < 0) { $current_index = 0; }
 
-	$pn_page_start = caGetOption('pageStart', $pa_options, 0);
-	$pn_page_end = caGetOption('pageEnd', $pa_options, $pr_res->numHits());
+	$page_start = caGetOption('pageStart', $options, 0);
+	$page_end = caGetOption('pageEnd', $options, $res->numHits());
 
-	$va_tags_to_process = $va_subelements_to_process = $va_tag_values = [];
+	$subelements_to_process = $tag_values = [];
 
-	foreach($pa_placements as $pa_placement) {
-		$pr_res->seek(0);
+	foreach($placements as $placement) {
+		$res->seek(0);
 
-		if (!($vs_template = caGetOption('template', $pa_options, $pa_placement['settings']['bottom_line']))) { 
-			$pr_res->seek($vn_current_index);	// Restore current position of search result
-			return null; 
+		if (!($template = caGetOption('template', $options, $placement['settings']['bottom_line'] ?? null))) {
+			$res->seek($current_index);	// Restore current position of search result
+			return null;
 		}
+		$bundle_name = $placement['bundle_name'] ?? $placement['bundle'] ?? null;
 
-		$vs_bundle_name = $pa_placement['bundle'];
+		$tmp = explode(".", $bundle_name);
 
-		$va_tmp = explode(".", $vs_bundle_name);
-
-		if (!($t_instance = Datamodel::getInstanceByTableName($va_tmp[0], true))) {
-			$pr_res->seek($vn_current_index);	// Restore current position of search result
+		if (!($t_instance = Datamodel::getInstanceByTableName($tmp[0], true))) {
+			$res->seek($current_index);	// Restore current position of search result
 			return null;
 		}
 
-		$vn_datatype = ca_metadata_elements::getElementDatatype($va_tmp[1]);
-		if (is_null($vn_datatype)) { continue; }
+		$datatype = ca_metadata_elements::getElementDatatype($tmp[1]);
+		if (is_null($datatype)) { continue; }
 
-		if (!($vs_user_currency = $po_request->user ? $po_request->user->getPreference('currency') : 'USD')) {
-			$vs_user_currency = 'USD';
+		if (!($user_currency = $request->user ? $request->user->getPreference('currency') : 'USD')) {
+			$user_currency = 'USD';
 		}
-		$vs_user_currency = caGetCurrencySymbol($vs_user_currency, $va_tmp[1]);
+		$user_currency = caGetCurrencySymbol($user_currency, $tmp[1]);
 
 		// Parse out tags and optional sub-elements from template
 		//		we have to pull each sub-element separately
 		//
 		//		Ex. 	^SUM:valuation = sum of "valuation" sub-element
 		//				^SUM = sum of primary value in non-container element
-		if (!preg_match("!(\^[A-Z]+[\:]{0,1}[A-Za-z0-9\_\-]*)!", $vs_template, $va_tags)) {
-			$pr_res->seek($vn_current_index);	// Restore current position of search result
-			return $vs_template;
+		if (!preg_match_all("!(\^[A-Z]+[\:]{0,1}[A-Za-z0-9\_\-]*[%]{0,1}[A-Za-z0-9\_\-=]*)!", $template, $tags)) {
+			$res->seek($current_index);	// Restore current position of search result
+			return $template;
 		}
+		$tags = $tags[1];
 
-
-		if ($vn_datatype == 0) {	// container
-			foreach($va_tags as $vs_raw_tag) {
-				$va_tmp = explode(":", $vs_raw_tag);
-				$vs_tag = $va_tmp[0];
-				if (sizeof($va_tmp) == 2) {
-					$vs_subelement = $va_tmp[1];
+		if ($datatype == 0) {	// container
+			foreach($tags as $raw_tag) {
+				$tmp = explode(":", $raw_tag);
+				$tag = $tmp[0];
+				if (sizeof($tmp) == 2) {
+					$subelement = $tmp[1];
 				} else {
 					continue;
 				}
 
-				$va_tags_to_process[$vs_raw_tag] = true;
-				$va_subelements_to_process["{$vs_bundle_name}.{$vs_subelement}"] = ca_metadata_elements::getElementDatatype($vs_subelement);
+				$subelements_to_process["{$bundle_name}.{$subelement}"] = ca_metadata_elements::getElementDatatype($subelement);
 			}
 		} else {
-			$va_tmp = explode(".", $vs_bundle_name);
-			if (sizeof($va_tmp) == 2) { $vs_bundle_name .= ".".array_pop($va_tmp); }
-			$va_subelements_to_process[$vs_bundle_name] = $vn_datatype;
+			$tmp = explode(".", $bundle_name);
+			if (sizeof($tmp) == 2) { $bundle_name .= ".".array_pop($tmp); }
+			$subelements_to_process[$bundle_name] = $datatype;
 		}
 
-		$vn_c = 0;
-		$vn_page_len = 0;
-		$vb_has_timecode = false;
+		$c = 0;
+		$page_len = 0;
+		$has_timecode = false;
 
-		$vn_min = $vn_max = null;
-		$vn_page_min = $vn_page_max = null;
+		$min = $max = null;
+		$page_min = $page_max = null;
 
-		$va_tag_values = array();
-		while($pr_res->nextHit()) {
-			foreach($va_subelements_to_process as $vs_subelement => $vn_subelement_datatype) {
-				$vs_value_name = ($vb_is_multiple) ? "Value_{$vn_subelement_datatype}" : $vs_subelement;
+		$tag_values = array();
+		while($res->nextHit()) {
+			foreach($subelements_to_process as $subelement => $subelement_datatype) {
+				$value_name = ($is_multiple) ? "Value_{$subelement_datatype}" : $subelement;
 
-				if (!is_array($va_tag_values[$vs_value_name])) {
-					$va_tag_values[$vs_value_name]['SUM'] = 0;
-					$va_tag_values[$vs_value_name]['PAGESUM'] = 0;
-					$va_tag_values[$vs_value_name]['MIN'] = null;
-					$va_tag_values[$vs_value_name]['PAGEMIN'] = null;
-					$va_tag_values[$vs_value_name]['MAX'] = null;
-					$va_tag_values[$vs_value_name]['PAGEMAX'] = null;
-					$va_tag_values[$vs_value_name]['AVG'] = 0;
-					$va_tag_values[$vs_value_name]['PAGEAVG'] = 0;
+				if (!is_array($tag_values[$value_name])) {
+					$tag_values[$value_name]['SUM'] = 0;
+					$tag_values[$value_name]['PAGESUM'] = 0;
+					$tag_values[$value_name]['MIN'] = null;
+					$tag_values[$value_name]['PAGEMIN'] = null;
+					$tag_values[$value_name]['MAX'] = null;
+					$tag_values[$value_name]['PAGEMAX'] = null;
+					$tag_values[$value_name]['AVG'] = 0;
+					$tag_values[$value_name]['PAGEAVG'] = 0;
+					$tag_values[$value_name]['COUNTS'] = null;
 				}
 
-				switch($vn_subelement_datatype) {
-					case 6:		// currency
-						$va_values = $pr_res->get($vs_subelement, array('returnAsDecimalWithCurrencySpecifier' => true, 'returnAsArray' => true));
+				switch($subelement_datatype) {
+					case __CA_ATTRIBUTE_VALUE_LIST__:
+						$values = $res->get($subelement, ['convertCodesToIdno' => true, 'returnAsArray' => true]);
+						if(is_array($values) && sizeof($values)) {
+							foreach($values as $index => $value) {
+								$tag_values[$value_name]['COUNTS'][$value]++;
+							}
+						} else {
+							$tag_values[$value_name]['COUNTS'][null]++;
+						}
+						break;
+					case __CA_ATTRIBUTE_VALUE_DATERANGE__:
+						$values = $res->get($subelement, ['sortable' => true, 'returnAsArray' => true]);
+						$display_values = $res->get($subelement, ['returnAsArray' => true]);
 
-						if(is_array($va_values)) {
-							foreach($va_values as $vs_value) {
-								$vn_value = (float)caConvertCurrencyValue($vs_value, $vs_user_currency, array('numericValue' => true));
+						if(is_array($values)) {
+							foreach($values as $index => $value) {
 
-								$va_tag_values[$vs_value_name]['SUM'] += $vn_value;
-								if (is_null($va_tag_values[$vs_value_name]['MIN']) || ($vn_value < $va_tag_values[$vs_value_name]['MIN'])) { $va_tag_values[$vs_value_name]['MIN'] = $vn_value; }
-								if (is_null($va_tag_values[$vs_value_name]['MAX']) || ($vn_value > $va_tag_values[$vs_value_name]['MAX'])) { $va_tag_values[$vs_value_name]['MAX'] = $vn_value; }
+								$tag_values[$value_name]['SUM'] = 0;	// no sum for dates
+								if (is_null($tag_values[$value_name]['MIN']) || ((int)$value !== 0) && ($value < $tag_values[$value_name]['MIN'])) {
+									$tag_values[$value_name]['MIN'] = $value;
+									$tag_values[$value_name]['MIN_DISPLAY'] = $display_values[$index];
+								}
+								if (is_null($tag_values[$value_name]['MAX']) || ($value > $tag_values[$value_name]['MAX'])) {
+									$tag_values[$value_name]['MAX'] = $value;
+									$tag_values[$value_name]['MAX_DISPLAY'] = $display_values[$index];
+								}
 
-								if (($vn_c >= $pn_page_start) && ($vn_c <= $pn_page_end)) {
-									$va_tag_values[$vs_value_name]['PAGESUM'] += $vn_value;
-									if (is_null($va_tag_values[$vs_value_name]['PAGEMIN']) || ($vn_value < $va_tag_values[$vs_value_name]['PAGEMIN'])) { $va_tag_values[$vs_value_name]['PAGEMIN'] = $vn_value; }
-									if (is_null($va_tag_values[$vs_value_name]['PAGEMAX']) || ($vn_value > $va_tag_values[$vs_value_name]['PAGEMAX'])) { $va_tag_values[$vs_value_name]['PAGEMAX'] = $vn_value; }
-									$vn_page_len++;
+								if (($c >= $page_start) && ($c <= $page_end)) {
+									$tag_values[$value_name]['PAGESUM'] = 0; // no sum for dates
+									if (is_null($tag_values[$value_name]['PAGEMIN']) || ($value < $tag_values[$value_name]['PAGEMIN'])) {
+										$tag_values[$value_name]['PAGEMIN'] = $value;
+										$tag_values[$value_name]['PAGEMIN_DISPLAY'] = $display_values[$index];
+									}
+									if (is_null($tag_values[$value_name]['PAGEMAX']) || ($value > $tag_values[$value_name]['PAGEMAX'])) {
+										$tag_values[$value_name]['PAGEMAX'] = $value;
+										$tag_values[$value_name]['PAGEMAX_DISPLAY'] = $display_values[$index];
+									}
+									$page_len++;
 								}
 							}
 						}
 						break;
-					case 8:		// length
-					case 9:		// weight
-						$va_values = $pr_res->get($vs_subelement, array('returnAsDecimalMetric' => true, 'returnAsArray' => true));
+					case __CA_ATTRIBUTE_VALUE_CURRENCY__:
+						$values = $res->get($subelement, array('returnAsDecimalWithCurrencySpecifier' => true, 'returnAsArray' => true));
 
-						if(is_array($va_values)) {
-							foreach($va_values as $vs_value) {
-								$vn_value = (float)$vs_value;
-								$va_tag_values[$vs_value_name]['SUM'] += $vn_value;
-								if (is_null($va_tag_values[$vs_value_name]['MIN']) || ($vn_value < $va_tag_values[$vs_value_name]['MIN'])) { $va_tag_values[$vs_value_name]['MIN'] = $vn_value; }
-								if (is_null($va_tag_values[$vs_value_name]['MAX']) || ($vn_value > $va_tag_values[$vs_value_name]['MAX'])) { $va_tag_values[$vs_value_name]['MAX'] = $vn_value; }
+						if(is_array($values)) {
+							foreach($values as $value) {
+								$value = (float)caConvertCurrencyValue($value, $user_currency, array('numericValue' => true));
 
-								if (($vn_c >= $pn_page_start) && ($vn_c <= $pn_page_end)) {
-									$va_tag_values[$vs_value_name]['PAGESUM'] += $vn_value;
-									if (is_null($va_tag_values[$vs_value_name]['PAGEMIN']) || ($vn_value < $va_tag_values[$vs_value_name]['PAGEMIN'])) { $va_tag_values[$vs_value_name]['PAGEMIN'] = $vn_value; }
-									if (is_null($va_tag_values[$vs_value_name]['PAGEMAX']) || ($vn_value > $va_tag_values[$vs_value_name]['PAGEMAX'])) { $va_tag_values[$vs_value_name]['PAGEMAX'] = $vn_value; }
-									$vn_page_len++;
+								$tag_values[$value_name]['SUM'] += $value;
+								if (is_null($tag_values[$value_name]['MIN']) || ($value < $tag_values[$value_name]['MIN'])) { $tag_values[$value_name]['MIN'] = $value; }
+								if (is_null($tag_values[$value_name]['MAX']) || ($value > $tag_values[$value_name]['MAX'])) { $tag_values[$value_name]['MAX'] = $value; }
+
+								if (($c >= $page_start) && ($c <= $page_end)) {
+									$tag_values[$value_name]['PAGESUM'] += $value;
+									if (is_null($tag_values[$value_name]['PAGEMIN']) || ($value < $tag_values[$value_name]['PAGEMIN'])) { $tag_values[$value_name]['PAGEMIN'] = $value; }
+									if (is_null($tag_values[$value_name]['PAGEMAX']) || ($value > $tag_values[$value_name]['PAGEMAX'])) { $tag_values[$value_name]['PAGEMAX'] = $value; }
+									$page_len++;
 								}
 							}
 						}
 						break;
-					case 10:	// timecode
-						$va_values = $pr_res->get($vs_subelement, array('returnAsDecimal' => true, 'returnAsArray' => true));
+					case __CA_ATTRIBUTE_VALUE_LENGTH__:
+					case __CA_ATTRIBUTE_VALUE_WEIGHT__:
+						$values = $res->get($subelement, array('returnAsDecimalMetric' => true, 'returnAsArray' => true));
 
-						if(is_array($va_values)) {
-							foreach($va_values as $vn_value) {
-								$va_tag_values[$vs_value_name]['SUM'] += $vn_value;
-								if (is_null($vn_min) || ($vn_value < $vn_min)) { $vn_min = $vn_value; }
-								if (is_null($vn_max) || ($vn_value > $vn_max)) { $vn_max = $vn_value; }
+						if(is_array($values)) {
+							foreach($values as $value) {
+								$value = (float)$value;
+								$tag_values[$value_name]['SUM'] += $value;
+								if (is_null($tag_values[$value_name]['MIN']) || ($value < $tag_values[$value_name]['MIN'])) { $tag_values[$value_name]['MIN'] = $value; }
+								if (is_null($tag_values[$value_name]['MAX']) || ($value > $tag_values[$value_name]['MAX'])) { $tag_values[$value_name]['MAX'] = $value; }
 
-								if (($vn_c >= $pn_page_start) && ($vn_c <= $pn_page_end)) {
-									$va_tag_values[$vs_value_name]['PAGESUM'] += $vn_value;
-									if (is_null($vn_page_min) || ($vn_value < $vn_page_min)) { $vn_page_min = $vn_value; }
-									if (is_null($vn_page_max) || ($vn_value > $vn_page_max)) { $vn_page_max = $vn_value; }
-									$vn_page_len++;
+								if (($c >= $page_start) && ($c <= $page_end)) {
+									$tag_values[$value_name]['PAGESUM'] += $value;
+									if (is_null($tag_values[$value_name]['PAGEMIN']) || ($value < $tag_values[$value_name]['PAGEMIN'])) { $tag_values[$value_name]['PAGEMIN'] = $value; }
+									if (is_null($tag_values[$value_name]['PAGEMAX']) || ($value > $tag_values[$value_name]['PAGEMAX'])) { $tag_values[$value_name]['PAGEMAX'] = $value; }
+									$page_len++;
 								}
 							}
 						}
-						$vb_has_timecode = true;
 						break;
-					case 11:	// integer
-					case 12:	// numeric (decimal)
-						$va_values = $pr_res->get($vs_subelement, array('returnAsArray' => true));
+					case __CA_ATTRIBUTE_VALUE_TIMECODE__:
+						$values = $res->get($subelement, array('returnAsDecimal' => true, 'returnAsArray' => true));
 
-						if(is_array($va_values)) {
-							foreach($va_values as $vs_value) {
-								$vn_value = (float)$vs_value;
-								$va_tag_values[$vs_value_name]['SUM'] += $vn_value;
-								if (is_null($vn_min) || ($vn_value < $vn_min)) { $vn_min = $vn_value; }
-								if (is_null($vn_max) || ($vn_value > $vn_max)) { $vn_max = $vn_value; }
+						if(is_array($values)) {
+							foreach($values as $value) {
+								$tag_values[$value_name]['SUM'] += $value;
+								if (is_null($min) || ($value < $min)) { $min = $value; }
+								if (is_null($max) || ($value > $max)) { $max = $value; }
 
-								if (($vn_c >= $pn_page_start) && ($vn_c <= $pn_page_end)) {
-									$va_tag_values[$vs_value_name]['PAGESUM'] += $vn_value;
-									if (is_null($vn_page_min) || ($vn_value < $vn_page_min)) { $vn_page_min = $vn_value; }
-									if (is_null($vn_page_max) || ($vn_value > $vn_page_max)) { $vn_page_max = $vn_value; }
-									$vn_page_len++;
+								if (($c >= $page_start) && ($c <= $page_end)) {
+									$tag_values[$value_name]['PAGESUM'] += $value;
+									if (is_null($page_min) || ($value < $page_min)) { $page_min = $value; }
+									if (is_null($page_max) || ($value > $page_max)) { $page_max = $value; }
+									$page_len++;
+								}
+							}
+						}
+						$has_timecode = true;
+						break;
+					case __CA_ATTRIBUTE_VALUE_INTEGER__:	// integer
+					case __CA_ATTRIBUTE_VALUE_NUMERIC__:	// decimal
+						$values = $res->get($subelement, array('returnAsArray' => true));
+
+						if(is_array($values)) {
+							foreach($values as $value) {
+								$value = (float)$value;
+								$tag_values[$value_name]['SUM'] += $value;
+								if (is_null($min) || ($value < $min)) { $min = $value; }
+								if (is_null($max) || ($value > $max)) { $max = $value; }
+
+								if (($c >= $page_start) && ($c <= $page_end)) {
+									$tag_values[$value_name]['PAGESUM'] += $value;
+									if (is_null($page_min) || ($value < $page_min)) { $page_min = $value; }
+									if (is_null($page_max) || ($value > $page_max)) { $page_max = $value; }
+									$page_len++;
 								}
 							}
 						}
@@ -4249,121 +4489,156 @@ function caProcessBottomLineTemplateForPlacement($po_request, $pa_placement, $pr
 						break(2);
 				}
 			}
-			$vn_c++;
+			$c++;
 		}
 	}
 
-	if ($vb_has_timecode) {
+	if ($has_timecode) {
 		$o_tcp = new TimecodeParser();
 		$o_config = Configuration::load();
-		if (!($vs_timecode_format = $o_config->get('timecode_output_format'))) { $vs_timecode_format = 'HOURS_MINUTES_SECONDS'; }
+		if (!($timecode_format = $o_config->get('timecode_output_format'))) { $timecode_format = 'HOURS_MINUTES_SECONDS'; }
 	}
 
-	if ($vb_is_multiple) {
-		$va_subelements_to_process = [];
-		foreach(array_keys($va_tag_values) as $vs_value_name) {
-			$vn_datatype = preg_match("!_([\d]+)$!", $vs_value_name, $va_matches) ? (int)$va_matches[1] : 0;
-			$va_subelements_to_process[$vs_value_name] =  $vn_datatype;
+	if ($is_multiple) {
+		$subelements_to_process = [];
+		foreach(array_keys($tag_values) as $value_name) {
+			$datatype = preg_match("!_([\d]+)$!", $value_name, $matches) ? (int)$matches[1] : 0;
+			$subelements_to_process[$value_name] =  $datatype;
 		}
 	}
 
 	// Post processing
-	foreach($va_subelements_to_process as $vs_subelement => $vn_subelement_datatype) {
-		$vs_value_name = ($vb_is_multiple) ? "Value_{$vn_subelement_datatype}" : $vs_subelement;
+	foreach($subelements_to_process as $subelement => $subelement_datatype) {
+		$value_name = ($is_multiple) ? "Value_{$subelement_datatype}" : $subelement;
 
-		switch($vn_subelement_datatype) {
-			case 6:		// currency
-				$va_tag_values[$vs_value_name]['PAGEAVG'] = ($vn_page_len > 0) ? sprintf("%1.2f", $va_tag_values[$vs_value_name]['PAGESUM']/$vn_page_len) : 0;
-				$va_tag_values[$vs_value_name]['AVG'] = ($vn_c > 0) ? sprintf("%1.2f", $va_tag_values[$vs_value_name]['SUM']/$vn_c) : "0.00";
+		switch($subelement_datatype) {
+			case __CA_ATTRIBUTE_VALUE_LIST__:
+				foreach($tags as $tag) {
+					$parsed_tag = caGetTemplateTags($tag, ['parseOptions' => true]);
+					if(sizeof($parsed_tag) > 0) {
+						$parsed_tag = array_shift($parsed_tag);
+						switch($parsed_tag['tag']) {
+							case 'COUNT':
+								if($key = $parsed_tag['options']['filter'] ?? null) {
+									$c = $tag_values[$value_name]['COUNTS'][$key] ?? 0;
+								} else {
+									$c = array_reduce($tag_values[$value_name]['COUNTS'] ?? [], function($c, $i) {
+										return $c + $i;
+									}, 0);
+								}
+								$ot = $parsed_tag['originalTag'];
+								$tag_values[$value_name][$ot] = $c;
+								break;
+						}
+					}
+				}
+				break;
+			case __CA_ATTRIBUTE_VALUE_DATERANGE__:
+				foreach($tag_values[$value_name] as $tag => $val) {
+					if(isset($tag_values[$value_name][$tag.'_DISPLAY'])) {
+						$tag_values[$value_name][$tag] = $tag_values[$value_name][$tag.'_DISPLAY'];
+					}
+				}
+				break;
+			case __CA_ATTRIBUTE_VALUE_CURRENCY__:
+				$tag_values[$value_name]['PAGEAVG'] = ($page_len > 0) ? sprintf("%1.2f", $tag_values[$value_name]['PAGESUM']/$page_len) : 0;
+				$tag_values[$value_name]['AVG'] = ($c > 0) ? sprintf("%1.2f", $tag_values[$value_name]['SUM']/$c) : "0.00";
 
-				foreach($va_tag_values[$vs_value_name] as $vs_tag => $vn_val) {
-					$va_tag_values[$vs_value_name][$vs_tag] = "{$vs_user_currency} ".$va_tag_values[$vs_value_name][$vs_tag];
+				foreach($tag_values[$value_name] as $tag => $val) {
+					$tag_values[$value_name][$tag] = "{$user_currency} ".$tag_values[$value_name][$tag];
 				}
 
 				break;
-			case 8:		// length
-				$va_tag_values[$vs_value_name]['PAGEAVG'] = ($vn_page_len > 0) ? sprintf("%1.2f", $va_tag_values[$vs_value_name]['PAGESUM']/$vn_page_len) : 0;
-				$va_tag_values[$vs_value_name]['AVG'] = ($vn_c > 0) ? sprintf("%1.2f", $va_tag_values[$vs_value_name]['SUM']/$vn_c) : "0.00";
+			case __CA_ATTRIBUTE_VALUE_LENGTH__:
+				$tag_values[$value_name]['PAGEAVG'] = ($page_len > 0) ? sprintf("%1.2f", $tag_values[$value_name]['PAGESUM']/$page_len) : 0;
+				$tag_values[$value_name]['AVG'] = ($c > 0) ? sprintf("%1.2f", $tag_values[$value_name]['SUM']/$c) : "0.00";
 
-				foreach($va_tag_values[$vs_value_name] as $vs_tag => $vn_val) {
-					$vo_measurement = new Zend_Measure_Length((float)$vn_val, 'METER', $g_ui_locale);
-					$va_tag_values[$vs_value_name][$vs_tag] = $vo_measurement->convertTo(($g_ui_units_pref == 'metric') ? Zend_Measure_Length::METER :  Zend_Measure_Length::FEET, 4);
+				foreach($tag_values[$value_name] as $tag => $val) {
+					$vo_measurement = new Zend_Measure_Length((float)$val, 'METER', $g_ui_locale);
+					$tag_values[$value_name][$tag] = $vo_measurement->convertTo(($g_ui_units_pref == 'metric') ? Zend_Measure_Length::METER :  Zend_Measure_Length::FEET, 4);
 				}
 
 				break;
-			case 9:		// weight
-				$va_tag_values[$vs_value_name]['PAGEAVG'] = ($vn_page_len > 0) ? sprintf("%1.2f", $va_tag_values[$vs_value_name]['PAGESUM']/$vn_page_len) : 0;
-				$va_tag_values[$vs_value_name]['AVG'] = ($vn_c > 0) ? sprintf("%1.2f", $va_tag_values[$vs_value_name]['SUM']/$vn_c) : "0.00";
+			case __CA_ATTRIBUTE_VALUE_WEIGHT__:
+				$tag_values[$value_name]['PAGEAVG'] = ($page_len > 0) ? sprintf("%1.2f", $tag_values[$value_name]['PAGESUM']/$page_len) : 0;
+				$tag_values[$value_name]['AVG'] = ($c > 0) ? sprintf("%1.2f", $tag_values[$value_name]['SUM']/$c) : "0.00";
 
-				foreach($va_tag_values[$vs_value_name] as $vs_tag => $vn_val) {
-					$vo_measurement = new Zend_Measure_Length((float)$vn_val, 'KILOGRAM', $g_ui_locale);
-					$va_tag_values[$vs_value_name][$vs_tag] = $vo_measurement->convertTo(($g_ui_units_pref == 'metric') ? Zend_Measure_Weight::KILOGRAM :  Zend_Measure_Weight::POUND, 4);
+				foreach($tag_values[$value_name] as $tag => $val) {
+					$vo_measurement = new Zend_Measure_Length((float)$val, 'KILOGRAM', $g_ui_locale);
+					$tag_values[$value_name][$tag] = $vo_measurement->convertTo(($g_ui_units_pref == 'metric') ? Zend_Measure_Weight::KILOGRAM :  Zend_Measure_Weight::POUND, 4);
 				}
 
 				break;
-			case 10:	// timecode
-				$va_tag_values[$vs_value_name]['PAGEAVG'] = ($vn_page_len > 0) ? sprintf("%1.2f", $va_tag_values[$vs_value_name]['PAGESUM']/$vn_page_len) : 0;
-				$va_tag_values[$vs_value_name]['AVG'] = ($vn_c > 0) ? sprintf("%1.2f", $va_tag_values[$vs_value_name]['SUM']/$vn_c) : 0;
+			case __CA_ATTRIBUTE_VALUE_TIMECODE__:
+				$tag_values[$value_name]['PAGEAVG'] = ($page_len > 0) ? sprintf("%1.2f", $tag_values[$value_name]['PAGESUM']/$page_len) : 0;
+				$tag_values[$value_name]['AVG'] = ($c > 0) ? sprintf("%1.2f", $tag_values[$value_name]['SUM']/$c) : 0;
 
-				foreach($va_tag_values[$vs_value_name] as $vs_tag => $vn_val) {
-					if (!$vb_has_timecode) { $va_tag_values[$vs_value_name][$vs_tag] = ''; continue; }
-					$o_tcp->setParsedValueInSeconds($vn_val);
-					$va_tag_values[$vs_value_name][$vs_tag] = $o_tcp->getText($vs_timecode_format);
+				foreach($tag_values[$value_name] as $tag => $val) {
+					if (!$has_timecode) { $tag_values[$value_name][$tag] = ''; continue; }
+					$o_tcp->setParsedValueInSeconds($val);
+					$tag_values[$value_name][$tag] = $o_tcp->getText($timecode_format);
 				}
 
 				break;
-			case 11:	// integer
-				foreach($va_tag_values[$vs_value_name] as $vs_tag => $vn_val) {
-					$va_tag_values[$vs_value_name][$vs_tag] = (int)$va_tag_values[$vs_value_name][$vs_tag];
+			case __CA_ATTRIBUTE_VALUE_INTEGER__:
+				foreach($tag_values[$value_name] as $tag => $val) {
+					$tag_values[$value_name][$tag] = (int)$tag_values[$value_name][$tag];
 				}
 
 				break;
-			case 12:	// numeric (decimal)
-				foreach($va_tag_values[$vs_value_name] as $vs_tag => $vn_val) {
-					$va_tag_values[$vs_value_name][$vs_tag] = (float)$va_tag_values[$vs_value_name][$vs_tag];
+			case __CA_ATTRIBUTE_VALUE_NUMERIC__:	// decimal
+				foreach($tag_values[$value_name] as $tag => $val) {
+					$tag_values[$value_name][$tag] = (float)$tag_values[$value_name][$tag];
 				}
 
 				break;
 		}
-
-		foreach($va_tag_values as $vs_value_name => $va_tag_data) {
-			foreach($va_tag_data as $vs_tag => $vs_tag_value) {
-				if(strpos($vs_value_name, '.') !== false) {
-					$va_tmp = explode(".", $vs_value_name);
-					$vs_template = str_replace("^{$vs_tag}:".array_pop($va_tmp), $vs_tag_value, $vs_template);
-				} elseif($vb_is_multiple && preg_match("!^Value_([\d]+)$!", $vs_value_name, $va_matches)) {
-					$vs_name = null;
-					switch((int)$va_matches[1]) {
-						case 6:
-							$vs_name = 'currency';
+		foreach($tag_values as $value_name => $tag_data) {
+			foreach($tag_data as $tag => $tag_value) {
+				if(is_array($tag_value)) {
+					$tag_value = print_R($tag_value, true);
+				}elseif(strpos($value_name, '.') !== false) {
+					$tmp = explode(".", $value_name);
+					$template = str_replace("^{$tag}:".array_pop($tmp), $tag_value, $template);
+				} elseif($is_multiple && preg_match("!^Value_([\d]+)$!", $value_name, $matches)) {
+					$name = null;
+					switch((int)$matches[1]) {
+						case __CA_ATTRIBUTE_VALUE_LIST__:
+							$name = 'list';
 							break;
-						case 8:
-							$vs_name = 'length';
+						case __CA_ATTRIBUTE_VALUE_DATERANGE__:
+							$name = 'daterange';
 							break;
-						case 9:
-							$vs_name = 'weight';
+						case __CA_ATTRIBUTE_VALUE_CURRENCY__:
+							$name = 'currency';
 							break;
-						case 10:
-							$vs_name = 'timecode';
+						case __CA_ATTRIBUTE_VALUE_LENGTH_:
+							$name = 'length';
 							break;
-						case 11:
-							$vs_name = 'integer';
+						case __CA_ATTRIBUTE_VALUE_WEIGHT__:
+							$name = 'weight';
 							break;
-						case 12:
-							$vs_name = 'numeric';
+						case __CA_ATTRIBUTE_VALUE_TIMECODE__:
+							$name = 'timecode';
+							break;
+						case __CA_ATTRIBUTE_VALUE_INTEGER__:
+							$name = 'integer';
+							break;
+						case __CA_ATTRIBUTE_VALUE_NUMERIC__:
+							$name = 'numeric';
 							break;
 					}
-					if ($vs_name) { $vs_template = str_replace("^{$vs_tag}:{$vs_name}", $vs_tag_value, $vs_template); }
+					if ($name) { $template = str_replace("^{$tag}:{$name}", $tag_value, $template); }
 				}
-				$vs_template = str_replace("^{$vs_tag}", $vs_tag_value, $vs_template);
+				$template = str_replace("^{$tag}", $tag_value, $template);
 			}
 		}
 	}
 
 	// Restore current position of search result
-	$pr_res->seek($vn_current_index);
+	$res->seek($current_index);
 
-	return $vs_template;
+	return $template;
 }
 # ------------------------------------------------------------------
 /**
@@ -4385,12 +4660,14 @@ function caProcessBottomLineTemplateForPlacement($po_request, $pa_placement, $pr
  */
 function caRepresentationList($request, $subject, ?array $options=null) : ?array {
 	$detail_config = caGetDetailConfig()->get($subject->tableName());
-	$access_values = caGetUserAccessValues($request);
-	
+
+	// If item-level ACL is enabled rely upon ACL to do filtering
+	$access_values = caAclIsEnabled($subject) ? null : caGetUserAccessValues($request);
+
 	$show_only_media_types = caGetOption('showOnlyMediaTypes', $options, null);
-	
+
 	$allow_download = caGetOption('allowMediaDownload', $options, false);
-	if(caGetOption('requireLoginForMediaDownload', $options, false) && !$request->isLoggedIn()) { 
+	if(caGetOption('requireLoginForMediaDownload', $options, false) && !$request->isLoggedIn()) {
 		$allow_download = false;
 	} else {
 		$require_roles_for_download = caGetOption('requireRoleForMediaDownload', $options, null);
@@ -4406,16 +4683,16 @@ function caRepresentationList($request, $subject, ?array $options=null) : ?array
 			}
 		}
 	}
-	
+
 	// options
 	$versions = caGetOption('versions', $options, ['icon', 'small']);
 	$display_type = caGetOption('display', $options, 'detail');
-	
+
 	if($show_only_media_types && !is_array($show_only_media_types)) { $show_only_media_types = [$show_only_media_types]; }
 	if(is_array($show_only_media_types)) {
 		$show_only_media_types = array_map('strtolower', $show_only_media_types);
 	}
-	
+
 	$t_instance = null;
 	if(is_a($subject, 'RepresentableBaseModel')) {
 		$t_instance = $subject;
@@ -4425,17 +4702,20 @@ function caRepresentationList($request, $subject, ?array $options=null) : ?array
 		return null;
 	}
 	if (method_exists($t_instance, 'filterNonPrimaryRepresentations')) { $t_instance->filterNonPrimaryRepresentations(false); }
-	
+
 	$qr = $t_instance->getRepresentationsAsSearchResult($options);
-	
+
 	$t_rep = new ca_object_representations();
 	$reps = [];
+	
+	$trans_start_rep_id = caGetOption('transcription_start_representation_id', $options, null);
+	$trans_start = caGetOption('transcription_start', $options, null);
 	
 	$caption_template = caGetOption('mediaCaptionTemplate', $options, '???');
 	while($qr->nextHit()) {
 		$rep_id = $qr->get('ca_object_representations.representation_id');
 		$mimetype = $qr->get('ca_object_representations.mimetype');
-		
+
 		if(!($display_info = caGetMediaDisplayInfoForMimetype($display_type, $mimetype))) {
 			continue;
 		}
@@ -4443,11 +4723,11 @@ function caRepresentationList($request, $subject, ?array $options=null) : ?array
 		if(is_array($show_only_media_types) && sizeof($show_only_media_types) && !in_array(strtolower($display_info['viewer']), $show_only_media_types)) {
 			continue;
 		}
-		
+
 		$display_version = $display_info['display_version'] ?? null;
-		
-		$iiif_url = $request->getBaseUrlPath().'/service/IIIF/representation:'.$rep_id.'/info.json';
-		
+
+		$iiif_url = $request->getBaseUrlPath().(caUseCleanUrls() ? '/service' : '/service.php').'/IIIF/representation:'.$rep_id.'/info.json';
+
 		$vtt_captions = null;
 		if(is_array($vtt_caption_list = $t_rep->getCaptionFileList($rep_id))) {
 			$vtt_captions = [];
@@ -4460,10 +4740,35 @@ function caRepresentationList($request, $subject, ?array $options=null) : ?array
 				];
 			}
 		}
+		$sidecars = null;
+		if(is_array($sidecar_list = $t_rep->getSidecarFileList($rep_id))) {
+			$sidecars = [];
+			foreach($sidecar_list as $sid => $sf) {
+				$sidecars[] = [
+					'url' => $sf['url'],
+					'mimetype' => $sf['mimetype'],
+					'typename' => $sf['typename'],
+					'filesize' => $sf['filesize'],
+					'original_filename' => $sf['original_filename'],
+					'sidecarUrl' => caNavUrl($request, '*', '*', 'getMediaSidecarData', ['sidecar_id' => $sid], ['absolute' => true]).'/filename/'.$sf['original_filename']
+				];
+			}
+		}
+
+		$embedded_player = null;
+		if(is_array($media_data = $qr->getMediaInfo('ca_object_representations.media')) && is_array($media_data['INPUT'] ?? null)) {
+			if(($media_data['INPUT']['FETCHED_BY'] ?? null) && ($media_data['INPUT']['FETCHED_FROM'] ?? null)) {
+				$embedded_player = caGetExternalMediaEmbedCode($media_data['INPUT']['FETCHED_FROM']);
+			}
+		}
+		$use_embedded_player = ($embedded_player && (!$mimetype || $display_info['use_embedded_when_available'] ?? false));
+
 		$rep = [
+			'id' => $rep_id,
 			'representation_id' => $rep_id,
-			'mimetype' => $mimetype,
-			'media_class' => caGetMediaClass($qr->get('ca_object_representations.mimetype')),
+			'original_mimetype' => $mimetype,
+			'mimetype' => $qr->get("ca_object_representations.media.{$display_version}.mimetype"),
+			'media_class' => $use_embedded_player ? 'embed' : caGetMediaClass($mimetype),
 			'original_url' => $qr->get("ca_object_representations.media.original.url"),
 			'url' => $qr->get("ca_object_representations.media.{$display_version}.url"),
 			'original_tag' => $qr->get("ca_object_representations.media.original.tag"),
@@ -4473,37 +4778,43 @@ function caRepresentationList($request, $subject, ?array $options=null) : ?array
 			'no_overlay' => (bool)($display_info['no_overlay'] ?? false),
 			'caption' => caProcessTemplateForIDs($caption_template, $qr->tableName(), [$rep_id]),
 			'vttCaptions' => $vtt_captions,
+			'sidecars' => $sidecars,
+			'embeddedPlayer' => $embedded_player,
 			'download_version' => $allow_download ? caGetOption('download_version', $download_info, null) : null
 		];
+		
+		if($rep_id == $trans_start_rep_id) {
+			$rep['start'] = $trans_start;
+		}
 		
 		if(is_array($file_list = $qr->getFileList()) && sizeof($file_list)) {
 			$pages = array_map(function($v) {
 				return $v['preview_url'];
-			}, $file_list);	
+			}, $file_list);
 			$rep['pages_previews'] = array_values($pages);
-			
+
 			$rep['pages'] = [];
 			foreach($rep['pages_previews'] as $i => $p) {
-				$rep['pages'][] = $request->getBaseUrlPath().'/service/IIIF/representation:'.$rep_id.':'.($i+1).'/info.json';
+				$rep['pages'][] = $request->getBaseUrlPath().(caUseCleanUrls() ? '/service' : '/service.php').'/IIIF/representation:'.$rep_id.':'.($i+1).'/info.json';
 			}
 		}
-		
-		
-		$rep['display_class'] = $display_info['display_class'] ?? null;
-		
-		$opts = MediaViewerManager::viewerOptionsForDisplayClass($display_type, $display_info['display_class']);
+
+
+		$rep['display_class'] = $use_embedded_player ? 'embed' : ($display_info['display_class'] ?? null);
+
+		$opts = MediaViewerManager::viewerOptionsForDisplayClass($display_type, $display_info['display_class'] ?? null);
 		$rep['options'] = $opts;
-		
-		$opts = MediaViewerManager::viewerOptionsForDisplayClass('overlay', $display_info['display_class']);
+
+		$opts = MediaViewerManager::viewerOptionsForDisplayClass('overlay', $display_info['display_class'] ?? null);
 		$rep['overlay_options'] = $opts;
-		
-		
+
+
 		if(is_array($versions)) {
 			foreach($versions as $version) {
 				$rep[$version] = $qr->get("ca_object_representations.media.{$version}.url");
 			}
 		}
-		
+
 		$reps[] = $rep;
 	}
 	return $reps;
@@ -4530,50 +4841,52 @@ function caRepresentationList($request, $subject, ?array $options=null) : ?array
  * @see caGetMediaViewerHTML
  */
 # DEPRECATED: Still used by Pawtucket; will be removed in next version of Pawtucket
-function caRepresentationViewer($po_request, $po_data, $pt_subject, $pa_options=null) {
-	$o_view = new View($po_request, $po_request->getViewsDirectoryPath().'/bundles/');
+function caRepresentationViewer($request, $data, $subject, $options=null) {
+	$o_view = new View($request, $request->getViewsDirectoryPath().'/bundles/');
 	
-	$va_detail_config = caGetDetailConfig()->get($po_data->tableName());
-	$va_access_values = caGetUserAccessValues($po_request);
+	$va_detail_config = caGetDetailConfig()->get($data->tableName());
+	
+	// If item-level ACL is enabled rely upon ACL to do filtering
+	$va_access_values = caAclIsEnabled($data) ? null : caGetUserAccessValues($request);
 
 	// options
-	$pb_primary_only 					= caGetOption('primaryOnly', $pa_options, false);
+	$pb_primary_only 					= caGetOption('primaryOnly', $options, false);
 	
-	$show_only_media_types 				= caGetOption('representationViewerShowOnlyMediaTypes', $pa_options, null);
+	$show_only_media_types 				= caGetOption('representationViewerShowOnlyMediaTypes', $options, null);
 	if(($show_only_media_types) && !is_array($show_only_media_types)) { $show_only_media_types = [$show_only_media_types]; }
 	
-	$show_only_media_types_when_present = caGetOption('representationViewerShowOnlyMediaTypesWhenPresent', $pa_options, null);
+	$show_only_media_types_when_present = caGetOption('representationViewerShowOnlyMediaTypesWhenPresent', $options, null);
 	if(($show_only_media_types_when_present) && !is_array($show_only_media_types_when_present)) { $show_only_media_types_when_present = [$show_only_media_types_when_present]; }
 
 	
-	$ps_active_representation_class 	= caGetOption('currentRepClass', $pa_options, 'active');
-	$pb_dont_show_placeholder 			= caGetOption('dontShowPlaceholder', $pa_options, false);
-	$ps_display_annotations	 			= caGetOption('displayAnnotations', $pa_options, false);
-	$ps_annotation_display_template 	= caGetOption('displayAnnotationTemplate', $pa_options, caGetOption('displayAnnotationTemplate', $va_detail_config['options'], '^ca_representation_annotations.preferred_labels.name'));
-	$default_annotation_id		 		= caGetOption('defaultAnnotationID', $pa_options, null);
-	$start_timecode		 				= caGetOption('startTimecode', $pa_options, null);
-	$ps_display_type		 			= caGetOption('display', $pa_options, false);
-	$always_use_clover_viewer		 	= caGetOption('alwaysUseCloverViewer', $pa_options, false);
+	$ps_active_representation_class 	= caGetOption('currentRepClass', $options, 'active');
+	$pb_dont_show_placeholder 			= caGetOption('dontShowPlaceholder', $options, false);
+	$ps_display_annotations	 			= caGetOption('displayAnnotations', $options, false);
+	$ps_annotation_display_template 	= caGetOption('displayAnnotationTemplate', $options, caGetOption('displayAnnotationTemplate', $va_detail_config['options'], '^ca_representation_annotations.preferred_labels.name'));
+	$default_annotation_id		 		= caGetOption('defaultAnnotationID', $options, null);
+	$start_timecode		 				= caGetOption('startTimecode', $options, null);
+	$ps_display_type		 			= caGetOption('display', $options, false);
+	$always_use_clover_viewer		 	= caGetOption('alwaysUseCloverViewer', $options, false);
 
 	$vs_slides = '';
 	$slide_list = [];
 	
-	$t_instance = Datamodel::getInstanceByTableName($po_data->tableName(), true);
+	$t_instance = Datamodel::getInstanceByTableName($data->tableName(), true);
 	
 	$vo_data = null;
-	if(is_a($po_data, 'SearchResult') && ($t_instance) && (is_a($t_instance, 'RepresentableBaseModel'))) {
-		$vo_data = $po_data;
-	} elseif(is_a($po_data, 'ca_object_representations')) {
-		$vo_data = caMakeSearchResult('ca_object_representations', [$po_data->getPrimaryKey()]);
-	} elseif(is_a($po_data, 'RepresentableBaseModel')) {
-		$vo_data = caMakeSearchResult($po_data->tableName(), [$po_data->getPrimaryKey()]);
+	if(is_a($data, 'SearchResult') && ($t_instance) && (is_a($t_instance, 'RepresentableBaseModel'))) {
+		$vo_data = $data;
+	} elseif(is_a($data, 'ca_object_representations')) {
+		$vo_data = caMakeSearchResult('ca_object_representations', [$data->getPrimaryKey()]);
+	} elseif(is_a($data, 'RepresentableBaseModel')) {
+		$vo_data = caMakeSearchResult($data->tableName(), [$data->getPrimaryKey()]);
 	} else {
 		return _t('No media');
 	}
 	
-	$o_view->setVar('t_subject', $pt_subject);
+	$o_view->setVar('t_subject', $subject);
 	$o_view->setVar('active_representation_class', $ps_active_representation_class);
-	$o_view->setVar('context', ($vs_context = $po_request->getParameter('context', pString)) ? $vs_context : $vs_context = $po_request->getAction());
+	$o_view->setVar('context', ($vs_context = $request->getParameter('context', pString)) ? $vs_context : $vs_context = $request->getAction());
 
 	$va_rep_ids = array();
 	if (method_exists($vo_data, 'filterNonPrimaryRepresentations')) { $vo_data->filterNonPrimaryRepresentations(false); }
@@ -4583,7 +4896,7 @@ function caRepresentationViewer($po_request, $po_data, $pt_subject, $pa_options=
 		if($t_instance->getPrimaryRepresentationId()){
 			$vn_representation_id = $t_instance->getPrimaryRepresentationId();
 		}
-		if($pn_representation_id = $po_request->getParameter("representation_id", pInteger)){
+		if($pn_representation_id = $request->getParameter("representation_id", pInteger)){
 			$vn_representation_id = $pn_representation_id;
 		}
 					
@@ -4603,7 +4916,7 @@ function caRepresentationViewer($po_request, $po_data, $pt_subject, $pa_options=
 		// Fetch representations for display
 		if(sizeof($va_rep_ids) > 0){
 			$qr_reps = caMakeSearchResult('ca_object_representations', $va_rep_ids);
-			$va_rep_tags = $qr_reps->getRepresentationViewerHTMLBundles($po_request, $pt_subject, array_merge($pa_options, ['context' => $vs_context]));
+			$va_rep_tags = $qr_reps->getRepresentationViewerHTMLBundles($request, $subject, array_merge($options, ['context' => $vs_context]));
 
 			$va_rep_info = array();
 
@@ -4624,8 +4937,7 @@ function caRepresentationViewer($po_request, $po_data, $pt_subject, $pa_options=
 
 			$filtered_rep_ids = [];
 			while($qr_reps->nextHit()) {
-				if(!$qr_reps->get('ca_object_representations.media')) { continue; }
-				$mimetype = $qr_reps->getMediaInfo('ca_object_representations.media', 'original', 'mimetype');
+				if(!($mimetype = $qr_reps->getMediaInfo('ca_object_representations.media', 'original', 'mimetype'))) { continue; }
 				if($show_only_media_types && !caMimetypeIsValid($mimetype, $show_only_media_types)) { continue; }
 
 				if($show_only_media_types_when_present_reduced && !caMimetypeIsValid($mimetype, $show_only_media_types_when_present_reduced)) { continue; }
@@ -4635,7 +4947,7 @@ function caRepresentationViewer($po_request, $po_data, $pt_subject, $pa_options=
 				$vn_index = null;
 				if($vn_rep_id == $vn_primary_id){
 					$vn_index = 0;
-				}elseif (!($vn_index = (int)$qr_reps->get(RepresentableBaseModel::getRepresentationRelationshipTableName($pt_subject->tableName()).'.rank'))) {
+				}elseif (!($vn_index = (int)$qr_reps->get(RepresentableBaseModel::getRepresentationRelationshipTableName($subject->tableName()).'.rank'))) {
 					$vn_index = $qr_reps->get('ca_object_representations.representation_id');
 				}
 				$va_rep_info[$vn_index] = array("rep_id" => $vn_rep_id, "tag" => $va_rep_tags[$vn_rep_id]);
@@ -4662,7 +4974,7 @@ function caRepresentationViewer($po_request, $po_data, $pt_subject, $pa_options=
 				$vn_count++;
 			}
 		} elseif(!$pb_dont_show_placeholder) {
-			if(!$po_request->config->get("disable_lightbox")){
+			if(!$request->config->get("disable_lightbox")){
 				$o_lightbox_config = caGetLightboxConfig();
 
 				if(!($vs_lightbox_icon = $o_lightbox_config->get("addToLightboxIcon"))){
@@ -4672,15 +4984,15 @@ function caRepresentationViewer($po_request, $po_data, $pt_subject, $pa_options=
 				$vs_lightbox_displayname = $va_lightboxDisplayName["singular"];
 				$vs_lightbox_displayname_plural = $va_lightboxDisplayName["plural"];
 				$vs_tool_bar = "<div id='detailMediaToolbar'>";
-				if ($po_request->isLoggedIn()) {
-					$vs_tool_bar .= " <a href='#' onclick='caMediaPanel.showPanel(\"".caNavUrl($po_request, '', 'Lightbox', 'addItemForm', array($pt_subject->primaryKey() => $pt_subject->getPrimaryKey()))."\"); return false;' aria-label='"._t("Add item to %1", $vs_lightbox_displayname)."' title='"._t("Add item to %1", $vs_lightbox_displayname)."'>".$vs_lightbox_icon."</a>\n";
+				if ($request->isLoggedIn()) {
+					$vs_tool_bar .= " <a href='#' onclick='caMediaPanel.showPanel(\"".caNavUrl($request, '', 'Lightbox', 'addItemForm', array($subject->primaryKey() => $subject->getPrimaryKey()))."\"); return false;' aria-label='"._t("Add item to %1", $vs_lightbox_displayname)."' title='"._t("Add item to %1", $vs_lightbox_displayname)."'>".$vs_lightbox_icon."</a>\n";
 				}else{
-					$vs_tool_bar .= " <a href='#' onclick='caMediaPanel.showPanel(\"".caNavUrl($po_request, '', 'LoginReg', 'LoginForm')."\"); return false;' aria-label='"._t("Login to add item to %1", $vs_lightbox_displayname)."' title='"._t("Login to add item to %1", $vs_lightbox_displayname)."'>".$vs_lightbox_icon."</a>\n";
+					$vs_tool_bar .= " <a href='#' onclick='caMediaPanel.showPanel(\"".caNavUrl($request, '', 'LoginReg', 'LoginForm')."\"); return false;' aria-label='"._t("Login to add item to %1", $vs_lightbox_displayname)."' title='"._t("Login to add item to %1", $vs_lightbox_displayname)."'>".$vs_lightbox_icon."</a>\n";
 				}
 				$vs_tool_bar .= "</div><!-- end detailMediaToolbar -->\n";
 			}
 
-			$vs_placeholder = "<div class='detailMediaPlaceholder' aria-label='No media available'>".caGetPlaceholder($pt_subject->getTypeCode(), "placeholder_large_media_icon")."</div>".$vs_tool_bar;
+			$vs_placeholder = "<div class='detailMediaPlaceholder' aria-label='No media available'>".caGetPlaceholder($subject->getTypeCode(), "placeholder_large_media_icon")."</div>".$vs_tool_bar;
 		}
 	}	
 	
@@ -4774,13 +5086,13 @@ function caRepToolbar($po_request, $pt_representation, $pt_subject, $pa_options=
  */
 function caGetAvailableDownloadVersions(RequestHTTP $request, ?string $mimetype, ?array $options=null) {
 	$download_display_info = caGetMediaDisplayInfoForMimetype('download', $mimetype);
-	
+
 	$download_version = caGetOption(['download_version', 'display_version'], $download_display_info);
 	$download_version_by_role = caGetOption('roles', $download_display_info);
-		
+
 	$available_versions = [];
 	if($download_version) { $available_versions[] = $download_version; }
-	
+
 	if($request->isLoggedIn()) {
 		$user_roles = $request->user->getUserRoles(['skipVars' => true]);
 		foreach($user_roles as $role) {
@@ -4791,7 +5103,7 @@ function caGetAvailableDownloadVersions(RequestHTTP $request, ?string $mimetype,
 			}
 		}
 	}
-	
+
 	if(caGetOption('returnVersionForUser', $options, false)) {
 		return $download_version;
 	}
@@ -4800,15 +5112,15 @@ function caGetAvailableDownloadVersions(RequestHTTP $request, ?string $mimetype,
 # ---------------------------------------
 /**
  * Extract an IIIF service-style media identifier from the current request. First checks for a "identifier" parameter, which is
- * assumed to be an IIIF service-style media identifier (Ex. representation:114; attribute:29341). If 
+ * assumed to be an IIIF service-style media identifier (Ex. representation:114; attribute:29341). If
  * that is not defined the numeric representation_id or value_id parameters are converted into representation and attribute IIIF identifiers respectively.
  *
  * @param RequestHTTP $po_request The current request
  * @return string IIIF service-style media identifier or null if no identifier is found
  */
-function caGetMediaIdentifier($po_request) {		
+function caGetMediaIdentifier($po_request) {
 	if (!($ps_identifier = $po_request->getParameter('identifier', pString))) {
-		if($pn_representation_id = $po_request->getParameter('representation_id', pInteger)) { 
+		if($pn_representation_id = $po_request->getParameter('representation_id', pInteger)) {
 			$ps_identifier = "representation:{$pn_representation_id}";
 		} elseif($pn_value_id = $po_request->getParameter('value_id', pInteger)) {
 			$ps_identifier = "attribute:{$pn_value_id}";
@@ -4826,7 +5138,7 @@ function caGetMediaIdentifier($po_request) {
  *		checkAccess = [TODO: IMPLEMENT THIS]
  * @return ca_object_representations|ca_attribute_values instance
  */
-function caGetMediaForMediaIdentifier(string $identifier, array $options=null) {		
+function caGetMediaForMediaIdentifier(string $identifier, array $options=null) {
 	list($type, $id) = explode(':', $identifier);
 
 	switch(strtolower($type)) {
@@ -4853,8 +5165,8 @@ function caGetMediaAnnotationList($po_data, $pa_options=null) {
 	$va_annotation_list = [];
 	$va_props = $po_data->getMediaInfo('media', 'original', 'PROPERTIES');
 	if (
-		is_array($va_annotations = $po_data->get('ca_representation_annotations.annotation_id', array('returnAsArray' => true))) 
-		&& 
+		is_array($va_annotations = $po_data->get('ca_representation_annotations.annotation_id', array('returnAsArray' => true)))
+		&&
 		sizeof($va_annotations)
 		&&
 		($qr_annotations = caMakeSearchResult('ca_representation_annotations', $va_annotations))
@@ -4904,6 +5216,7 @@ function caGetMediaViewerHTML($po_request, $ps_identifier, $pt_subject, $pa_opti
 	$pa_check_acccess 					= caGetOption('checkAccess', $pa_options, null);
 	$pb_no_overlay						= (bool)caGetOption('noOverlay', $pa_options, false);
 	$item_id							= (int)caGetOption('item_id', $pa_options, null);
+	$show_annotations					= (bool)caGetOption('showAnnotations', $pa_options, true);
 
 	$vs_caption = $vs_tool_bar = '';
 
@@ -4918,7 +5231,7 @@ function caGetMediaViewerHTML($po_request, $ps_identifier, $pt_subject, $pa_opti
 			if ($pb_inline) {
 				$vs_caption = ($vs_template = caGetOption('captionTemplate', $pa_options, caGetOption('captionTemplate', $va_display_info, null))) ? $t_instance->getWithTemplate($vs_template) : '';
 			}
-			if (!$t_instance->isReadable($po_request)) { 
+			if (!$t_instance->isReadable($po_request)) {
 				throw new ApplicationException(_t('Cannot view media'));
 			}
 
@@ -4932,8 +5245,8 @@ function caGetMediaViewerHTML($po_request, $ps_identifier, $pt_subject, $pa_opti
 			$va_display_info = caGetMediaDisplayInfo($ps_display_type, $vs_mimetype);
 
 			if ((($vn_use_universal_viewer_for_image_list_length = caGetOption('use_universal_viewer_for_image_list_length_at_least', $va_display_info, null))
-			||
-			($vn_use_mirador_for_image_list_length = caGetOption('use_mirador_for_image_list_length_at_least', $va_display_info, null)))
+			     ||
+			     ($vn_use_mirador_for_image_list_length = caGetOption('use_mirador_for_image_list_length_at_least', $va_display_info, null)))
 			) {
 				$vn_image_count = $pt_subject->numberOfRepresentationsOfClass('image');
 				$vn_rep_count = $pt_subject->getRepresentationCount();
@@ -4960,15 +5273,15 @@ function caGetMediaViewerHTML($po_request, $ps_identifier, $pt_subject, $pa_opti
 			}
 
 			$vs_viewer = $vs_viewer_name::getViewerHTML(
-				$po_request, 
-				"representation:{$pn_representation_id}", 
+				$po_request,
+				"representation:{$pn_representation_id}",
 				['t_instance' => $t_instance, 't_subject' => $pt_subject, 'display' => $va_display_info, 'display_type' => $ps_display_type],
-				['viewerWrapper' => caGetOption('inline', $pa_options, false) ? 'viewerInline' : null, 'context' => $ps_context, 'hideOverlayControls' => $pb_hide_overlay_controls, 
-				'noOverlay' => $pb_no_overlay, 'checkAccess' => $pa_check_acccess, 'item_id' => $item_id,
-				'resultList' => caGetOption('resultList', $pa_options, null), 'showRepresentationViewerNextPreviousLinks' => (bool)caGetOption('showRepresentationViewerNextPreviousLinks', $pa_options, false)]
+				['viewerWrapper' => caGetOption('inline', $pa_options, false) ? 'viewerInline' : null, 'context' => $ps_context, 'hideOverlayControls' => $pb_hide_overlay_controls,
+				 'noOverlay' => $pb_no_overlay, 'checkAccess' => $pa_check_acccess, 'item_id' => $item_id,
+				 'resultList' => caGetOption('resultList', $pa_options, null), 'showRepresentationViewerNextPreviousLinks' => (bool)caGetOption('showRepresentationViewerNextPreviousLinks', $pa_options, false), 'showAnnotations' => $show_annotations]
 			);
 
-			if ($pb_inline) {	
+			if ($pb_inline) {
 				$vs_tool_bar = caRepToolbar($po_request, $t_instance, $pt_subject, array('display' => $ps_display_type, 'context' => $ps_context, 'checkAccess' => $pa_check_acccess));
 				$vs_viewer = "<div class='repViewerContCont'><div id='cont{$pn_representation_id}' class='repViewerCont'>{$vs_viewer}{$vs_tool_bar}{$vs_caption}</div></div>";
 			}
@@ -4991,8 +5304,8 @@ function caGetMediaViewerHTML($po_request, $ps_identifier, $pt_subject, $pa_opti
 			$pt_subject = Datamodel::getInstanceByTableNum($t_attr->get('table_num'), true);
 			$pt_subject->load($t_attr->get('row_id'));
 
-			
-			if (!$pt_subject->isReadable($po_request)) { 
+
+			if (!$pt_subject->isReadable($po_request)) {
 				throw new ApplicationException(_t('Cannot view media'));
 			}
 			if (!($vs_viewer_name = MediaViewerManager::getViewerForMimetype($ps_display_type, $vs_mimetype = $t_instance->getMediaInfo('value_blob', 'original', 'MIMETYPE')))) {
@@ -5000,10 +5313,10 @@ function caGetMediaViewerHTML($po_request, $ps_identifier, $pt_subject, $pa_opti
 			}
 
 			$vs_viewer = $vs_viewer_name::getViewerHTML(
-				$po_request, 
-				"attribute:{$pn_value_id}", 
+				$po_request,
+				"attribute:{$pn_value_id}",
 				['t_instance' => $t_instance, 't_subject' => $pt_subject, 'display' => caGetMediaDisplayInfo($ps_display_type, $vs_mimetype), 'display_type' => $ps_display_type],
-				['viewerWrapper' => caGetOption('inline', $pa_options, false) ? 'viewerInline' : null, 'context' => $ps_context, 'hideOverlayControls' => $pb_hide_overlay_controls, 'checkAccess' => $pa_check_acccess, 'noOverlay' => $pb_no_overlay]
+				['viewerWrapper' => caGetOption('inline', $pa_options, false) ? 'viewerInline' : null, 'context' => $ps_context, 'hideOverlayControls' => $pb_hide_overlay_controls, 'checkAccess' => $pa_check_acccess, 'noOverlay' => $pb_no_overlay, 'showAnnotations' => false]
 			);
 
 			if ($pb_inline) {
@@ -5048,8 +5361,8 @@ function caGetMediaViewerData($po_request, $ps_identifier, $pt_subject, $pa_opti
 
 			$va_display_info = caGetMediaDisplayInfo($ps_display_type, $vs_mimetype);
 			if ((($vn_use_universal_viewer_for_image_list_length = caGetOption('use_universal_viewer_for_image_list_length_at_least', $va_display_info, null))
-			||
-			($vn_use_mirador_for_image_list_length = caGetOption('use_mirador_for_image_list_length_at_least', $va_display_info, null)))
+			     ||
+			     ($vn_use_mirador_for_image_list_length = caGetOption('use_mirador_for_image_list_length_at_least', $va_display_info, null)))
 			) {
 				$vn_image_count = $pt_subject->numberOfRepresentationsOfClass('image');
 				$vn_rep_count = $pt_subject->getRepresentationCount();
@@ -5190,18 +5503,18 @@ function caMediaDataAutocomplete($po_request, $ps_identifier, $pt_subject, $pa_o
  * @param RepresentableBaseModel $pt_subject A model instance loaded with the subject (the record the media is shown in the context of. Eg. if a representation is shown for an object this is an instance for that object record)
  * @param array $pa_options Options include:
  *			display = media_display.conf display version to use. [Default is 'detail']
- *		
+ *
  * @return array Array of HTML media viewers for representations referenced by $po_data
  * @throws ApplicationException
  */
 function caRepresentationViewerHTMLBundles($po_request, $po_data, $pt_subject, $pa_options=null) {
 	$ps_display_type 		= caGetOption('display', $pa_options, null);
 	$pn_subject_id = $pt_subject->getPrimaryKey();
-	
+
 	$va_reps = [];
 	while($po_data->nextHit()) {
 		$va_representation_ids = $po_data->get('ca_object_representations.representation_id', ['returnAsArray' => true]);
-		
+
 		foreach($va_representation_ids as $vn_representation_id) {
 			$t_instance = new ca_object_representations($vn_representation_id);
 
@@ -5241,13 +5554,11 @@ function caRepresentationViewerHTMLBundles($po_request, $po_data, $pt_subject, $
 			$vs_caption = (isset($pa_options["captionTemplate"]) && $pa_options["captionTemplate"]) ? $po_data->getWithTemplate($pa_options["captionTemplate"]) : "";
 
 			$va_reps[$vn_rep_id = $po_data->get('ca_object_representations.representation_id')] = "<div data-representation_id='{$vn_rep_id}' class='repViewerContCont'><div id='cont{$vn_rep_id}' class='repViewerCont'>".$vs_viewer_name::getViewerHTML(
-				$po_request, 
-				"representation:{$vn_representation_id}", 
-				['t_instance' => $t_instance, 't_subject' => $pt_subject, 'display' => $va_display_info, 'display_type' => $ps_display_type],
-				['viewerWrapper' => 'viewerInline', 'context' => caGetOption('context', $pa_options, null), 'checkAccess' => caGetOption('checkAccess', $pa_options, null)]
-			).$vs_tool_bar.$vs_caption."</div></div>";
-
-			//if (sizeof($va_reps) > 10) { break(2); }
+					$po_request,
+					"representation:{$vn_representation_id}",
+					['t_instance' => $t_instance, 't_subject' => $pt_subject, 'display' => $va_display_info, 'display_type' => $ps_display_type],
+					['viewerWrapper' => 'viewerInline', 'context' => caGetOption('context', $pa_options, null), 'checkAccess' => caGetOption('checkAccess', $pa_options, null)]
+				).$vs_tool_bar.$vs_caption."</div></div>";
 		}
 	}
 	return $va_reps;
@@ -5299,22 +5610,22 @@ function caGetBundlePreviewForRelationshipBundle($pa_initial_values, $ps_delimit
 }
 # ------------------------------------------------------------------
 /**
- * Perform tag substitution on a view. 
+ * Perform tag substitution on a view.
  *
  * Views can contain tags in the form {{{tagname}}}. Some tags, such as "itemType" and "detailType" are defined by
  * the detail controller. More usefully, you can pull data from the item being detailed by using a valid "get" expression
  * as a tag (Eg. {{{ca_objects.idno}}}. Even more usefully for some, you can also use a valid bundle display template
- * (see http://docs.collectiveaccess.org/wiki/Bundle_Display_Templates) as a tag. The template will be evaluated in the 
+ * (see http://docs.collectiveaccess.org/wiki/Bundle_Display_Templates) as a tag. The template will be evaluated in the
  * context of the item being detailed.
  *
  * @param View $po_view
  * @param string $ps_template_path
  * @param BaseModel|SearchResult $pm_subject
  * @param array $pa_options
- * 			render = 
- *			checkAccess = 
- *			clearVars = 
- *			barcodes = 
+ * 			render =
+ *			checkAccess =
+ *			clearVars =
+ *			barcodes =
  *
  * @return array|string
  */
@@ -5357,37 +5668,100 @@ function caDoTemplateTagSubstitution($po_view, $pm_subject, $ps_template_path, $
 /**
  * Check if hierarchy browser drag-and-drop sorting is enabled for the current user in the current table for a given item.
  *
- * @param RequestHTTP $pt_request The current request
- * @param string $ps_table The table being browsed
- * @param int $pn_id The primary key for the parent of the hierarchy level being browsed. Some tables (notably ca_list_items) can have different enabled statuses for different items. If null then status is determined at the table level. [Default is null]
+ * @param RequestHTTP $request The current request
+ * @param string $table The table being browsed
+ * @param int $id The primary key for the parent of the hierarchy level being browsed. Some tables (notably ca_list_items) can have different enabled statuses for different items. If null then status is determined at the table level. [Default is null]
  *
  * @return bool
  */
-function caDragAndDropSortingForHierarchyEnabled($pt_request, $ps_table, $pn_id=null) {
+function caDragAndDropSortingForHierarchyEnabled(RequestHTTP $request, string $table, ?int $id=null) : ?bool {
 	$o_config = Configuration::load();
 
-	if (!($t_instance = Datamodel::getInstanceByTableName($ps_table, true))) { return null; }
+	if (!($t_instance = Datamodel::getInstanceByTableName($table, true))) { return null; }
 
-	if(!$pt_request->isLoggedIn() || (!$pt_request->user->canDoAction("can_edit_{$ps_table}") && (($vs_hier_table = $t_instance->getProperty('HIERARCHY_DEFINITION_TABLE')) ? !$pt_request->user->canDoAction("can_edit_{$vs_hier_table}") : false))) { return false; }
+	if(!$request->isLoggedIn() || (!$request->user->canDoAction("can_edit_{$table}") && (($hier_table = $t_instance->getProperty('HIERARCHY_DEFINITION_TABLE')) ? !$request->user->canDoAction("can_edit_{$hier_table}") : false))) { return false; }
 	if (!$t_instance->isHierarchical()) { return false; }
-	if (!($vs_rank_fld = $t_instance->getProperty('RANK'))) { return false; }
-	if (!is_null($pn_id) && !$t_instance->load($pn_id)) { return false; }
+	if (!($rank_fld = $t_instance->getProperty('RANK'))) { return false; }
+	if (!is_null($id) && !$t_instance->load($id)) { return false; }
 
-	$vs_def_table_name = $t_instance->getProperty('HIERARCHY_DEFINITION_TABLE');
-	$vs_def_id_fld = $t_instance->getProperty('HIERARCHY_ID_FLD');
+	$def_table_name = $t_instance->getProperty('HIERARCHY_DEFINITION_TABLE');
+	$def_id_fld = $t_instance->getProperty('HIERARCHY_ID_FLD');
 
-	if ($vs_def_table_name && ($t_def = Datamodel::getInstanceByTableName($vs_def_table_name, true)) && ($t_def->load($t_instance->get($vs_def_id_fld))) && ($t_def->hasField('default_sort')) && ((int)$t_def->get('default_sort') === __CA_LISTS_SORT_BY_RANK__)) {
+	if ($def_table_name && ($t_def = Datamodel::getInstanceByTableName($def_table_name, true)) && ($t_def->load($t_instance->get($def_id_fld))) && ($t_def->hasField('default_sort')) && ((int)$t_def->get('default_sort') === __CA_LISTS_SORT_BY_RANK__)) {
 		return true;
 	} else {
-		$va_sort_values = $o_config->getList("{$ps_table}_hierarchy_browser_sort_values");
-		if ((sizeof($va_sort_values) >= 1) && ($va_sort_values[0] === "{$ps_table}.{$vs_rank_fld}")) { return true; }
+		//$sort_values = $o_config->getList("{$table}_hierarchy_browser_sort_values");
+		$sort_values = caGetHierarchyBrowserSortValues($table, $t_instance);
+		if ((sizeof($sort_values) >= 1) && ($sort_values[0] === "{$table}.{$rank_fld}")) { return true; }
 	}
 	return false;
 }
 # ------------------------------------------------------------------
 /**
+ *
+ */
+function caGetHierarchyBrowserSortValues(string $table, ?BaseModel $t_instance=null) : ?array {
+	$o_config = Configuration::load();
+	$sort_value = null;
+	if($t_instance && $t_instance->isLoaded() && ($sort_element = $o_config->get("{$table}_hierarchy_browser_use_for_sort"))){
+		$itable = $t_instance->tableName();
+		if(is_array($ancestor_ids = $t_instance->getHierarchyAncestors(null, ['idsOnly' => true, 'includeSelf' => true])) && sizeof($ancestor_ids)) {
+			// Try to find metadata-specified sort in parent record of passed instance
+			if($qr = caMakeSearchResult($t_instance->tableName(), $ancestor_ids)) {
+				while($qr->nextHit()) {
+					if(($sort_value = $qr->get("{$itable}.{$sort_element}", ['convertCodesToValue' => true]))) {
+						return [$sort_value];
+						break;
+					}
+				}
+			}
+
+			if($o_config->get('ca_objects_x_collections_hierarchy_enabled')) {
+				// If sorting objects and:
+				//		1. instance is object
+				//		2. object has no parents
+				//		3. object-collection hierarchy is enabled
+				//		4. A metadata element for metadata-specified sort is configured
+				// then try to pull related collections and see if they define a sort for the objects list
+				if(
+					($table === 'ca_objects') && (($itable === 'ca_objects') && sizeof($ancestor_ids) === 1) &&
+					($sort_element = $o_config->get("ca_objects_hierarchy_browser_use_for_sort"))
+				) {
+					$types = caGetObjectCollectionHierarchyRelationshipTypes();
+					$coll_ids = $t_instance->getRelatedItems('ca_collections', ['idsOnly' => true, 'restrictToTypes' => $types]);
+					if(is_array($coll_ids) && sizeof($coll_ids)) {
+						if($qr = caMakeSearchResult('ca_collections', $coll_ids)) {
+							while($qr->nextHit()) {
+								if(($sort_value = $qr->get("ca_collections.{$sort_element}", ['convertCodesToValue' => true]))) {
+									return [$sort_value];
+									break;
+								}
+								$t_coll = $qr->getInstance();
+								if(is_array($ancestor_ids = $t_coll->getHierarchyAncestors(null, ['idsOnly' => true, 'includeSelf' => false])) && sizeof($ancestor_ids)) {
+									if($qr = caMakeSearchResult('ca_collections', $ancestor_ids)) {
+										while($qr->nextHit()) {
+											if(($sort_value = $qr->get($sort_element, ['convertCodesToValue' => true]))) {
+												return [$sort_value];
+												break;
+											}
+										}
+									}
+								}
+							}
+						}
+					}
+				}
+			}
+		}
+	}
+
+	$sort_values = $o_config->getList("{$table}_hierarchy_browser_sort_values");
+	return $sort_values;
+}
+# ------------------------------------------------------------------
+/**
  * Return an array of statuses for drag-and-drop reordering by row_id for a given table. If the table does not support separate
- * drag-and-drop statuses per row then a boolean value is returned that applies to the entire table. 
+ * drag-and-drop statuses per row then a boolean value is returned that applies to the entire table.
  *
  * Currently, only ca_list_items supports per-row statuses.
  *
@@ -5444,19 +5818,21 @@ function caExtractSettingValueByLocale($pa_settings, $ps_key, $ps_locale) {
 /**
  *
  *
- * @param RequestHTTP $po_request
- * @param string $ps_text
- * @param array $pa_options Options include:
+ * @param RequestHTTP $request
+ * @param string $text
+ * @param array $options Options include:
  *      page = Page_id or path to evaluate media within. [Default is null]
- *		value_id = 
+ *		value_id =
  *
  * @return string
  */
-function caProcessReferenceTags($request, $text, $options=null) {
+function caProcessReferenceTags(RequestHTTP $request, ?string $text, ?array $options=null) {
 	$pm_page = caGetOption('page', $options, null);
 	$idnos = [];
 
-	$allowed_tags = ['b', 'i', 'em', 'strong', 'u', 'strike', 'img', 'video', 'audio', 'div', 'span']; // TODO: make configurable
+	if(!is_array($allowed_tags = $request->getAppConfig()->getList('reference_tag_allowed_html_tags'))) {
+		$allowed_tags = ['b', 'i', 'em', 'strong', 'u', 'strike', 'img', 'video', 'audio', 'div', 'span'];
+	}
 
 	$text = html_entity_decode($text);
 	$value_id = caGetOption('value_id', $options, null);
@@ -5467,13 +5843,17 @@ function caProcessReferenceTags($request, $text, $options=null) {
 		'object' => 'ca_objects', 'entity' => 'ca_entities', 'place' => 'ca_places',
 		'occurrence' => 'ca_occurrences', 'collection' => 'ca_collections', 'loan' => 'ca_loans',
 		'movement' => 'ca_movements', 'location' => 'ca_storage_locations', 'media' => 'ca_site_page_media', 'mediaRef' => 'ca_attributes'];
-	
+
+	if(is_array($additional_tags = $request->getAppConfig()->getAssoc('reference_tag_aliases'))) {
+		$tags = array_merge($tags, $additional_tags);
+	}
+
 	// Old style (bbcode-like) tags
 	foreach($tags as $ref_tag => $ref_type
 	) {
 		if (preg_match_all("!\[{$ref_tag} ([^\]]+)\]([^\[]+)\[/{$ref_tag}\]!", $text, $matches)) {
 			foreach($matches[1] as $i => $attr_string) {
-				if (sizeof($vals = caParseAttributes($attr_string, ['id', 'idno', 'class', 'version'])) > 0) {
+				if (sizeof($vals = caParseAttributes($attr_string, ['id', 'idno', 'class', 'version', 'mode', 'target'])) > 0) {
 					$vals['content'] = $matches[2][$i];
 					$idnos[$ref_type][$matches[0][$i]] = array_filter($vals, function($v) { return !is_null($v); });
 				}
@@ -5481,13 +5861,13 @@ function caProcessReferenceTags($request, $text, $options=null) {
 		}
 		if (preg_match_all("!\[{$ref_tag} ([^\]]+)/\]!", $text, $matches)) {
 			foreach($matches[1] as $i => $attr_string) {
-				if (sizeof($vals = caParseAttributes($attr_string, ['id', 'idno', 'class', 'version'])) > 0) {
+				if (sizeof($vals = caParseAttributes($attr_string, ['id', 'idno', 'class', 'version', 'mode', 'target'])) > 0) {
 					$idnos[$ref_type][$matches[0][$i]] = array_filter($vals, function($v) { return !is_null($v); });
 				}
 			}
 		}
 	}
-	
+
 	// New style (html-like) tags 
 	// Ex. <object idno="2024.001">^ca_objects.preferred_labels.name</object>
 	$o_doc = str_get_dom($text);
@@ -5505,18 +5885,18 @@ function caProcessReferenceTags($request, $text, $options=null) {
 				case 'mediagroup':
 					$rep_ids = [];
 					$group_count++;
-					if($t_instance = caGetInstanceForValueID($value_id)) {							
+					if($t_instance = caGetInstanceForValueID($value_id)) {
 						if(!($group = mb_strtolower($node->group))) { $group = "group_{$group_count}"; }
-						
+
 						$render = strtolower($node->render);
 						$template = strtolower($node->getInnerText());
 						$idnos = $node->idnos;
-						
+
 						if($group && ($qr = $t_instance->getRepresentationsAsSearchResult())) {
 							$media_group = [];
 							while($qr->nextHit()) {
 								if(mb_strtolower($qr->get('ca_object_representations.media_group')) !== $group) { continue; }
-								
+
 								$media_item = [
 									'representation_id' => $rep_id = $qr->get('ca_object_representations.representation_id'),
 									'caption' => $qr->get('ca_object_representations.caption'),
@@ -5528,17 +5908,17 @@ function caProcessReferenceTags($request, $text, $options=null) {
 									$media_item['urls'][$v] = $qr->getMediaUrl('media', $v);
 									$media_item['tags'][$v] = $qr->getMediaTag('media', $v);
 								}
-								
+
 								$media_group[] = $media_item;
 							}
 							$rep_ids = array_map(function($v) { return $v['representation_id']; }, $media_group);
-						}	
-						
+						}
+
 						if($idnos) {
 							$idnos = preg_split('![ ]*[;,]+[ ]*!', $idnos);
 							if(sizeof($idnos = array_filter($idnos, 'strlen'))) {
 								$idnos = array_map('trim', $idnos);
-								
+
 								$acc = [];
 								if($qr = ca_objects::findAsSearchResult(['idno' => ['IN', $idnos]])) {
 									while($qr->nextHit()) {
@@ -5556,7 +5936,7 @@ function caProcessReferenceTags($request, $text, $options=null) {
 											$media_item['urls'][$v] = $qr->getMediaUrl('media', $v);
 											$media_item['tags'][$v] = $qr->getMediaTag('media', $v);
 										}
-										
+
 										$acc[$idno] = $media_item;
 									}
 									foreach($idnos as $idno) {
@@ -5565,7 +5945,7 @@ function caProcessReferenceTags($request, $text, $options=null) {
 								}
 							}
 						}
-						
+
 						if(sizeof($rep_ids)) {
 							$view = new View($request, $request->getViewsDirectoryPath()."/bundles/");
 							$view->setVar('representation_ids', $rep_ids);
@@ -5591,7 +5971,7 @@ function caProcessReferenceTags($request, $text, $options=null) {
 		}
 	}
 	$text = str_replace(array("<~root~>", "</~root~>"), "", $o_doc->html());
-	
+
 	if (sizeof($idnos)) {
 		foreach($idnos as $ref_type => $va_tags) {
 			switch($ref_type) {
@@ -5619,9 +5999,10 @@ function caProcessReferenceTags($request, $text, $options=null) {
 						} elseif (strlen($pm_page)) {
 							$params['path'] = $pm_page;
 						}
+						$return = $va_l['mode'] ?? null;
 						$qr_m = ca_site_page_media::find($params, ['returnAs' => 'searchResult']);
 						while ($qr_m->nextHit()) {
-							if (is_array($access_values) && !in_array($qr_m->get('access'), $access_values)) { 
+							if (is_array($access_values) && !in_array($qr_m->get('access'), $access_values)) {
 								$text = str_replace($tag, '', $text); // remove tag that cannot be resolved.
 								continue;
 							}
@@ -5631,13 +6012,20 @@ function caProcessReferenceTags($request, $text, $options=null) {
 							if (!($idno = trim($qr_m->get('idno')))) { $idno = null; }
 
 							$alt_text = caGetOption(['caption', 'title', 'idno'], ['caption' => $caption, 'title' => $title, 'idno' => $idno], null);
-
-							if ($template = $va_l['content']) {
+							if (($template = $va_l['content']) && ($return !== 'link')) {
 								$template = str_replace("^title", $title, $template);
 								$template = str_replace("^caption", $caption, $template);
 								$template = str_replace("^idno", $idno, $template);
 								$template = str_replace("^file", $qr_m->getMediaTag('media', caGetOption('version', $va_l, array_shift($qr_m->getMediaVersions('media'))), ['alt' => $alt_text]), $template);
 								$text = str_replace($tag, $template, $text);
+							} elseif($return === 'url') {
+								$text = str_replace($tag, $qr_m->getMediaUrl('media', caGetOption('version', $va_l, array_shift($qr_m->getMediaVersions('media'))), ['alt' => $alt_text]), $text);
+							} elseif($return === 'link') {
+								$url = $qr_m->getMediaUrl('media', caGetOption('version', $va_l, array_shift($qr_m->getMediaVersions('media'))), ['alt' => $alt_text]);
+								$link_text = $va_l['content'] ?? $url;
+								$target = $va_l['target'] ?? null;
+								$link = "<a href='{$url}'".($target ? " target='{$target}'" : '').">{$link_text}</a>";
+								$text = str_replace($tag, $link, $text);
 							} else {
 								$text = str_replace($tag, $qr_m->getMediaTag('media', caGetOption('version', $va_l, array_shift($qr_m->getMediaVersions('media'))), ['alt' => $alt_text]), $text);
 							}
@@ -5664,7 +6052,7 @@ function caProcessReferenceTags($request, $text, $options=null) {
 									break;
 							}
 						}
-						
+
 						$text = str_replace($tag, $link_text, $text);
 					}
 					break;
@@ -5691,7 +6079,7 @@ function caGetLookupUrlsForTables($po_request=null, $pa_tables=null) {
 	foreach($pa_tables as $vs_table) {
 		if (!caTableIsActive($vs_table)) { continue; }
 		$va_urls = caJSONLookupServiceUrl($po_request, $vs_table);
-		$va_lookup_urls[$vs_table] = ['singular' => Datamodel::getTableProperty($vs_table, 'NAME_SINGULAR'), 'plural' => Datamodel::getTableProperty($vs_table, 'NAME_PLURAL'), 'code' => strtolower(Datamodel::getTableProperty($vs_table, 'NAME_SINGULAR')), 'url' => $va_urls['search']];   
+		$va_lookup_urls[$vs_table] = ['singular' => Datamodel::getTableProperty($vs_table, 'NAME_SINGULAR'), 'plural' => Datamodel::getTableProperty($vs_table, 'NAME_PLURAL'), 'code' => strtolower(Datamodel::getTableProperty($vs_table, 'NAME_SINGULAR')), 'url' => $va_urls['search']];
 	}
 	return $va_lookup_urls;
 }
@@ -5738,7 +6126,7 @@ function caConvertCurrentLocationCriteriaToBundleSettings() {
  * "blank_label_text" option. If the option is not set the default value of
  * "[BLANK]" will be returned.
  *
- * @param mixed $table Table name (or number) blank label is to be applied to. If set 
+ * @param mixed $table Table name (or number) blank label is to be applied to. If set
  *						table-specific text is set with fallback to general "blank_label_text"
  *
  * @return string
@@ -5807,20 +6195,19 @@ function caFormatPersonName($fname, $lname, $default=null){
  * @param string $filename
  * @param array $options No options are currently supported
  *
- * @return string 
+ * @return string
  * @throws ApplicationException
  */
 function caEscapeFilenameForDownload(string $filename, ?array $options=null) : string {
-	$v = preg_replace("![\|;\<\>\(\)\$\`\~&\\\\]+!", "_", html_entity_decode($filename));
+	$v = preg_replace("![\|;\<\>\(\)\$\`\~&\\\\,]+!", "_", html_entity_decode($filename));
 	if(preg_match('^\.+$', $filename)) {
 		throw new ApplicationError(_t('Invalid filename'));
 	}
 	return $v;
 }
-
 # ------------------------------------------------------------------
 /**
- * Generate name for downloaded representation media file based upon app.conf 
+ * Generate name for downloaded representation media file based upon app.conf
  * downloaded_file_naming directive.
  *
  * @param string $table Table name of primary record (Eg. ca_objects when downloaded representations related to an object).
@@ -5852,16 +6239,16 @@ function caGetRepresentationDownloadFileName(string $table, array $data, ?array 
 		case 'original_name':
 		default:
 			if (strpos($mode, "^") !== false) { // template
-			   $filename = caProcessTemplateForIDs($mode, 'ca_object_representations', [$data['representation_id']]);
-			   
+				$filename = caProcessTemplateForIDs($mode, 'ca_object_representations', [$data['representation_id']]);
+
 			} elseif ($data['original_filename']) {
 				$tmp = explode('.', $data['original_filename']);
-				if (sizeof($tmp) > 1) { 
+				if (sizeof($tmp) > 1) {
 					if (strlen($ext = array_pop($tmp)) < 3) {
 						$tmp[] = $ext;
 					}
 				}
-				$filename = join('_', $tmp); 					
+				$filename = join('_', $tmp);
 			} else {
 				$filename = $data['idno'].'_representation_'.$data['representation_id'].'_'.$data['version'];
 			}
@@ -5874,19 +6261,19 @@ function caGetRepresentationDownloadFileName(string $table, array $data, ?array 
 				$filename .= '.'.$data['extension'];
 			}
 			break;
-	} 
+	}
 
 	return caEscapeFilenameForDownload($filename);
 }
 # ------------------------------------------------------------------
 /**
- * Generate name for downloaded ZIP file containing multiple representation media files based upon app.conf 
+ * Generate name for downloaded ZIP file containing multiple representation media files based upon app.conf
  * downloaded_file_naming directive.
  *
  * @param string $table Table name of primary record (Eg. ca_objects when downloaded representations related to an object).
  * @param int $id
  * @param array $options Options include:
- *		extension = 
+ *		extension =
  *
  * @return string File name
  */
@@ -5908,7 +6295,7 @@ function caGetMediaDownloadArchiveName($table, $id, $options=null) {
 				$filename .= ".{$ext}";
 			}
 			break;
-	} 
+	}
 	return caEscapeFilenameForDownload($filename);
 }
 # ------------------------------------------------------------------
@@ -5920,19 +6307,21 @@ function caGetMediaDownloadArchiveName($table, $id, $options=null) {
  * @return string
  */
 function caGetBrandingLogo(string $type, array $options=null) : ?string {
-	if(!in_array($type, ['menuBar', 'login', 'report'], true)) { return null; }
-	
 	$abs = caGetOption('absolute', $options, false);
-	
+
 	global $g_request;
 	$config = Configuration::load();
-	
+
 	if(is_array($branding = $config->getAssoc('branding')) && is_array($logo = caGetOption($type, $branding, null)) && !empty($logo['src'])) {
-		return caHTMLImage(($abs ? __CA_BASE_DIR__ : __CA_URL_ROOT__).'/'.caGetOption('src', $logo), ['alt' => caGetOption('alt', $logo), 'class' => caGetOption('class', $logo), 'style' => caGetOption('style', $logo), 'id' => caGetOption('id', $logo), 'scaleCSSWidthTo' => caGetOption('width', $logo), 'scaleCSSHeightTo' => caGetOption('height', $logo)]);
+		$path = ($abs ? __CA_BASE_DIR__ : __CA_URL_ROOT__).'/'.caGetOption('src', $logo);
+		if(caGetOption('returnAsPath', $options, null)) { 
+			return $path;
+		}
+		return caHTMLImage($path, ['alt' => caGetOption('alt', $logo), 'class' => caGetOption('class', $logo), 'style' => caGetOption('style', $logo), 'id' => caGetOption('id', $logo), 'scaleCSSWidthTo' => caGetOption('width', $logo), 'scaleCSSHeightTo' => caGetOption('height', $logo)]);
 	}
-	
+
 	if(!$g_request) { return null; }
-	
+
 	// Return header defined by old app.conf directive
 	switch($type) {
 		case 'menuBar':
@@ -5946,10 +6335,14 @@ function caGetBrandingLogo(string $type, array $options=null) : ?string {
 			break;
 		default:
 			return null;
-			
+
 	}
 	if ($img) {
-		return caHTMLImage($g_request->getUrlPathForThemeFile("graphics/logos/{$img}"), ['alt' => _t("CollectiveAccess Logo"), 'class' => 'headerImg']);
+		$path = $g_request->getUrlPathForThemeFile("graphics/logos/{$img}");
+		if(caGetOption('returnAsPath', $options, null)) { 
+			return $path;
+		}
+		return caHTMLImage($path, ['alt' => _t("Logo"), 'class' => 'headerImg']);
 	}
 	return null;
 }
@@ -5973,12 +6366,17 @@ function caGetLoginLogo() {
 }
 # ------------------------------------------------------------------
 /**
- * Return currently configured logo graphic for report headers
+ * Return currently configured logo graphic for report headers as HTML <img> tag or path (if returnAsPath option is set)
+ *
+ * @param array $options Options include:
+ *		name = key in branding configuration to use; if omitted "report" is used
+ *		absolute = use absolute path to logo. [Default is true]
+ *		returnAsPath = return as path to logo. If not set value is returned as HTML <img> tag. [Default is false]
  *
  * @return string
  */
-function caGetReportLogo() {
-	return caGetBrandingLogo('report', ['absolute' => true]);
+function caGetReportLogo(?array $options=null) {
+	return caGetBrandingLogo(caGetOption('name', $options, 'report'), array_merge(['absolute' => true], $options ?? []));
 }
 # ------------------------------------------------------------------
 /**
@@ -5988,7 +6386,7 @@ function caGetReportLogo() {
  * @param ca_users $user
  *
  * @return void
- * 
+ *
  * @throws ApplicationException
  */
 function caReturnMediaSidecarData(int $sidecar_id, ?ca_users $user=null) : void {
@@ -5999,18 +6397,18 @@ function caReturnMediaSidecarData(int $sidecar_id, ?ca_users $user=null) : void 
 	if(!$t_rep || ($user && !$t_rep->isReadable($user))) {
 		throw new ApplicationException(_t('Access denied'));
 	}
-	
+
 	$mimetype = $t_sidecar->get('mimetype');
-	
+
 	if(caMimetypeIsValid($mimetype, ['image/*', 'text/prs.wavefront-mtl', 'application/octet-stream'])) {
 		AppController::getInstance()->removeAllPlugins();	// prevent header/footer from being rendered
 		header("Content-type: {$mimetype}");
-		
+
 		$r = fopen($t_sidecar->getFilePath('sidecar_file'), 'r');
 		fpassthru($r);
 		fclose($r);
 		return;
-	} 
+	}
 	throw new ApplicationException(_t('Invalid sidecar type'));
 }
 # ------------------------------------------------------------------
@@ -6019,7 +6417,7 @@ function caReturnMediaSidecarData(int $sidecar_id, ?ca_users $user=null) : void 
  */
 function caGetReferenceToExistingRepresentationMedia(ca_object_representations $t_rep, array $options=null) {
 	$return_as_array = caGetOption('returnAsArray', $options, false);
-	
+
 	global $g_request;
 	$rel = $rec_label = null;
 	foreach(['ca_objects', 'ca_entities', 'ca_occurrences', 'ca_collections'] as $parent_table) {
@@ -6047,12 +6445,12 @@ function caGetReferenceToExistingRepresentationMedia(ca_object_representations $
 			];
 		}
 	} else {
-		$rec_label = $rec_label ? 
-			_t('Media aleady exists in %1', ($g_request ? 
+		$rec_label = $rec_label ?
+			_t('Media already exists in %1', ($g_request ?
 				caEditorLink($g_request, $rec_label, '', $parent_table, $rel[Datamodel::primaryKey($parent_table)])
 				: $rec_label))
 			:
-			($g_request ? _t('Media aleady %1', caEditorLink($g_request, _t('exists'), '', 'ca_object_representations', $t_rep->getPrimaryKey())) : _t('Media already exists'))
+			($g_request ? _t('Media already %1', caEditorLink($g_request, _t('exists'), '', 'ca_object_representations', $t_rep->getPrimaryKey())) : _t('Media already exists'))
 		;
 		return $rec_label;
 	}
@@ -6063,14 +6461,14 @@ function caGetReferenceToExistingRepresentationMedia(ca_object_representations $
  */
 function caGetTextExcerpt(?string $content, array $search_terms, ?array $options=null) : ?string {
 	require_once(__CA_LIB_DIR__.'/Parsers/ganon.php');
-	
+
 	$before = caGetOption('before', $options, 100);
 	$after = caGetOption('after', $options, 100);
 	$search_terms = array_map(function($v) {
 		$t = preg_replace('![i]{0,1}\*!', '', $v);
 		return $t;
 	}, $search_terms);
-	
+
 	$excerpts = [];
 	for($s=0; $s < sizeof($search_terms); $s++) {
 		$n = sizeof($search_terms) - $s;
@@ -6084,7 +6482,7 @@ function caGetTextExcerpt(?string $content, array $search_terms, ?array $options
 					$index = mb_strpos($content, $m[0]);
 					$start = (($index-$before) > 0) ? ($index-$before) : 0;
 					$length = $before + $after + mb_strlen($m[0]);
-					
+
 					$str = mb_substr($content, $start);
 					if($o_doc = str_get_dom($str)) {
 						$extext = '';
@@ -6101,13 +6499,13 @@ function caGetTextExcerpt(?string $content, array $search_terms, ?array $options
 									$extext .= $node->html();
 									break;
 							}
-							
+
 							if(mb_strlen($extext) >= $length) { break; }
 						}
 					} else {
 						$extext = mb_substr(strip_tags($str), 0, $length);
 					}
-					
+
 					$excerpts[] = "<p>... {$extext} ...</p>";
 					$content = mb_substr($content, $start + $length);
 				}
@@ -6125,7 +6523,7 @@ function caHighlightText($content, $highlight_words) {
 	if(is_array($content)) { return $content; }
 
 	if(!is_array($highlight_words)) { return $content; }	// use global directly, if possible, for performance
-	
+
 	$highlight_words = array_reduce($highlight_words, function($c, $v) {
 		if(mb_substr($v, -1, 1) == '*') {
 			$v = mb_substr($v, 0, mb_strlen($v) - 1);
@@ -6144,9 +6542,9 @@ function caHighlightText($content, $highlight_words) {
 	usort($highlight_words, function($a, $b) {
 		return strlen($b) <=> strlen($a);
 	});
-	
+
 	$content = preg_replace("/(?<![A-Za-z0-9])(".join('|', $highlight_words).")/i", "<span class=\"highlightText\">\\1</span>", $content);
-	
+
 	return $content;
 }
 # ------------------------------------------------------------------
@@ -6157,9 +6555,9 @@ function caApplyFindViewUserRestrictions(ca_users $t_user, string $table, ?array
 	$views = caGetFindViewList($table);
 	if(!is_a($t_user, 'ca_users', )) { return $views; }
 	if(!$t_user->isValidPreference("find_{$table}_available_result_views")) { return $views; }
-	
+
 	$allowed_views = $t_user->getPreference("find_{$table}_available_result_views");
-	
+
 	$type_id = caGetOption('type_id', $options, null);
 	if(is_array($allowed_views[$table][$type_id] ?? null) && sizeof($allowed_views[$table][$type_id])) {
 		foreach($views as $i => $v) {
@@ -6177,12 +6575,22 @@ function caApplyFindViewUserRestrictions(ca_users $t_user, string $table, ?array
 function caGetFindViewList($table_name_or_num) : ?array {
 	if(!($t_instance = Datamodel::getInstance($table_name_or_num, true))) { return null; }
 	$table = $t_instance->tableName();
-	
+
 	switch($table) {
 		case 'ca_objects':
 			return [
 				'list' => _t('list'),
 				'full' => _t('full'),
+				'thumbnail' => _t('thumbnails'),
+				'list_with_thumbnail' => _t('list').' + '._t('thumbnails'),
+			];
+			break;
+		case 'ca_object_representations':
+		case 'ca_entities':
+		case 'ca_occurrences':
+		case 'ca_collections':
+			return [
+				'list' => _t('list'),
 				'thumbnail' => _t('thumbnails'),
 			];
 			break;
@@ -6191,7 +6599,7 @@ function caGetFindViewList($table_name_or_num) : ?array {
 				'list' => _t('list')
 			];
 			break;
-	}	
+	}
 }
 # ------------------------------------------------------------------
 /**
@@ -6199,7 +6607,7 @@ function caGetFindViewList($table_name_or_num) : ?array {
  */
 function caGetQuillToolbar(array $options=null) : ?array {
 	$config = Configuration::load();
-	
+
 	$map = [
 		'bold' => ['code' => 'bold'],
 		'italic' => ['code' => 'italic'],
@@ -6208,15 +6616,15 @@ function caGetQuillToolbar(array $options=null) : ?array {
 		'subscript' => ['code' => 'script', 'value' => 'sub'],
 		'superscript' => ['code' => 'script', 'value' => 'super'],
 		'header' => ['code' => 'header', 'value' => [false, 1, 2, 3, 4, 5, 6]],
-		
+
 		'clean' => ['code' => 'clean'],
 		'removeformat' => ['code' => 'clean'],	// synonym for "clean"
-		
+
 		//'font' => ['code' => 'font', 'value' => []],	// Doesn't actually set font - sets Quill-specific class so let's not offer this
 		//'fontsize' => ['code' => 'size', 'value' => []], / Doesn't actually set size - sets Quill-specific class so let's not offer this
 		'textcolor' => ['code' => 'color', 'value' => []],
 		//'background' => ['code' => 'background', 'value' => []], // Doesn't appear to render even thought Quill docs reference it
-		
+
 		'blockquote' => ['code' => 'blockquote'],
 		'code' => ['code' => 'code', 'class' => 'ql-code-block'],
 		'link' => ['code' => 'link'],
@@ -6224,21 +6632,21 @@ function caGetQuillToolbar(array $options=null) : ?array {
 		'video' => ['code' => 'video'],
 		'formula' => ['code' => 'formula'],
 		'align' => ['code' => 'align', 'value' => []],
-		
+
 		'numberedlist' => ['code' => 'list', 'value' => 'ordered'],
 		'bulletedlist' => ['code' => 'list', 'value' => 'bullet'],
 		'checkList' => ['code' => 'list', 'value' => 'check'],
 		'outdent' => ['code' => 'indent', 'value' => '+1'],
 		'indent' => ['code' => 'indent', 'value' => '-1'],
-		
+
 		'direction' => ['code' => 'direction', 'value' => 'rtl'],
 		//'undo' => ['code' => 'undo'],	// Doesn't appear to render even thought Quill docs reference it
 		//'redo' => ['code' => 'redo'], // Doesn't appear to render even thought Quill docs reference it
 	];
-	
+
 	$toolbar = $config->get(strtolower((caGetOption('type', $options, 'editor') )!== 'content') ? 'wysiwyg_editor_toolbar' : 'wysiwyg_content_editor_toolbar');
 	if(!is_array($toolbar)) { return null; }
-		
+
 	$groups = [];
 	foreach($toolbar as $group_name => $list) {
 		$group = [];
@@ -6254,7 +6662,7 @@ function caGetQuillToolbar(array $options=null) : ?array {
 		}
 		$groups[] = $group;
 	}
-	
+
 	return $groups;
 }
 # ------------------------------------------------------------------
@@ -6263,7 +6671,7 @@ function caGetQuillToolbar(array $options=null) : ?array {
  */
 function caGetCK5Toolbar(array $options=null) : ?array {
 	$config = Configuration::load();
-	
+
 	$map = [
 		'bold' => ['code' => 'bold'],
 		'italic' => ['code' => 'italic'],
@@ -6273,36 +6681,36 @@ function caGetCK5Toolbar(array $options=null) : ?array {
 		'superscript' => ['code' => 'superscript'],
 		'code' => ['code' => 'code'],
 		'header' => ['code' => 'heading'],
-		
+
 		'clean' => ['code' => 'removeFormat'],
 		'removeformat' => ['code' => 'removeFormat'],	// synonym for "clean"
-		
-		'font' => ['code' => 'fontfamily'],	
+
+		'font' => ['code' => 'fontfamily'],
 		'fontsize' => ['code' => 'fontsize'],
 		'textcolor' => ['code' => 'fontColor'],
 		'background' => ['code' => 'fontBackgroundColor'],
-		
+
 		'blockquote' => ['code' => 'blockQuote'],
 		'link' => ['code' => 'link'],
-		'image' => ['code' => 'linkImage'],
+		'image' => ['code' => 'insertImage'],
 		'video' => ['code' => 'mediaEmbed'],
 		'formula' => ['code' => 'formula'],
 		'align' => ['code' => 'alignment'],
-		
+
 		'numberedlist' => ['code' => 'numberedList'],
 		'bulletedlist' => ['code' => 'bulletedList'],
 		'checkList' => ['code' => 'todoList'],
 		'outdent' => ['code' => 'outdent'],
 		'indent' => ['code' => 'indent'],
 		'source' => ['code' => 'sourceEditing'],
-	
-		'undo' => ['code' => 'undo'],	
+
+		'undo' => ['code' => 'undo'],
 		'redo' => ['code' => 'redo']
 	];
-	
+
 	$toolbar = $config->get(strtolower((caGetOption('type', $options, 'editor') )!== 'content') ? 'wysiwyg_editor_toolbar' : 'wysiwyg_content_editor_toolbar');
 	if(!is_array($toolbar)) { return null; }
-		
+
 	$groups = [];
 	foreach($toolbar as $group_name => $list) {
 		$group = [];
@@ -6321,4 +6729,114 @@ function caGetCK5Toolbar(array $options=null) : ?array {
 	return $groups;
 }
 # ------------------------------------------------------------------
+/**
+ *
+ */
+function caAllowEditingForFirstLevelOfHierarchyBrowser(BaseModel $t_subject) : bool {
+	if($t_subject->getHierarchyType() === __CA_HIER_TYPE_MULTI_MONO__) { return false; }
+	if(
+		($t_subject->getHierarchyType() === __CA_HIER_TYPE_SIMPLE_MONO__)
+		&&
+		!$t_subject->getAppConfig()->get($t_subject->tableName().'_hierarchy_browser_hide_root')
+	) { return false; }
 
+	return true;
+}
+# ------------------------------------------------------------------
+/**
+ * Normalize capitalization of bundle labels according to bundle_label_normalization setting in app.conf
+ *
+ * @param string $label
+ * @param array $options Options include:
+ *		normalize = Override app.conf bundle_label_normalization setting. Default is null - use app.conf setting. Valid values are:
+ *			uc (force to upper case)
+ *			lc (force to lower case)
+ *			ucinitial (force to lower case with capitalization of initial letter)
+ *			ucfirst (force to lower case with capitalization of each word)
+ *			none (return label as-is)
+ *
+ */
+function caNormalizeBundleLabel(?string $label, ?array $options=null) : ?string {
+	$config = Configuration::load();
+	$n = strtolower(caGetOption('normalize', $options, $config->getScalar('bundle_label_normalization')));
+	switch($n) {
+		case 'uc':
+			$label  = mb_strtoupper($label);
+			break;
+		case 'lc':
+			$label  = mb_strtolower($label);
+			break;
+		case 'ucinitial':
+			$label  = caUcFirstUTF8Safe(mb_strtolower($label));
+			break;
+		case 'ucfirst':
+			$label  = mb_convert_case(mb_strtolower($label), MB_CASE_TITLE, 'UTF-8');
+
+			$skip_words = (MemoryCache::contains('normalizeBundleSkipWords')) ?
+				MemoryCache::fetch('normalizeBundleSkipWords')
+				:
+				array_map(function($v) { return caUcFirstUTF8Safe($v); }, $config->getList('bundle_label_normalization_skip_words') ?: []);
+
+			$acronyms = (MemoryCache::contains('normalizeBundleAcronyms')) ?
+				MemoryCache::fetch('normalizeBundleAcronyms')
+				:
+				array_map(function($v) { return caUcFirstUTF8Safe($v); }, $config->getList('bundle_label_normalization_acronyms') ?: []);
+
+
+			// Clean up conjunctions and parentheticals that are now incorrectly capitalized
+			foreach($skip_words as $p) {
+				$label = preg_replace("!{$p}([\s\)]+)!", mb_strtolower($p)."\$1", $label);
+			}
+			foreach($acronyms as $p) {
+				$label = preg_replace("!(^|[\s\(]+)({$p})([\s\)]+|$)!i", "\$1".mb_strtoupper($p)."\$3", $label);
+			}
+			if(preg_match_all("!\(([\w]+)\)!", $label, $m)) {
+				foreach($m as $p) {
+					$label = str_replace($p[0], mb_strtolower($p[0]), $label);
+				}
+			}
+			$label = caUcFirstUTF8Safe($label);
+			break;
+		case 'none':
+		default:
+			// noop
+			break;
+	}
+
+	return $label;
+}
+# ------------------------------------------------------------------
+/**
+ *
+ */
+function caEditorFormControls(View $view, string $form_id, ?array $options=null) : ?string {
+	$subject = $view->getVar('t_subject');
+
+	$table = $subject->tableName();
+	$pk = caGetOption('id', $options, $subject ? $subject->primaryKey() : null);
+	if(!$pk) {
+		throw new ApplicationException(_t('No subject specified for form controls'));
+	}
+	$id = caGetOption('id', $options, $view->getVar('subject_id'));
+
+	$can_edit = caGetOption('canEdit', $options, $subject->isSaveable($view->request));
+	$can_delete = caGetOption('canDelete', $options, $subject->isDeletable($view->request));
+
+	$cancel_parameters = ($id ? [$pk => $id] : ['type_id' => $subject->getTypeID()]);
+
+	$type = $subject->getTypeCode();
+
+	$url = caEditorUrl($view->request, $table, $id, true, null, []);
+	$labels = $view->request->config->getAssoc("{$table}_{$type}_editor_control_labels") ?? $view->request->config->getAssoc("{$table}_editor_control_labels") ?? $view->request->config->getAssoc("editor_control_labels") ?? [];
+
+	$buf = caFormControlBox(
+		caFormSubmitButton($view->request, __CA_NAV_ICON_SAVE__, $labels['save'] ?? _t("Save"), $form_id, ['preventDuplicateSubmits' => true]).' '.
+		($view->getVar('show_save_and_return') ? caFormSubmitButton($view->request, __CA_NAV_ICON_SAVE__, $labels['save_and_return'] ?? _t("Save and return"), $form_id, ['isSaveAndReturn' => true]) : '').' '.
+		caFormNavButton($view->request, __CA_NAV_ICON_CANCEL__, $labels['cancel'] ?? _t("Cancel"), '', $url['module'], $url['controller'], 'Edit/'.$view->request->getActionExtra(), $cancel_parameters),
+		($view->getVar('show_show_notifications') ? caFormJSButton($view->request, __CA_NAV_ICON_ALERT__, $labels['alerts'] ?? _t("Show editor alerts"), '', ['class' => 'caEditorFormNotifications']) : ''),
+		((intval($id) > 0) && $can_delete) ? caFormNavButton($view->request, __CA_NAV_ICON_DELETE__, $labels['delete'] ?? _t("Delete"), '', $url['module'], $url['controller'], 'Delete/'.$view->request->getActionExtra(), [$pk => $id]) : ''
+	);
+
+	return $buf;
+}
+# ------------------------------------------------------------------

@@ -321,9 +321,9 @@ class ApplicationChangeLog {
 						//
 						$o_tep->setUnixTimestamps($va_log_entry['log_datetime'], $va_log_entry['log_datetime']);
 						if($this->opb_dont_show_timestamp_in_change_log) {
-							$vs_datetime = $o_tep->getText(array('timeOmit' => true));
+							$vs_datetime = $o_tep->getText(['timeOmit' => true]);
 						} else {
-							$vs_datetime = $o_tep->getText();
+							$vs_datetime = $o_tep->getText(['timeOmit' => false]);
 						}
 						
 						//
@@ -628,10 +628,12 @@ class ApplicationChangeLog {
 		$timestamps = [];
 		while ($qr_res->nextRow()) {
 			$timestamps[$qr_res->get('logged_row_id')] = array(
+				'log_id' => $qr_res->get('log_id'),
 				'user_id' => $qr_res->get('user_id'),
 				'fname' => $qr_res->get('fname'),
 				'lname' => $qr_res->get('lname'),
 				'user' => $qr_res->get('fname').' '.$qr_res->get('lname'),
+				'user_id' => $qr_res->get('user_id'),
 				'email' => $qr_res->get('email'),
 				'timestamp' => $qr_res->get('log_datetime'),
 				'date' => caGetLocalizedDate($qr_res->get('log_datetime'), ['timeOmit' => true]),
@@ -700,9 +702,11 @@ class ApplicationChangeLog {
 		}
 		
 		// Add user info
-		$log_ids = array_map(function($v) { 
-			return $v['log_id'] ?? null;
-		}, $timestamps);
+	    $log_ids = array_filter(array_map(function($v) {
+		    return $v['log_id'] ?? null;
+	    }, $timestamps));
+
+	    if(empty($log_ids)) { return $timestamps; }
 		
 		$qr_res = $o_db->query("
 				SELECT wcl.log_id, wu.user_id, wu.fname, wu.lname, wu.email
@@ -718,9 +722,11 @@ class ApplicationChangeLog {
 			$row = $qr_res->getRow();
 			if(($row_id = ($map[$row['log_id']] ?? null)) && isset($timestamps[$row_id])) {
 				$timestamps[$row_id] = array_merge($timestamps[$row_id], [
+					'log_id' => $row['log_id'],
 					'fname' => $row['fname'],
 					'lname' => $row['lname'],
 					'user' => $row['fname'].' '.$row['lname'],
+					'user_id' => $row['user_id'],
 					'email' => $row['email']
 				]);
 			}
@@ -753,10 +759,12 @@ class ApplicationChangeLog {
 		$va_timestamps = [];
 		while ($qr_res->nextRow()) {
 			$va_timestamps[$qr_res->get('logged_row_id')] = array(
+				'log_id' => $qr_res->get('log_id'),
 				'user_id' => $qr_res->get('user_id'),
 				'fname' => $qr_res->get('fname'),
 				'lname' => $qr_res->get('lname'),
 				'user' => $qr_res->get('fname').' '.$qr_res->get('lname'),
+				'user_id' => $qr_res->get('user_id'),
 				'email' => $qr_res->get('email'),
 				'timestamp' => $qr_res->get('log_datetime')
 			);
@@ -1158,7 +1166,7 @@ class ApplicationChangeLog {
 			$label_cache = [];
 			foreach($ids_by_table as $table_num => $row_ids) {
 				$t = Datamodel::getInstanceByTableNum($table_num, true);
-				if (!method_exists($t, 'getLabelTableName') || !$t->getLabelTableName()) { continue; }
+				if (!$t || !method_exists($t, 'getLabelTableName') || !$t->getLabelTableName()) { continue; }
 				$label_cache[$table_num] = $t->getPreferredDisplayLabelsForIDs($row_ids);
 			}
 			
@@ -1196,9 +1204,9 @@ class ApplicationChangeLog {
 						//
 						$o_tep->setUnixTimestamps($va_log_entry['log_datetime'], $va_log_entry['log_datetime']);
 						if($dont_show_timestamp_in_change_log) {
-							$vs_datetime = $o_tep->getText(array('timeOmit' => true));
+							$vs_datetime = $o_tep->getText(['timeOmit' => true]);
 						} else {
-							$vs_datetime = $o_tep->getText();
+							$vs_datetime = $o_tep->getText(['timeOmit' => false]);
 						}
 						
 						//

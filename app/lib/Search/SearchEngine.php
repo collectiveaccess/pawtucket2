@@ -7,7 +7,7 @@
  * ----------------------------------------------------------------------
  *
  * Software by Whirl-i-Gig (http://www.whirl-i-gig.com)
- * Copyright 2007-2024 Whirl-i-Gig
+ * Copyright 2007-2026 Whirl-i-Gig
  *
  * For more information visit http://www.CollectiveAccess.org
  *
@@ -149,7 +149,7 @@ class SearchEngine extends SearchBase {
 	 */
 	public function doSearch($ps_search, $po_result=null, $options=null) {
 		$t = new Timer();
-		global $AUTH_CURRENT_USER_ID;
+		global $AUTH_CURRENT_USER_ID, $g_request;
 		
 		if ($vs_append_to_search = (isset($options['appendToSearch'])) ? ' '.$options['appendToSearch'] : '') {
 			$ps_search .= $vs_append_to_search;
@@ -229,7 +229,6 @@ class SearchEngine extends SearchBase {
 		if (!$vb_no_cache && ($o_cache->load($vs_cache_key, $this->opn_tablenum, $options))) {
 			$vn_created_on = $o_cache->getParameter('created_on');
 			if((time() - $vn_created_on) < $vn_cache_timeout) {
-				Debug::msg('SEARCH cache hit for '.$vs_cache_key);
 				$va_hits = $o_cache->getResults();
 				$result_desc = $this->opo_search_config->get('return_search_result_description_data') ? $o_cache->getRawResultDesc() : [];
 				
@@ -241,14 +240,11 @@ class SearchEngine extends SearchBase {
 				$o_res = new WLPlugSearchEngineCachedResult($va_hits, $result_desc, $this->opn_tablenum);
 				$vb_from_cache = true;
 			} else {
-				Debug::msg('SEARCH cache expire for '.$vs_cache_key);
 				$o_cache->remove();
 			}
 		}
 
 		if(!$vb_from_cache) {
-			Debug::msg('SEARCH cache miss for '.$vs_cache_key);
-			
 			$o_query_parser = new LuceneSyntaxParser();
 			$o_query_parser->setEncoding('UTF-8');
 			$o_query_parser->setDefaultOperator(LuceneSyntaxParser::B_AND);
@@ -284,7 +280,7 @@ class SearchEngine extends SearchBase {
 				}
 			}
 			
-			if (isset($options['checkAccess']) && (is_array($options['checkAccess']) && sizeof($options['checkAccess'])) && $t_table->hasField('access')) {
+			if (!caACLIsEnabled($t_table, ['forPawtucket' => true]) && isset($options['checkAccess']) && (is_array($options['checkAccess']) && sizeof($options['checkAccess'])) && $t_table->hasField('access')) {
 				$va_access_values = $options['checkAccess'];
 				$this->addResultFilter($this->ops_tablename.'.access', 'IN', join(",",$va_access_values));
 			} 
@@ -319,9 +315,12 @@ class SearchEngine extends SearchBase {
 				if (is_array($va_restrict_to_fields = caGetOption('restrictSearchToFields', $options, null)) && $this->opo_engine->can('restrict_to_fields')) {
 					$this->opo_engine->setOption('restrictSearchToFields', $va_restrict_to_fields);
 				}
+				if (caGetOption('omitSelfRelationships', $options, null) && $this->opo_engine->can('omit_self_relationships')) {
+					$this->opo_engine->setOption('omitSelfRelationships', true);
+				}
 				$excluded_fields_config = $this->opo_search_config->get('exclude_fields_froms_search') ?? [];
 				if (is_array($va_exclude_fields_from_search = caGetOption('excludeFieldsFromSearch', $options, $excluded_fields_config[$this->ops_tablename] ?? null)) && $this->opo_engine->can('restrict_to_fields')) {
-					$this->opo_engine->setOption('excludeFieldsFromSearch', $va_exclude_fields_from_search);
+					$this->opo_engine->setOption('excludeFieldsFromSearch', array_merge($va_exclude_fields_from_search, $excluded_fields_config[$this->ops_tablename] ?? []));
 				}
 				
 				$vb_do_acl = caACLIsEnabled($t_table);
@@ -360,7 +359,11 @@ class SearchEngine extends SearchBase {
 				$va_hits = $this->filterHitsBySets($va_hits, $options['sets'], array('search' => $vs_search));
 			}
 						
-			$user_id = (isset($options['user_id']) && (int)$options['user_id']) ?  (int)$options['user_id'] : (int)$AUTH_CURRENT_USER_ID;
+			if(!($user_id = ($options['user_id'] ?? null))) {
+				$user_id = $g_request ? $g_request->getUserID() : $AUTH_CURRENT_USER_ID; 
+			}
+			if(!is_null($user_id)) { $user_id = (int)$user_id; }
+			
 			if ((!isset($options['dontFilterByACL']) || !$options['dontFilterByACL']) && $vb_do_acl) {
 				$va_hits = $this->filterHitsByACL($va_hits, $this->opn_tablenum, $user_id, __CA_ACL_READONLY_ACCESS__);
 				if ($vn_limit > 0) { $va_hits = array_slice($va_hits, 0, $vn_limit); }
@@ -582,6 +585,7 @@ class SearchEngine extends SearchBase {
 				$va_terms = [];
 				$vs_term = (string)$po_term->getTerm()->text;
 				foreach($va_fields as $vs_field) {
+					$vs_term = (string)$po_term->getTerm()->text;
 					$va_tmp = explode(".", $vs_field);
 					
 					// Rewrite FT_BIT fields to accept yes/no values
@@ -927,7 +931,7 @@ class SearchEngine extends SearchBase {
 			if (!$vn_type_id) { return false; }
 			
 			if (isset($va_type_list[$vn_type_id]) && $va_type_list[$vn_type_id]) {	// is valid type for this subject
-				if (caGetOption('includeSubtypes', $options, true) && !caGetOption('dontExpandTypesHierarchically', $options, false)) {
+				if (caGetOption('includeSubtypes', $options, true) && !caGetOption(['dontExpandTypesHierarchically', 'dontExpandHierarchically'], $options, false)) {
 					// See if there are any child types
 					$t_item = new ca_list_items($vn_type_id);
 					$va_ids = $t_item->getHierarchyChildren(null, array('idsOnly' => true));

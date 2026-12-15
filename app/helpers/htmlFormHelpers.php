@@ -7,7 +7,7 @@
  * ----------------------------------------------------------------------
  *
  * Software by Whirl-i-Gig (http://www.whirl-i-gig.com)
- * Copyright 2008-2022 Whirl-i-Gig
+ * Copyright 2008-2026 Whirl-i-Gig
  *
  * For more information visit http://www.CollectiveAccess.org
  *
@@ -181,7 +181,7 @@ function caHTMLTextInput($name, $attributes=null, $options=null) {
 			$va_styles[] = "height: ".($height = $va_dim['dimension'])."px;";
 			unset($attributes['height']);
 			unset($attributes['rows']);
-			$is_textarea = true;
+			if($height > 20) { $is_textarea = true; }
 		} else {
 			// height is in characters
 			if (($attributes['rows'] = $va_dim['dimension']) > 1) {
@@ -215,7 +215,7 @@ function caHTMLTextInput($name, $attributes=null, $options=null) {
 				<script type=\"module\">
 					import {
 					 ClassicEditor, BlockQuote, BlockToolbar, Bold, Code, Essentials, FontBackgroundColor, Font, FontColor, FontFamily, 
-					 FontSize, GeneralHtmlSupport, Heading, Highlight, HtmlComment, ImageBlock, ImageCaption, ImageInline, 
+					 FontSize, GeneralHtmlSupport, Heading, Highlight, HtmlComment, ImageBlock, ImageCaption, ImageInline, ImageInsertViaUrl,
 					 ImageTextAlternative, Indent, IndentBlock, Italic, Link, List, ListProperties, MediaEmbed, 
 					 Paragraph, PasteFromOffice, RemoveFormat, SelectAll, SourceEditing, SpecialCharacters, SpecialCharactersArrows, 
 					 SpecialCharactersCurrency, SpecialCharactersEssentials, SpecialCharactersLatin, SpecialCharactersMathematical, 
@@ -226,18 +226,54 @@ function caHTMLTextInput($name, $attributes=null, $options=null) {
 						.create( document.querySelector( '#{$name}' ), {
 							plugins: [ 
 								BlockQuote, BlockToolbar, Bold, Code, Essentials, FontBackgroundColor, FontColor, FontFamily, FontSize, 
-								GeneralHtmlSupport, Heading, Highlight, HtmlComment, ImageBlock, ImageCaption, ImageInline, 
+								GeneralHtmlSupport, Heading, Highlight, HtmlComment, ImageBlock, ImageCaption, ImageInline, ImageInsertViaUrl,
 								ImageTextAlternative, Indent, IndentBlock, Italic, Link, List, ListProperties, MediaEmbed, 
 								Paragraph, PasteFromOffice, RemoveFormat, SelectAll, SourceEditing, SpecialCharacters, 
 								SpecialCharactersArrows, SpecialCharactersCurrency, SpecialCharactersEssentials, 
 								SpecialCharactersLatin, SpecialCharactersMathematical, SpecialCharactersText, Strikethrough, 
 								Subscript, Superscript, TextTransformation, TodoList, Underline, Undo, LinkImage
 							],
+							htmlSupport: {
+								allow: [
+									{
+										name: 'a',
+										attributes: ['name', 'id'],
+										classes: true
+									},
+									{
+										name: /(div|p|h[1-6])/,
+										attributes: ['id'],
+										classes: true
+									},
+									{ name: 'details', classes: true },
+									{ name: 'summary', classes: true }
+								]
+							},
+							fontSize: {
+								options: [ 8, 9, 10, 11, 12, 'default', 14, 18, 24, 30 ]
+							},
+							link: {
+								decorators: {
+									openInNewTab: {
+										mode: 'manual',
+										label: 'Open in a new tab',
+										attributes: {
+											target: '_blank',
+											rel: 'noopener noreferrer'
+										}
+									}
+								}
+							},
 							toolbar: {
 								items: ".json_encode($toolbar).",
 								shouldNotGroupWhenFull: true
 							}
-						} )
+						} ).then(editor => {
+								// Add current instance to list of initialized editors
+								if(!caUI) { caUI = {}; }
+								if(!caUI.ckEditors) { caUI.ckEditors = []; }
+								caUI.ckEditors.push(editor);
+							})
 						.catch((e) => console.log('Error initializing CKEditor: ' + e));
 				</script>\n";
 							
@@ -368,7 +404,6 @@ function caHTMLRadioButtonInput($ps_name, $pa_attributes=null, $pa_options=null)
 	if(caGetOption('disabled', $pa_options, false)) { $pa_attributes['disabled'] = 1; }
 	$vs_attr_string = _caHTMLMakeAttributeString($pa_attributes);
 	
-	// standard check box
 	$vs_element = "<input name='{$ps_name}' {$vs_attr_string} type='radio'/>\n";
 	return $vs_element;
 }
@@ -379,7 +414,6 @@ function caHTMLRadioButtonInput($ps_name, $pa_attributes=null, $pa_options=null)
  * $ps_name - name of the element
  * $pa_attributes - optional associative array of <input> tag options applied to the checkbox; keys are attribute names and values are attribute values
  * $pa_options - optional associative array of options. Valid options are:
- *		value				= the default value of the element	
  *		disabled			= boolean indicating if checkbox is enabled or not (true=disabled; false=enabled)
  *		returnValueIfUnchecked = boolean indicating if checkbox should return value in request if unchecked; default is false
  */
@@ -470,9 +504,13 @@ function caHTMLImage($ps_url, $pa_options=null) {
 		}
 
 		$vn_layers = 						(int)$pa_options["layers"];
-		
+
 		if (!($vs_id_name = (string)($pa_options["idname"] ?? null))) {
 			$vs_id_name = (string)($pa_options["id"] ?? null);
+		}
+
+		if (!$vs_id_name) {
+			$vs_id_name = uniqid('caTileViewer_');
 		}
 
 		$vn_viewer_width = 				$pa_options["viewer_width"];
@@ -561,24 +599,25 @@ $vs_tag = "
 /**
   * Create string for use in HTML tags out of attribute array. 
   * 
-  * @param array $pa_attributes
-  * @param array $pa_options Optional array of options. Supported options are:
+  * @param array $attributes
+  * @param array $options Optional array of options. Supported options are:
   *			dontConvertAttributeQuotesToEntities = if true, attribute values are not passed through htmlspecialchars(); if you set this be sure to only use single quotes in your attribute values or escape all double quotes since double quotes are used to enclose tem
   */
-function _caHTMLMakeAttributeString($pa_attributes, $pa_options=null) {
-	$va_attr_settings = array();
-	if (is_array($pa_attributes)) {
-		foreach($pa_attributes as $vs_attr => $vs_attr_val) {
-			if (is_array($vs_attr_val)) { $vs_attr_val = join(" ", $vs_attr_val); }
-			if (is_object($vs_attr_val)) { continue; }
-			if (isset($pa_options['dontConvertAttributeQuotesToEntities']) && $pa_options['dontConvertAttributeQuotesToEntities']) {
-				$va_attr_settings[] = $vs_attr.'="'.$vs_attr_val.'"';
+function _caHTMLMakeAttributeString($attributes, $options=null) {
+	$attr_settings = array();
+	if (is_array($attributes)) {
+		foreach($attributes as $attr => $attr_val) {
+			if (is_array($attr_val)) { $attr_val = join(" ", $attr_val); }
+			if($attr === 'class') { $attr_val = join(' ', array_map('trim', explode(',', $attr_val))); }
+			if (is_object($attr_val)) { continue; }
+			if (isset($options['dontConvertAttributeQuotesToEntities']) && $options['dontConvertAttributeQuotesToEntities']) {
+				$attr_settings[] = $attr.'="'.$attr_val.'"';
 			} else {
-				$va_attr_settings[] = $vs_attr.'=\''.htmlspecialchars($vs_attr_val, ENT_QUOTES, 'UTF-8').'\'';
+				$attr_settings[] = $attr.'=\''.htmlspecialchars($attr_val, ENT_QUOTES, 'UTF-8').'\'';
 			}
 		}
 	}
-	return join(' ', $va_attr_settings);
+	return join(' ', $attr_settings);
 }
 # ------------------------------------------------------------------------------------------------
 /**

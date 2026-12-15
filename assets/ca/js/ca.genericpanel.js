@@ -1,12 +1,12 @@
 /* ----------------------------------------------------------------------
- * js/ca/ca.genericpanel.js
+ * js/ca.genericpanel.js
  * ----------------------------------------------------------------------
  * CollectiveAccess
  * Open-source collections management software
  * ----------------------------------------------------------------------
  *
  * Software by Whirl-i-Gig (http://www.whirl-i-gig.com)
- * Copyright 2010-2024 Whirl-i-Gig
+ * Copyright 2010-2025 Whirl-i-Gig
  *
  * For more information visit http://www.CollectiveAccess.org
  *
@@ -27,7 +27,7 @@
 var caUI = caUI || {};
 
 // Global panel count; provides for control of mask when nested panels are opened
-caUI.panelCount = 0;
+if(caUI.panelCount === undefined) { caUI.panelCount = 0; }
 
 (function ($) {
 	caUI.initPanel = function(options) {
@@ -68,7 +68,6 @@ caUI.panelCount = 0;
 		that.showPanel = function(url, onCloseCallback, clearOnClose, postData, callbackData) {
 			that.setZoom(that.allowMobileSafariZooming);
 			that.isChanging = true;
-			
 			caUI.panelCount++;
 			
 			// Set reference to panel in <div> being used
@@ -79,7 +78,10 @@ caUI.panelCount = 0;
 			}
 			
 			if (that.center || that.centerVertical) {
-				jQuery('#' + that.panelID).css("top", ((jQuery(window).height() - jQuery('#' + that.panelID).height())/2) + "px");
+				// need to make sure the top of the quickadd window isn't hidden, or you can't close it
+				let panel_height = (jQuery(window).height() - jQuery('#' + that.panelID).height())/2;
+
+				jQuery('#' + that.panelID).css("top", (panel_height < 0) ? 0 : panel_height  + "px");
 			}
 			
 			jQuery('#' + that.panelID).fadeIn(that.panelTransitionSpeed, function() { that.isChanging = false; });

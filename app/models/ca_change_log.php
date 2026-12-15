@@ -7,7 +7,7 @@
  * ----------------------------------------------------------------------
  *
  * Software by Whirl-i-Gig (http://www.whirl-i-gig.com)
- * Copyright 2008-2024 Whirl-i-Gig
+ * Copyright 2008-2025 Whirl-i-Gig
  *
  * For more information visit http://www.CollectiveAccess.org
  *
@@ -323,10 +323,13 @@ class ca_change_log extends BaseModel {
 			", [$ps_for_guid, $ps_for_guid]);
 		} elseif($pn_from_datetime > 0) {	// pull based upon log datetime
 			$qr_results = $o_db->query("
-				SELECT * FROM ca_change_log cl, ca_change_log_snapshots cls
-				WHERE cl.log_id = cls.log_id AND cl.log_datetime >= ?
-				{$vs_table_filter_sql}
-				ORDER BY cl.log_id
+				SELECT * 
+				FROM ca_change_log cl
+				INNER JOIN ca_change_log_snapshots AS cls ON cl.log_id = cls.log_id 
+				WHERE 
+					cl.log_datetime >= ?
+					{$vs_table_filter_sql}
+				ORDER BY cls.log_id
 				{$vs_limit_sql}
 			", [$pn_from_datetime]);
 		}  elseif (caGetOption('includeSubjectEntries', $pa_options, false)) {		// pull based upon log_id with subject log entries included
@@ -336,10 +339,14 @@ class ca_change_log extends BaseModel {
 				$vs_table_filter_sql = 'AND (cl.logged_table_num NOT IN (' . join(',', $va_ignore_tables) . ') OR clsub.subject_table_num NOT IN (' . join(',', $va_ignore_tables) . '))';
 			}
 			$qr_results = $o_db->query("
-				SELECT * FROM ca_change_log cl, ca_change_log_snapshots cls, ca_change_log_subjects clsub
-				WHERE cl.log_id = cls.log_id AND cl.log_id>=? AND cl.log_id = clsub.log_id
+				SELECT * 
+				FROM ca_change_log cl
+				INNER JOIN ca_change_log_snapshots AS cls ON cl.log_id = cls.log_id
+				INNER JOIN ca_change_log_subjects AS clsub ON cl.log_id = clsub.log_id
+				WHERE 
+					cl.log_id >= ?
 				{$vs_table_filter_sql}
-				ORDER BY cl.log_id
+				ORDER BY cls.log_id
 				{$vs_limit_sql}
 			", [$pn_from]);
 		} else {							// pull based upon log_id
@@ -349,10 +356,13 @@ class ca_change_log extends BaseModel {
 				$vs_table_filter_sql = 'AND cl.logged_table_num NOT IN (' . join(',', $va_ignore_tables) . ')';
 			}
 			$qr_results = $o_db->query("
-				SELECT * FROM ca_change_log cl, ca_change_log_snapshots cls
-				WHERE cl.log_id = cls.log_id AND cl.log_id>=?
+				SELECT * 
+				FROM ca_change_log cl
+				INNER JOIN ca_change_log_snapshots AS cls ON cl.log_id = cls.log_id
+				WHERE  
+					cl.log_id >= ?
 				{$vs_table_filter_sql}
-				ORDER BY cl.log_id
+				ORDER BY cls.log_id
 				{$vs_limit_sql}
 			", [$pn_from]);
 		}
@@ -426,26 +436,44 @@ class ca_change_log extends BaseModel {
 						case 'element_id':
 							if(preg_match("!^ca_metadata_element!", $t_instance->tableName())) {
 								goto deflabel;
-							} elseif($vs_code = ca_metadata_elements::getElementCodeForId($vm_val)) {
+							} else {
+								$try = '';
+								if(!($vs_code = ca_metadata_elements::getElementCodeForId($vm_val))) {
+									// try to correct code
+									if($va_snapshot['value_id'] ?? null) {
+										if($t_val = ca_attribute_values::findAsInstance($va_snapshot['value_id'])) {
+											$vm_val = $t_val->get('ca_attribute_values.element_id');
+											$va_snapshot['element_id'] = $vm_val;
+											$vs_code = ca_metadata_elements::getElementCodeForId($vm_val);
+										}
+									} elseif(($va_snapshot['attribute_id'] ?? null) && ($t_attr = ca_attributes::findAsInstance($va_snapshot['attribute_id']))) {
+										$vm_val = $t_attr->get('ca_attributes.element_id');
+										$va_snapshot['element_id'] = $vm_val;
+										$vs_code = ca_metadata_elements::getElementCodeForId($vm_val);
+									}
+									if(!$vs_code) {
+										$va_snapshot = array_merge($va_snapshot, ['SKIP' => true, 'SKIP_WHY' => 'element_does_not_exist']);
+										continue(2);
+									}
+								}
 								$va_snapshot['element_code'] = $vs_code;
 							
 								$vs_table_name = Datamodel::getTableName(ca_attributes::getTableNumForAttribute($va_snapshot['attribute_id']));
 							
 								// Skip elements not in include list, when a list is provided for the current table
-								if ($vs_table_name && is_array($pa_include_metadata[$vs_table_name]) && !isset($pa_include_metadata[$vs_table_name][$vs_code])) {
-									$va_snapshot = array_merge($va_snapshot, ['SKIP' => true, 'SKIP_WHY' => "element_id {$vs_code}/{$vm_val} not in white list for {$vs_table_name}"]);
+								if (!$vs_table_name || (is_array($pa_include_metadata[$vs_table_name]) && !isset($pa_include_metadata[$vs_table_name][$vs_code]))) {
+									if(($va_row['changetype'] !== 'D')) { $va_snapshot = ['SKIP' => true]; }
 									continue(2);
 								}
 							
 								// Skip elements present in the exclude list
 								if (is_array($pa_exclude_metadata[$vs_table_name]) && isset($pa_exclude_metadata[$vs_table_name][$vs_code])) {
-									$va_snapshot = array_merge($va_snapshot, ['SKIP' => true, 'SKIP_WHY' => 'element_id in in_exclude_list']);
-									$skipped[$vs_guid] = true;
+									if($va_row['changetype'] !== 'D') { 
+										$va_snapshot = ['SKIP' => true];
+										$skipped[$vs_guid] = true;
+									}
 									continue(2);
 								}
-							} else {
-								$va_snapshot = array_merge($va_snapshot, ['SKIP' => true, 'SKIP_WHY' => 'element_does_not_exist']);
-								continue(2);
 							}
 							break;
 						case 'attribute_id':
@@ -461,6 +489,15 @@ class ca_change_log extends BaseModel {
 						case 'value_id':
 							if(($vs_val_guid = ca_attribute_values::getGUIDByPrimaryKey($vm_val)) && !isset($skipped[$vs_val_guid])) {
 								$va_snapshot['value_guid'] = $vs_val_guid;
+								
+								// Is this an authority value?
+								// If so, translate to guid
+								if($va_snapshot['element_id'] ?? null) {
+									$dt = ca_metadata_elements::getElementDatatype($va_snapshot['element_id']);
+									if(($a = AuthorityAttributeValue::elementTypeToInstance($dt)) && (($t = $a->tableName()) !== 'ca_list_items')) {
+										$va_snapshot['value_longtext1_guid'] = $t::getGUIDByPrimaryKey($va_snapshot['value_longtext1']);
+									}
+								}
 							} else {
 								$va_snapshot = array_merge($va_snapshot, ['SKIP' => true, 'SKIP_WHY' => 'value_id']);
 								if($vs_val_guid) { $skipped[$vs_val_guid] = true; }
@@ -478,7 +515,7 @@ class ca_change_log extends BaseModel {
 								} elseif($t_instance instanceof BaseLabel) {
 									if (!($va_snapshot['type_code'] = caGetListItemIdno($vm_val)) && (!$t_instance->getFieldInfo('type_id', 'IS_NULL'))) { continue(2); }
 								} 
-							} elseif($t_instance && !is_a($t_instance, 'BaseLabel')) {	// it's ok for label type to be blank
+							} elseif($t_instance && !is_a($t_instance, 'BaseLabel') && !$t_instance->getFieldInfo('type_id', 'IS_NULL')) {	// it's ok for label type to be blank
 								$va_snapshot = array_merge($va_snapshot, ['SKIP' => true, 'SKIP_WHY' => 'type_id']);
 								continue(2);
 							}

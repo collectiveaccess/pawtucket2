@@ -60,12 +60,7 @@ class DefaultController extends BasePawtucketController {
 		
 		if($this->viewExists($v = join("/", $path[0]).".php")) {
 			$this->render($v, false);
-		} else if (defined('__CA_404_PAGE_PATH__') && __CA_404_PAGE_PATH__)  {
-			$content = ca_site_pages::renderPageForPath($this,'/'.ucfirst(__CA_404_PAGE_PATH__).'/_default', ['locale_id' => $g_ui_locale_id, 'incrementViewCount' => true, 'checkAccess' => caGetUserAccessValues($this->request)]);
-			$this->response->addContent($content);
-			return;
-		}
-		 else {
+		} else {
 			$this->response->addContent($m = _t('Page is not available'));
 			$this->response->setHTTPResponseCode(404, $m);
 		}

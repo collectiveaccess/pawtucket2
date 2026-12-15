@@ -34,8 +34,8 @@
 								<span class="trimText">^ca_entities.biography.bio_text<ifdef code="ca_entities.biography.bio_source"><br/><br/>^ca_entities.biography.bio_source</ifdef></span>
 							</div>
 						</ifdef>}}}
-						{{{<ifdef code="ca_entities.company_date.company_dates_value"><div class="unit"><label>Date</label><unit relativeTo="ca_objects.company_date" delimiter="<br/>"><if rule="^company_date_types !~ /-/">^ca_entities.company_date.company_date_types: </if>^ca_entities.company_date.company_dates_value</unit></div></ifdef>}}}
-						{{{<ifdef code="ca_entities.orgDate.org_dates_value"><div class="unit"><label>Date</label><unit relativeTo="ca_objects.orgDate" delimiter="<br/>"><ifdef code="ca_entities.orgDate.org_dates_types">^ca_entities.orgDate.org_dates_types: </ifdef>^ca_entities.orgDate.org_dates_value</unit></div></ifdef>}}}
+						{{{<ifdef code="ca_entities.company_date.company_dates_value"><div class="unit"><label>Date</label><unit relativeTo="ca_entities.company_date" delimiter="<br/>"><if rule="^company_date_types !~ /-/">^ca_entities.company_date.company_date_types: </if>^ca_entities.company_date.company_dates_value</unit></div></ifdef>}}}
+						{{{<ifdef code="ca_entities.orgDate.org_dates_value"><div class="unit"><label>Date</label><unit relativeTo="ca_entities.orgDate" delimiter="<br/>"><ifdef code="ca_entities.orgDate.org_dates_types">^ca_entities.orgDate.org_dates_types: </ifdef>^ca_entities.orgDate.org_dates_value</unit></div></ifdef>}}}
 						{{{<ifdef code="ca_entities.lifedates.ind_dates_value"><div class="unit"><label>Lifespan</label><unit relativeTo="ca_entities.lifedates" delimiter="<br/>"><ifdef code="ca_entities.lifespan.ind_dates_types">^ca_entities.lifedates.ind_dates_types: </ifdef>^ca_entities.lifedates.ind_dates_value</unit></div></ifdef>}}}
 						{{{<ifdef code="ca_entities.idno"><div class="unit"><label>Identifier</label>^ca_entities.idno</div></ifdef>}}}
 						
@@ -46,7 +46,7 @@
 							<span class="trimText"><unit relativeTo="ca_occurrences" delimiter=", " restrictToTypes="work"><l>^ca_occurrences.preferred_labels</l></unit></span>
 						</ifcount>}}}
 						{{{<ifcount code="ca_occurrences" min="1" restrictToTypes="production"><div class="unit"><label>Related production<ifcount code="ca_occurrences" min="2" restrictToTypes="production">s</ifcount></label>
-							<span class="trimText"><unit relativeTo="ca_occurrences" delimiter=", " restrictToTypes="production"><l>^ca_occurrences.preferred_labels</l></unit></span>
+							<span class="trimText"><unit relativeTo="ca_occurrences" delimiter=", " unique="1"  restrictToTypes="production"><l>^ca_occurrences.preferred_labels</l></unit></span>
 						</div></ifcount>}}}
 						{{{<ifcount code="ca_occurrences" min="1" restrictToTypes="special_event"><div class="unit"><label>Related special event<ifcount code="ca_occurrences" min="2" restrictToTypes="special_event">s</ifcount></label>
 							<span class="trimText"><unit relativeTo="ca_occurrences" delimiter=", " restrictToTypes="special_event"><l>^ca_occurrences.preferred_labels</l></unit></span>

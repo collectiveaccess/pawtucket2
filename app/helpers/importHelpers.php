@@ -7,7 +7,7 @@
  * ----------------------------------------------------------------------
  *
  * Software by Whirl-i-Gig (http://www.whirl-i-gig.com)
- * Copyright 2013-2024 Whirl-i-Gig
+ * Copyright 2013-2026 Whirl-i-Gig
  *
  * For more information visit http://www.CollectiveAccess.org
  *
@@ -96,7 +96,8 @@ function caProcessRefineryParents($ps_refinery_name, $ps_table, $pa_parents, $pa
 				$hier_delimiter[$index] = preg_quote($delim, "!");
 			}
 		}
-					
+		if(!$vs_name && !$vs_idno) { continue; }
+				
 		if(is_array($hier_delimiter)) {	
 			$name_hier = array_map(function($v) { return trim($v); }, preg_split("!(".join("|", $hier_delimiter).")!", $vs_name));
 			$idno_hier = array_map(function($v) { return trim($v); }, preg_split("!(".join("|", $hier_delimiter).")!", $vs_idno));							
@@ -394,8 +395,7 @@ function caProcessRefineryAttributes($pa_attributes, $pa_source_data, $pa_item, 
 						
 						$va_vals = BaseRefinery::parsePlaceholder($vs_v, $pa_source_data, $pa_item, $pn_c, array('delimiter' => $delimiter, 'reader' => $o_reader, 'applyImportItemSettings' => $apply_import_item_settings));
 
-						if (sizeof($va_vals) > 1) { $vb_is_repeating = true; }
-					
+						if ((sizeof($va_vals) > 1) || (sizeof($va_attrs))) { $vb_is_repeating = true; }
 						if ($vb_is_repeating) {
 							if (is_null($vn_num_repeats)) { $vn_num_repeats = sizeof($va_vals); }
 						
@@ -519,10 +519,9 @@ function caProcessRefineryAttributes($pa_attributes, $pa_source_data, $pa_item, 
 				}
 				$va_attr_vals[$vs_element_code] = BaseRefinery::parsePlaceholder($va_attrs, $pa_source_data, $pa_item, $pn_c, ['delimiter' => $delimiter, 'returnAsString' => true, 'ignoreIndexForNonRepeatingValues' => true, 'reader' => $o_reader, 'applyImportItemSettings' => $apply_import_item_settings]);
 			} else {
-				 if ($o_log) { $o_log->logDebug(_t('[importHelpers:caProcessRefineryAttributes] Unhandled refinery %1 attribute %1: value was %2', $ps_refinery_name, $vs_element_code, print_r($va_attrs, true))); }
+				 if ($o_log) { $o_log->logDebug(_t('[importHelpers:caProcessRefineryAttributes] Unhandled refinery %1 attribute %2: value was %3', $ps_refinery_name, $vs_element_code, print_r($va_attrs, true))); }
 			}
 		}
-		
 		return $va_attr_vals;
 	}
 	return null;
@@ -821,7 +820,6 @@ function caProcessRefineryRelated($po_refinery_instance, $ps_related_table, $pa_
 function caGenericImportSplitter($ps_refinery_name, $ps_item_prefix, $ps_table, $po_refinery_instance, &$pa_destination_data, $pa_group, $pa_item, $pa_source_data, $pa_options) {
 	global $g_ui_locale_id;
 	$pa_source_data['PARENT_IDNO'] = '';
-	
 	$po_refinery_instance->setReturnsMultipleValues(true);
 	
 	$o_log = caGetOption('log', $pa_options, null);
@@ -913,7 +911,6 @@ function caGenericImportSplitter($ps_refinery_name, $ps_item_prefix, $ps_table, 
 				// Set label
 				$va_val = [];       // values for current item
 				$vs_item = caProcessImportItemSettingsForValue($vs_item, $pa_item);	// apply replacement values
-				
 				$vs_laddered_type = null;
 				if (!($vs_item = trim($vs_item))) { 
 					if (is_array($va_parents) && (sizeof($va_parents) > 0)) {
@@ -1430,7 +1427,9 @@ function caGenericImportSplitter($ps_refinery_name, $ps_item_prefix, $ps_table, 
 				if ($pb_dont_create) { $va_val['_dontCreate'] = 1; }
 				if (isset($pa_options['ignoreParent']) && $pa_options['ignoreParent']) { $va_val['_ignoreParent'] = 1; }
 				if (isset($pa_options['ignoreType']) && $pa_options['ignoreType']) { $va_val['_ignoreType'] = 1; }
-				$va_vals[] = $va_val;
+				
+				if (!isset($va_val['_displaynameFormat'])) { $va_val['_displaynameFormat'] = $pa_item['settings']["{$ps_refinery_name}_displaynameFormat"] ?? $pa_options['defaultDisplayFormat'] ?? null; }
+ 				$va_vals[] = $va_val;
 			}
 		}
 	} else {
@@ -1661,7 +1660,7 @@ function caPhpExcelGetCellContentAsString($po_sheet, $pn_row_num, $pm_col) {
 	if(MemoryCache::contains($vs_cache_key, 'PHPExcelCellContents')) {
 		return MemoryCache::fetch($vs_cache_key, 'PHPExcelCellContents');
 	} else {
-		$vs_return = trim((string)$po_sheet->getCellByColumnAndRow($pm_col, $pn_row_num));
+		$vs_return = trim((string)$po_sheet->getCell([$pm_col, $pn_row_num]));
 		MemoryCache::save($vs_cache_key, $vs_return, 'PHPExcelCellContents');
 		return $vs_return;
 	}
@@ -1682,7 +1681,7 @@ function caPhpExcelGetDateCellContent($po_sheet, $pn_row_num, $pm_col, $pn_offse
 		$pm_col = \PhpOffice\PhpSpreadsheet\Cell\Coordinate::columnIndexFromString($pm_col);
 	}
 
-	$o_val = $po_sheet->getCellByColumnAndRow($pm_col, $pn_row_num);
+	$o_val = $po_sheet->getCell([$pm_col, $pn_row_num]);
 	$vs_val = trim((string)$o_val);
 
 	if(strlen($vs_val)>0) {
@@ -1709,7 +1708,7 @@ function caPhpExcelGetRawCell($po_sheet, $pn_row_num, $pm_col) {
 		$pm_col = \PhpOffice\PhpSpreadsheet\Cell\Coordinate::columnIndexFromString($pm_col);
 	}
 
-	return $po_sheet->getCellByColumnAndRow($pm_col, $pn_row_num);
+	return $po_sheet->getCell([$pm_col, $pn_row_num]);
 }
 # ---------------------------------------------------------------------
 /**

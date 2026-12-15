@@ -7,7 +7,7 @@
  * ----------------------------------------------------------------------
  *
  * Software by Whirl-i-Gig (http://www.whirl-i-gig.com)
- * Copyright 2008-2025 Whirl-i-Gig
+ * Copyright 2008-2026 Whirl-i-Gig
  *
  * For more information visit http://www.CollectiveAccess.org
  *
@@ -59,7 +59,7 @@ $_ca_attribute_settings['TextAttributeValue'] = array(		// global
 		'width' => 60, 'height' => 1,
 		'default' => '',
 		'label' => _t('Regular expression to validate input with'),
-		'description' => _t('A Perl-format regular expression with which to validate the input. Input not matching the expression will be rejected. Do not include the leading and trailling delimiter characters (typically "/") in your expression. Leave blank if you don\'t want to use regular expression-based validation.')
+		'description' => _t('A Perl-format regular expression with which to validate the input. Input not matching the expression will be rejected. Do not include the leading and trailing delimiter characters (typically "/") in your expression. Leave blank if you don\'t want to use regular expression-based validation.')
 	),
 	'fieldWidth' => array(
 		'formatType' => FT_NUMBER,
@@ -229,7 +229,7 @@ $_ca_attribute_settings['TextAttributeValue'] = array(		// global
 		'formatType' => FT_TEXT,
 		'displayType' => DT_FIELD,
 		'default' => '',
-		'width' => 90, 'height' => 4,
+		'width' => '670px', 'height' => 12,
 		'label' => _t('Dependent value template'),
 		'validForNonRootOnly' => 1,
 		'description' => _t('Template to be used to format content for dependent values. Template should reference container values using their bare element code prefixed with a caret (^). Do not include the table or container codes.')
@@ -251,19 +251,32 @@ $_ca_attribute_settings['TextAttributeValue'] = array(		// global
 		'label' => _t('Reference media in'),
 		'description' => _t('Allow in-line references in text to a media element.')
 	),
+	'expandSearchUsingList' => array(
+		'formatType' => FT_TEXT,
+		'displayType' => DT_SELECT,
+		'showLists' => true,
+		'allowNull' => true,
+		'default' => '',
+		'width' => "200px", 'height' => 1,
+		'label' => _t('Expand searches using list'),
+		'description' => _t('Expand text searches on this element using the specified list.')
+	),
 	'moveArticles' => array(
 		'formatType' => FT_NUMBER,
 		'displayType' => DT_CHECKBOXES,
 		'default' => 1,
 		'width' => 1, 'height' => 1,
 		'label' => _t('Omit leading definite and indefinite articles when sorting'),
-		'description' => _t('Check this option to sort values wuthout definite and indefinite articles when they are at the beginning of the text.')
+		'description' => _t('Check this option to sort values without definite and indefinite articles when they are at the beginning of the text.')
 	),
 );
 
 class TextAttributeValue extends AttributeValue implements IAttributeValue {
 	# ------------------------------------------------------------------
-	private $ops_text_value;
+	/**
+	 *
+	 */
+	protected $ops_text_value;
 	# ------------------------------------------------------------------
 	public function __construct($value_array=null) {
 		parent::__construct($value_array);
@@ -276,6 +289,7 @@ class TextAttributeValue extends AttributeValue implements IAttributeValue {
 	/**
 	 * @param array $options Options include:
 	 *      doRefSubstitution = Parse and replace reference tags (in the form [table idno="X"]...[/table]). [Default is false in Providence; true in Pawtucket].
+	 *		stripEnclosingParagraphTags = The CKEditor and QuillJS "rich text" editors automatically wrap text in paragraph (<p>) tags. This is usually desirable but can cause issues when embedding styled text into a template meant to be viewed as a single line. Setting this option will remove any enclosing "<p>" tags. [Default is false]
 	 * @return string
 	 */
 	public function getDisplayValue($options=null) {
@@ -283,7 +297,12 @@ class TextAttributeValue extends AttributeValue implements IAttributeValue {
 		
 		// process reference tags
 		if ($g_request && caGetOption('doRefSubstitution', $options, __CA_APP_TYPE__ == 'PAWTUCKET')) {
-			return caProcessReferenceTags($g_request, $this->ops_text_value);
+			return caProcessReferenceTags($g_request, $this->ops_text_value, ['value_id' => $this->opn_value_id, 'context' => 'attribute']);
+		}
+		
+		if(caGetOption('stripEnclosingParagraphTags', $options, false)) {
+			$this->ops_text_value = preg_replace("!^<p>!i", "", $this->ops_text_value);
+			$this->ops_text_value = preg_replace("!</p>$!i", "", $this->ops_text_value);
 		}
 	
 		return $this->ops_text_value;
@@ -294,6 +313,7 @@ class TextAttributeValue extends AttributeValue implements IAttributeValue {
 			$element_info, 
 			['minChars', 'maxChars', 'regex', 'mustBeUnique', 'moveArticles']
 		);
+		$value = caStripEnclosingParagraphHTMLTags($value);
 		$strlen = mb_strlen($value);
 		if ($strlen < $settings['minChars']) {
 			// text is too short
@@ -355,6 +375,10 @@ class TextAttributeValue extends AttributeValue implements IAttributeValue {
 		if (isset($options['forSearch']) && $options['forSearch']) {
 			unset($settings['usewysiwygeditor']);
 		}
+		if($settings['suggestExistingValues'] ?? false) {
+			unset($settings['usewysiwygeditor']);
+			$options['height'] = 1;
+		}
 		
 		$width = trim((isset($options['width']) && $options['width'] > 0) ? $options['width'] : $settings['fieldWidth']);
 		$height = trim((isset($options['height']) && $options['height'] > 0) ? $options['height'] : $settings['fieldHeight']);
@@ -378,7 +402,7 @@ class TextAttributeValue extends AttributeValue implements IAttributeValue {
 		];
 		$attributes = caGetOption('attributes', $options, null);
 		if(is_array($attributes)) { 
-			$attr = array_merge($attributes, $opts);
+			$attr = array_merge($attr, $attributes);
 		}
 			
 		if (caGetOption('readonly', $options, false)) { 
@@ -399,13 +423,11 @@ class TextAttributeValue extends AttributeValue implements IAttributeValue {
 			switch($use_editor) {
 				case 'ckeditor':
 					AssetLoadManager::register("ck5");
-					
-					$toolbar = caGetCK5Toolbar();
 					$element .= "
 					<script type=\"module\">
 						import {
 						 ClassicEditor, BlockQuote, BlockToolbar, Bold, Code, Essentials, FontBackgroundColor, Font, FontColor, FontFamily, 
-						 FontSize, GeneralHtmlSupport, Heading, Highlight, HtmlComment, ImageBlock, ImageCaption, ImageInline, 
+						 FontSize, GeneralHtmlSupport, Heading, Highlight, HtmlComment, ImageBlock, ImageCaption, ImageInline, ImageInsertViaUrl,
 						 ImageTextAlternative, Indent, IndentBlock, Italic, Link, List, ListProperties, MediaEmbed, 
 						 Paragraph, PasteFromOffice, RemoveFormat, SelectAll, SourceEditing, SpecialCharacters, SpecialCharactersArrows, 
 						 SpecialCharactersCurrency, SpecialCharactersEssentials, SpecialCharactersLatin, SpecialCharactersMathematical, 
@@ -418,15 +440,46 @@ class TextAttributeValue extends AttributeValue implements IAttributeValue {
 							.create( document.querySelector( '#{fieldNamePrefix}{$element_info['element_id']}_{n}' ), {
 								plugins: [ 
 									BlockQuote, BlockToolbar, Bold, Code, Essentials, FontBackgroundColor, FontColor, FontFamily, FontSize, 
-									GeneralHtmlSupport, Heading, Highlight, HtmlComment, ImageBlock, ImageCaption, ImageInline, 
+									GeneralHtmlSupport, Heading, Highlight, HtmlComment, ImageBlock, ImageCaption, ImageInline, ImageInsertViaUrl,
 									ImageTextAlternative, Indent, IndentBlock, Italic, Link, List, ListProperties, MediaEmbed, 
 									Paragraph, PasteFromOffice, RemoveFormat, SelectAll, SourceEditing, SpecialCharacters, 
 									SpecialCharactersArrows, SpecialCharactersCurrency, SpecialCharactersEssentials, 
 									SpecialCharactersLatin, SpecialCharactersMathematical, SpecialCharactersText, Strikethrough, 
 									Subscript, Superscript, TextTransformation, TodoList, Underline, Undo, LinkImage, ResizableHeight
 								],
+								htmlSupport: {
+									allow: [
+										{
+											name: 'a',
+											attributes: ['name', 'id'],
+											classes: true
+										},
+										{
+											name: /(div|p|h[1-6])/,
+											attributes: ['id'],
+											classes: true
+										},
+										{ name: 'details', classes: true },
+										{ name: 'summary', classes: true }
+									]
+								},
+								fontSize: {
+									options: [ 8, 9, 10, 11, 12, 'default', 14, 18, 24, 30 ]
+								},
+								link: {
+									decorators: {
+										openInNewTab: {
+											mode: 'manual',
+											label: 'Open in a new tab',
+											attributes: {
+												target: '_blank',
+												rel: 'noopener noreferrer'
+											}
+										}
+									}
+								},
 								toolbar: {
-									items: ".json_encode($toolbar).",
+									items: ".json_encode(caGetCK5Toolbar()).",
 									shouldNotGroupWhenFull: true
 								},
 								ResizableHeight: {
@@ -435,16 +488,15 @@ class TextAttributeValue extends AttributeValue implements IAttributeValue {
 									minHeight: '50px',
 									maxHeight: '1500px'
 								}
-							} ).then(editor => {
-								// Don't let CKEditor pollute the top-level DOM with editor bits
-								const body = editor.ui.view.body._bodyCollectionContainer
-								body.remove()
-								editor.ui.view.element.appendChild(body);
-								
+							}).then(editor => {
 								// Add current instance to list of initialized editors
 								if(!caUI) { caUI = {}; }
 								if(!caUI.ckEditors) { caUI.ckEditors = []; }
 								caUI.ckEditors.push(editor);
+								
+								editor.model.document.on('change:data', () => {
+									if(caUI.utils.showUnsavedChangesWarning) { console.log('set'); caUI.utils.showUnsavedChangesWarning(true); }
+								});
 							}).catch((e) => console.log('Error initializing CKEditor: ' + e));
 					</script>\n";
 									
@@ -505,12 +557,12 @@ class TextAttributeValue extends AttributeValue implements IAttributeValue {
 			$t_element = new ca_metadata_elements($element_info['element_id']);
 			$elements = $t_element->getElementsInSet($t_element->getHierarchyRootID());
 			$element_dom_ids = [];
-			foreach($elements as $i => $element) {
-				if ($element['datatype'] == __CA_ATTRIBUTE_VALUE_CONTAINER__) { continue; }
-				$element_dom_ids[$element['element_code']] = "#{fieldNamePrefix}".$element['element_id']."_{n}";
+			foreach($elements as $i => $e) {
+				if ($e['datatype'] == __CA_ATTRIBUTE_VALUE_CONTAINER__) { continue; }
+				$element_dom_ids[$e['element_code']] = "#{fieldNamePrefix}".$e['element_id']."_{n}";
 			}
 			
-			$o_dimensions_config = Configuration::load(__CA_APP_DIR__."/conf/dimensions.conf");
+			$o_dimensions_config = Configuration::load('dimensions.conf');
 			$parser_opts = [];
 			
 			foreach([
@@ -522,7 +574,7 @@ class TextAttributeValue extends AttributeValue implements IAttributeValue {
 					'use_inches_for_display_up_to', 'use_feet_for_display_up_to', 'use_millimeters_for_display_up_to', 
 					'use_centimeters_for_display_up_to', 'use_meters_for_display_up_to',
 					'force_meters_for_all_when_dimension_exceeds', 'force_centimeters_for_all_when_dimension_exceeds', 'force_millimeters_for_all_when_dimension_exceeds',
-					'force_feet_for_all_when_dimension_exceeds', 'force_inches_for_all_when_dimension_exceeds'
+					'force_feet_for_all_when_dimension_exceeds', 'force_inches_for_all_when_dimension_exceeds', 'display_units'
 				] as $key) {
 				$proc_key = caSnakeToCamel($key);
 				$parser_opts[$proc_key] = $o_dimensions_config->get($key);
@@ -554,7 +606,8 @@ class TextAttributeValue extends AttributeValue implements IAttributeValue {
 		
 		if ($settings['suggestExistingValues'] && $lookup_url && $bundle_name) { 
 			$element .= "<script type='text/javascript'>
-				jQuery('#{fieldNamePrefix}".$element_info['element_id']."_{n}').autocomplete( 
+				const sel{fieldNamePrefix}{n} = '{fieldNamePrefix}".$element_info['element_id']."_{n}';
+				jQuery('#' + sel{fieldNamePrefix}{n}).autocomplete( 
 					{ 
 						source: '{$lookup_url}',
 						minLength: 3, delay: 800

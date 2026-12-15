@@ -7,7 +7,7 @@
  * ----------------------------------------------------------------------
  *
  * Software by Whirl-i-Gig (http://www.whirl-i-gig.com)
- * Copyright 2008-2024 Whirl-i-Gig
+ * Copyright 2008-2026 Whirl-i-Gig
  *
  * For more information visit http://www.CollectiveAccess.org
  *
@@ -319,6 +319,7 @@ class SearchIndexer extends SearchBase {
 				print CLIProgressBar::finish();
 			}
 			$this->opo_engine->optimizeIndex($vn_table_num);
+			$this->opo_engine->flushContentBuffer();
 
 			$vn_tc++;
 		}
@@ -353,6 +354,7 @@ class SearchIndexer extends SearchBase {
 	 * @return mixed True on success, null if the table is invalid or no ids are specified.
 	 */
 	public function reindexRows($pm_table_name_or_num, $pa_ids, $pa_options=null) {
+		if(!is_array($pa_options)) { $pa_options = []; }
 		if(!($t_instance = Datamodel::getInstance($pm_table_name_or_num))) { return null; }
 		if (!is_array($pa_ids) && !sizeof($pa_ids)) { return null; }
 
@@ -409,10 +411,8 @@ class SearchIndexer extends SearchBase {
 
 		if(isset($va_cache_data[$ps_subject_table]) && is_array($va_cache_data[$ps_subject_table])) { /* cache hit */
 			/* return data from cache */
-			//Debug::msg("Got table dependency array for table {$ps_subject_table} from external cache");
 			return $va_cache_data[$ps_subject_table];
 		} else { /* cache miss */
-			//Debug::msg("Cache miss for {$ps_subject_table}");
 			/* build dependency graph, store it in cache and return it */
 			$va_deps = $this->_getDependencies($ps_subject_table);
 			$va_cache_data[$ps_subject_table] = $va_deps;
@@ -439,9 +439,11 @@ class SearchIndexer extends SearchBase {
 
 		// Automagically generate hierarchical paths for preferred labels passed as label table + label field
 		$is_label = false;
+		$label_id = null;
 		if (is_subclass_of($t_subject, "BaseLabel")) {
 			if (!($t_subject->getPrimaryKey() == $pn_subject_row_id)) { $t_subject->load($pn_subject_row_id); }
 			$pn_subject_row_id = $t_subject->get($t_subject->getSubjectKey());
+			$label_id = $t_subject->getPrimaryKey();
 			$t_subject = $t_subject->getSubjectTableInstance(['dontLoadInstance' => true]);
 			$ps_field = "preferred_labels.{$ps_field}";
 			$is_label = true;
@@ -451,7 +453,7 @@ class SearchIndexer extends SearchBase {
 		if(is_array($va_ids) && (sizeof($va_ids) == 1)) {
 			$fld = array_pop(explode('.', $ps_field));
 			if(isset($field_data[$fld])) {
-				$return = array('values' => [$field_data[$fld]], 'path' => $field_data[$fld]);
+				$return = array('values' => [$is_label ? $label_id : $pn_subject_row_id => $field_data[$fld]], 'path' => $field_data[$fld]);
 				MemoryCache::save($vs_key, $return, "SearchIndexerHierPaths_{$t}");
 				return $return;
 			}
@@ -633,13 +635,13 @@ class SearchIndexer extends SearchBase {
 		$global_indexed_field_list = $this->getIndexedFieldsForTable($pn_subject_table_num);
 		
 		$t_subject = Datamodel::getInstanceByTableName($vs_subject_tablename, true);
+		if(!$t_subject) { return false; }
 		$t_subject->setDb($this->getDb());	// force the subject instance to use the same db connection as the indexer, in case we're operating in a transaction
 
 		// Prevent endless recursive reindexing
 		if (is_array($pa_exclusion_list[$pn_subject_table_num] ?? null) && (isset($pa_exclusion_list[$pn_subject_table_num][$pn_subject_row_id]))) { return; }
 		
-		if(!$force && !$pb_reindex_mode && !$for_current_value_reindex && !sizeof(array_intersect($global_indexed_field_list ?? [], array_keys($pa_changed_fields ?? [])))) { goto related_indexing; }
-
+		if(!is_array($pa_changed_fields)) { $pa_changed_fields = []; }
 		if(!$pb_reindex_mode && caGetOption('queueIndexing', $pa_options, false) && !$t_subject->getAppConfig()->get('disable_out_of_process_search_indexing') && !defined('__CA_DONT_QUEUE_SEARCH_INDEXING__')) {
 			$field_data_proc = [];
 			foreach(array_keys($pa_changed_fields) as $k) {
@@ -653,8 +655,9 @@ class SearchIndexer extends SearchBase {
 				'changed_fields' => $pa_changed_fields,
 				'options' => $pa_options
 			));
-			return;
+			return null;
 		}
+		if(!$force && !$pb_reindex_mode && !$for_current_value_reindex && !sizeof(array_intersect($global_indexed_field_list ?? [], array_keys($pa_changed_fields)))) { goto related_indexing; }		
 		
 		$pb_is_new_row = (int)caGetOption('isNewRow', $pa_options, false);
 
@@ -797,8 +800,10 @@ if (!$for_current_value_reindex) {
 						}
 						$vn_fld_num = $t_subject->fieldNum($vs_field);
 						
+						$c = 0;
 						foreach($values as $v) {
-							$this->opo_engine->indexField($pn_subject_table_num, "I{$vn_fld_num}", $pn_subject_row_id, [$v], array_merge($va_data, ['dontRemoveExistingIndexing' => $fld_init]));
+							$this->opo_engine->indexField($pn_subject_table_num, "I{$vn_fld_num}", $pn_subject_row_id, [$v], array_merge($va_data, ['dontRemoveExistingIndexing' => $fld_init, 'dontIncrementFieldIndex' => ($c > 0)]));
+							$c++;
 						}
 						$fld_init = true;
 						$this->_genIndexInheritance($t_subject, null, "I{$vn_fld_num}", $pn_subject_row_id, $pn_subject_row_id, $values, array_merge($va_data, ['dontRemoveExistingIndexing' => $fld_init]));
@@ -1017,7 +1022,7 @@ if (!$for_current_value_reindex) {
 							}
 						}
 				
-						if(!$qr_res->seek(0)) {
+						if(($qr_res->numRows() > 0) && !$qr_res->seek(0)) {
 							$qr_res = $this->opo_db->query($vs_sql, $va_params);
 						}
 						
@@ -1109,7 +1114,7 @@ if (!$for_current_value_reindex) {
 										//
 										// Hierarchical indexing in related tables
 										//
-										if (((isset($va_rel_field_info['INDEX_ANCESTORS']) && $va_rel_field_info['INDEX_ANCESTORS']) || in_array('INDEX_ANCESTORS', $va_rel_field_info, true))) {
+										if (((is_array($va_rel_field_info) && ($va_rel_field_info['INDEX_ANCESTORS'] ?? null)) || (is_array($va_rel_field_info) && in_array('INDEX_ANCESTORS', $va_rel_field_info ?? [], true)))) {
 											// is this current field a label?
 											$t_hier_rel = $t_rel;
 											$vn_fn = $t_rel->fieldNum($vs_rel_field);
@@ -1230,7 +1235,7 @@ if (!$for_current_value_reindex) {
 					// * (Not an issue as the count would always be 1...) *
 					if ($vb_index_count) {
 						foreach($va_counts as $vs_key => $vn_count) {
-							$this->opo_engine->indexField($vn_related_table_num, 'COUNT', 0, [(int)$vn_count], ['relationship_type_id' => $vs_key, 'PRIVATE' => $vn_private]);
+							$this->opo_engine->indexField($vn_related_table_num, 'COUNT', $pn_subject_row_id, [(int)$vn_count], ['relationship_type_id' => $vs_key, 'PRIVATE' => $vn_private]);
 							$this->_genIndexInheritance($t_subject, $t_rel, 'COUNT', $pn_subject_row_id, 0, [(int)$vn_count], ['relationship_type_id' => $vs_key, 'PRIVATE' => $vn_private]);
 						}
 					}
@@ -1494,7 +1499,8 @@ related_indexing:
 
 								$va_new_values = [];
 								$t_item = new ca_list_items();
-								$va_labels = $t_item->getPreferredDisplayLabelsForIDs($va_tmp, ['returnAllTypes' => true, 'returnAllLocales' => true]);
+								$va_labels = $t_item->getPreferredDisplayLabelsForIDs($va_tmp, ['returnAllTypes' => true, 'returnAllLocales' => true]) ?? [];
+								$va_idnos = $t_item->getFieldValuesForIDs($va_tmp, ['idno']) ?? [];
 
 								foreach($va_labels as $vn_label_row_id => $va_labels_per_row) {
 									foreach($va_labels_per_row as $vn_locale_id => $va_label_list) {
@@ -1503,15 +1509,22 @@ related_indexing:
 										}
 									}
 								}
-
+							
+								$acc = [];
 								foreach($va_tmp as $vn_attribute_id => $vn_item_id) {
 									if(!$vn_item_id) { continue; }
 									if(!isset($va_new_values[$vn_item_id]) || !is_array($va_new_values[$vn_item_id])) { continue; }
-									$vs_v = join(' ;  ', array_merge(array($vn_item_id), array_keys($va_new_values[$vn_item_id])));
+									$acc[] = join(' ;  ', array_merge(array($vn_item_id), array_keys($va_new_values[$vn_item_id])));
 								}
-
+								
+								foreach($va_idnos as $id => $idno) {
+									$acc[$id] = $idno;
+								}
+								
 								if (is_array($va_row_to_reindex['indexing_info'])) {
-									$this->opo_engine->updateIndexingInPlace($va_row_to_reindex['table_num'], $va_row_to_reindex['row_ids'], $va_row_to_reindex['field_table_num'], $va_row_to_reindex['field_num'], null, $va_row_to_reindex['field_row_id'], $vs_v, array_merge($va_row_to_reindex['indexing_info'], array('PRIVATE' => $vn_private, 'relationship_type_id' => $vn_rel_type_id)));
+									foreach($acc as $v) {
+										$this->opo_engine->updateIndexingInPlace($va_row_to_reindex['table_num'], $va_row_to_reindex['row_ids'], $va_row_to_reindex['field_table_num'], $va_row_to_reindex['field_num'], null, $va_row_to_reindex['field_row_id'], $v, array_merge($va_row_to_reindex['indexing_info'], array('PRIVATE' => $vn_private, 'relationship_type_id' => $vn_rel_type_id)));
+									}
 								}
 								if (is_array($va_row_to_reindex['cv_indexing_info'])) {
 									foreach($va_row_to_reindex['cv_indexing_info'] as $p => $pinfo) {   
@@ -1519,7 +1532,9 @@ related_indexing:
 										$row_ids = array_intersect(array_keys($current_values[$p][$va_row_to_reindex['table_num']]), $va_row_to_reindex['row_ids']);
 										if (!$row_ids || !is_array($row_ids) || !sizeof($row_ids)) { continue; }
 										
-										$this->opo_engine->updateIndexingInPlace($va_row_to_reindex['table_num'], $row_ids, "CV{$p}_".$va_row_to_reindex['field_table_num'], $va_row_to_reindex['field_num'], null, $va_row_to_reindex['field_row_id'], $vs_v, array_merge($va_row_to_reindex['indexing_info'], array('PRIVATE' => $vn_private, 'relationship_type_id' => $vn_rel_type_id)));
+										foreach($acc as $v) {
+											$this->opo_engine->updateIndexingInPlace($va_row_to_reindex['table_num'], $row_ids, "CV{$p}_".$va_row_to_reindex['field_table_num'], $va_row_to_reindex['field_num'], null, $va_row_to_reindex['field_row_id'], $v, array_merge($va_row_to_reindex['indexing_info'], array('PRIVATE' => $vn_private, 'relationship_type_id' => $vn_rel_type_id)));
+										}
 									}
 								}
 								break;
@@ -1748,8 +1763,10 @@ related_indexing:
 								}
 								$va_sub_data = array_filter($va_sub_data, function($v) { return !is_array($v) && (strlen($v) > 0); });
 								
-								$this->opo_engine->indexField($pn_subject_table_num, "{$field_num_prefix}{$vn_sub_element_id}", $pn_row_id, $va_values_to_index, $va_sub_data);
-								$this->_genIndexInheritance($t_inheritance_subject ? $t_inheritance_subject : $pt_subject, $t_inheritance_subject ? $pt_subject : null, "{$field_num_prefix}{$vn_sub_element_id}", $pn_inheritance_subject_id ? $pn_inheritance_subject_id : $pn_row_id, $pn_row_id, $va_values_to_index, $va_sub_data, $pa_options);
+								foreach($va_values_to_index as $v) {
+									$this->opo_engine->indexField($pn_subject_table_num, "{$field_num_prefix}{$vn_sub_element_id}", $pn_row_id, [$v], $va_sub_data);
+									$this->_genIndexInheritance($t_inheritance_subject ? $t_inheritance_subject : $pt_subject, $t_inheritance_subject ? $pt_subject : null, "{$field_num_prefix}{$vn_sub_element_id}", $pn_inheritance_subject_id ? $pn_inheritance_subject_id : $pn_row_id, $pn_row_id, [$v], $va_sub_data, $pa_options);
+								}
 								
 								unset($va_sub_element_ids[$vn_sub_element_id]);
 							}
@@ -1819,15 +1836,17 @@ related_indexing:
 							}
 							
 							if ($vn_datatype == __CA_ATTRIBUTE_VALUE_LIST__) {
-								$v = [$vo_value->getDisplayValue(['output' => 'idno']), $vo_value->getDisplayValue(['output' => 'text'])];
-								$this->opo_engine->indexField($pn_subject_table_num, $field_num_prefix.$vn_element_id, $pn_row_id, $v, array_merge($pa_data, ['DONT_TOKENIZE' => false]));
-								$this->_genIndexInheritance($t_inheritance_subject ? $t_inheritance_subject : $pt_subject,
-									$t_inheritance_subject ? $pt_subject : null,
-									$field_num_prefix.$vn_element_id,
-									$pn_inheritance_subject_id ? $pn_inheritance_subject_id :
-										($pn_inheritance_subject_id ? $pn_inheritance_subject_id : $pn_row_id), $pn_row_id, $v, array_merge($pa_data, ['DONT_TOKENIZE' => 1]));
+								$vx = [$vo_value->getDisplayValue(['output' => 'idno']), $vo_value->getDisplayValue(['output' => 'text']), method_exists($vo_value, 'getItemID') ? $vo_value->getItemID() : null];
+								foreach($vx as $v) {
+									$this->opo_engine->indexField($pn_subject_table_num, $field_num_prefix.$vn_element_id, $pn_row_id, [$v], array_merge($pa_data, ['DONT_TOKENIZE' => false]));
+									$this->_genIndexInheritance($t_inheritance_subject ? $t_inheritance_subject : $pt_subject,
+										$t_inheritance_subject ? $pt_subject : null,
+										$field_num_prefix.$vn_element_id,
+										$pn_inheritance_subject_id ? $pn_inheritance_subject_id :
+											($pn_inheritance_subject_id ? $pn_inheritance_subject_id : $pn_row_id), $pn_row_id, [$v], array_merge($pa_data, ['DONT_TOKENIZE' => 1]));
+								}
 							}
-							$va_tmp[$vo_attribute->getAttributeID()] = $vs_value_to_index;
+							$va_tmp[$vo_attribute->getAttributeID()] = $va_values_to_index;
 						}
 					}
 				} else {
@@ -1850,27 +1869,27 @@ related_indexing:
 							}
 						}
 
-						foreach($va_tmp as $vn_attribute_id => $vn_item_id) {
-							if(!$vn_item_id) { continue; }
-							if(!isset($va_new_values[$vn_item_id]) || !is_array($va_new_values[$vn_item_id])) { continue; }
-							$vs_v = join(' ;  ', array_merge(array($vn_item_id), array_keys($va_new_values[$vn_item_id])));
-							$this->opo_engine->indexField($pn_subject_table_num, $field_num_prefix.$vn_element_id, $pn_row_id, [$vs_v], $pa_data);
-							$this->_genIndexInheritance($t_inheritance_subject ? $t_inheritance_subject : $pt_subject, $t_inheritance_subject ? $pt_subject : null, $field_num_prefix.$vn_element_id, $pn_inheritance_subject_id ? $pn_inheritance_subject_id : $pn_row_id, $pn_row_id, [$vs_v], $pa_data, $pa_options);
-							
-							foreach(["preferred_labels.".$t_item->getLabelDisplayField(), $t_item->primaryKey()] as $vs_f) {
-								if ($va_hier_values = $this->_genHierarchicalPath($vn_item_id, $vs_f, $t_item, $pa_data)) {
-
-									$this->opo_engine->indexField($pn_subject_table_num, $field_num_prefix.$vn_element_id, $pn_row_id, array_merge([$vs_v], $va_hier_values['values']), $pa_data);
-									$this->_genIndexInheritance($t_inheritance_subject ? $t_inheritance_subject : $pt_subject, $t_inheritance_subject ? $pt_subject : null, $field_num_prefix.$vn_element_id, $pn_inheritance_subject_id ? $pn_inheritance_subject_id : $pn_row_id, $pn_row_id, array_merge([$vs_v], $va_hier_values['values']), $pa_data, $pa_options);
+						foreach($va_tmp as $vn_attribute_id => $vx) {
+							foreach($vx as $vn_item_id) {
+								if(!$vn_item_id) { continue; }
+								if(!isset($va_new_values[$vn_item_id]) || !is_array($va_new_values[$vn_item_id])) { continue; }
+								$vs_v = join(' ;  ', array_merge(array($vn_item_id), array_keys($va_new_values[$vn_item_id])));
+								$this->opo_engine->indexField($pn_subject_table_num, $field_num_prefix.$vn_element_id, $pn_row_id, [$vs_v], $pa_data);
+								$this->_genIndexInheritance($t_inheritance_subject ? $t_inheritance_subject : $pt_subject, $t_inheritance_subject ? $pt_subject : null, $field_num_prefix.$vn_element_id, $pn_inheritance_subject_id ? $pn_inheritance_subject_id : $pn_row_id, $pn_row_id, [$vs_v], $pa_data, $pa_options);
 								
-									if(caGetOption('INDEX_ANCESTORS_AS_PATH_WITH_DELIMITER', $pa_data, false) !== false) {
-										$this->opo_engine->indexField($pn_subject_table_num, $field_num_prefix.$vn_element_id, $pn_row_id, [$va_hier_values['path']], [$pa_data, ['DONT_TOKENIZE' => 1]]);
-										$this->_genIndexInheritance($t_inheritance_subject ? $t_inheritance_subject : $pt_subject, $t_inheritance_subject ? $pt_subject : null, $field_num_prefix.$vn_element_id, $pn_inheritance_subject_id ? $pn_inheritance_subject_id : $pn_row_id, $pn_row_id, [$va_hier_values['path']], [$pa_data, ['DONT_TOKENIZE' => 1]], $pa_options);
+								foreach(["preferred_labels.".$t_item->getLabelDisplayField(), $t_item->primaryKey()] as $vs_f) {
+									if ($va_hier_values = $this->_genHierarchicalPath($vn_item_id, $vs_f, $t_item, $pa_data)) {
+	
+										$this->opo_engine->indexField($pn_subject_table_num, $field_num_prefix.$vn_element_id, $pn_row_id, array_merge([$vs_v], $va_hier_values['values']), $pa_data);
+										$this->_genIndexInheritance($t_inheritance_subject ? $t_inheritance_subject : $pt_subject, $t_inheritance_subject ? $pt_subject : null, $field_num_prefix.$vn_element_id, $pn_inheritance_subject_id ? $pn_inheritance_subject_id : $pn_row_id, $pn_row_id, array_merge([$vs_v], $va_hier_values['values']), $pa_data, $pa_options);
+									
+										if(caGetOption('INDEX_ANCESTORS_AS_PATH_WITH_DELIMITER', $pa_data, false) !== false) {
+											$this->opo_engine->indexField($pn_subject_table_num, $field_num_prefix.$vn_element_id, $pn_row_id, [$va_hier_values['path']], [$pa_data, ['DONT_TOKENIZE' => 1]]);
+											$this->_genIndexInheritance($t_inheritance_subject ? $t_inheritance_subject : $pt_subject, $t_inheritance_subject ? $pt_subject : null, $field_num_prefix.$vn_element_id, $pn_inheritance_subject_id ? $pn_inheritance_subject_id : $pn_row_id, $pn_row_id, [$va_hier_values['path']], [$pa_data, ['DONT_TOKENIZE' => 1]], $pa_options);
+										}
 									}
 								}
 							}
-							
-							
 						}
 					}
 				}

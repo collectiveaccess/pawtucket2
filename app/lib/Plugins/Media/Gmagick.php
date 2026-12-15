@@ -7,7 +7,7 @@
  * ----------------------------------------------------------------------
  *
  * Software by Whirl-i-Gig (http://www.whirl-i-gig.com)
- * Copyright 2012-2025 Whirl-i-Gig
+ * Copyright 2012-2026 Whirl-i-Gig
  *
  * For more information visit http://www.CollectiveAccess.org
  *
@@ -110,6 +110,7 @@ class WLPlugMediaGmagick Extends BaseMediaPlugin Implements IWLPlugMedia {
 			'SCALE' 			=> array('width', 'height', 'mode', 'antialiasing'),
 			'CROP' 				=> array('width', 'height', 'x', 'y'),
 			'ANNOTATE'			=> array('text', 'font', 'size', 'color', 'position', 'inset'),
+			'HIGHLIGHT'			=> array('width', 'height', 'x', 'y', 'color'),
 			'WATERMARK'			=> array('image', 'width', 'height', 'position', 'opacity'),
 			'ROTATE' 			=> array('angle'),
 			'SET' 				=> array('property', 'value'),
@@ -289,17 +290,6 @@ class WLPlugMediaGmagick Extends BaseMediaPlugin Implements IWLPlugMedia {
 	 *
 	 */
 	public function divineFileFormat($filepath) {
-		// Is it a camera raw image?
-		if ($this->ops_dcraw_path) {
-			caExec($this->ops_dcraw_path." -i ".caEscapeShellArg($filepath)." 2> /dev/null", $va_output, $vn_return);
-			if ($vn_return == 0) {
-				if (is_array($va_output) && isset($va_output[0]) && (!preg_match("/^Cannot decode/", $va_output[0])) && (!preg_match("/Master/i", $va_output[0]))) {
-					$this->opa_raw_list[$filepath] = true;
-					return 'image/x-dcraw';
-				}
-			}
-		}
-		
 		try {
 			if ($filepath != '' && ($r_handle = new Gmagick($filepath))) {
 				$this->setResourceLimits($r_handle);
@@ -310,7 +300,17 @@ class WLPlugMediaGmagick Extends BaseMediaPlugin Implements IWLPlugMedia {
 					return '';
 				}
 			} 
-		} catch (Exception $e) {
+		} catch (Exception $e) {			
+			// Is it a camera raw image?
+			if ($this->ops_dcraw_path) {
+				caExec($this->ops_dcraw_path." -i ".caEscapeShellArg($filepath)." 2> /dev/null", $va_output, $vn_return);
+				if ($vn_return == 0) {
+					if (is_array($va_output) && isset($va_output[0]) && (!preg_match("/^Cannot decode/", $va_output[0])) && (!preg_match("/Master/i", $va_output[0]))) {
+						$this->opa_raw_list[$filepath] = true;
+						return 'image/x-dcraw';
+					}
+				}
+			}
 			// Is it a tilepic?
 			$tp = new TilepicParser();
 			if ($tp->isTilepic($filepath)) {
@@ -556,6 +556,20 @@ class WLPlugMediaGmagick Extends BaseMediaPlugin Implements IWLPlugMedia {
 		try {
 			switch($operation) {
 				# -----------------------
+				case 'HIGHLIGHT':
+					$d = new GmagickDraw();
+					
+					$size = (isset($parameters['size']) && ($parameters['size'] > 0)) ? $parameters['size'] : 18;
+					$d->rectangle($parameters['x'], $parameters['y'], $parameters['x'] + $parameters['width'], $parameters['y'] + $parameters['height']);
+				
+					$pw = new GmagickPixel();
+					$pw->setcolor(isset($parameters['color']) ? $parameters['color'] : "#cc0000");
+					$d->setfillopacity(0.5);
+					$d->setfillcolor($pw);
+					
+					$this->handle->drawimage($d);
+					break;
+				# -----------------------
 				case 'ANNOTATE':
 					$d = new GmagickDraw();
 					if ($parameters['font'] ?? null) { 
@@ -570,7 +584,7 @@ class WLPlugMediaGmagick Extends BaseMediaPlugin Implements IWLPlugMedia {
 					$d->setfontsize($size);
 				
 					$inset = (isset($parameters['inset']) && ($parameters['inset'] > 0)) ? $parameters['inset'] : 0;
-					$pw= new GmagickPixel();
+					$pw = new GmagickPixel();
 					$pw->setcolor(isset($parameters['color']) ? $parameters['color'] : "black");
 					$d->setfillcolor($pw);
 					
@@ -888,7 +902,7 @@ class WLPlugMediaGmagick Extends BaseMediaPlugin Implements IWLPlugMedia {
 			$this->handle->setimageformat($this->magick_names[$mimetype]);
 			# set quality
 			if (($this->properties["quality"] ?? null) && ($this->properties["mimetype"] != "image/tiff")){ 
-				$this->handle->setcompressionquality($this->properties["quality"]);
+				$this->handle->setcompressionquality($this->properties["quality"] ?: 75);
 			}
 			
 			$this->handle->setimagebackgroundcolor(new GmagickPixel(caGetOption('background', $this->properties, "#FFFFFF")));
@@ -1243,6 +1257,32 @@ class WLPlugMediaGmagick Extends BaseMediaPlugin Implements IWLPlugMedia {
 	}	
 	# ------------------------------------------------
 	/**
+	 * Merge multiple images into a single image.
+	 *
+	 * @param array $images Array of images to compose. Each image in list is represented by an array with three keys: "path" (file path of image, "x" (offset from left, in pixels), "y" (offset from top, in pixels)
+	 * @param string $filepath File path to write merged image to
+	 * @param int $width Width, in pixeels, of merged image
+	 * @param int $height Height, in pixeels, of merged image
+	 *
+	 * @return bool True on success, false on failure
+	 */
+	public function compose(array $images, string $filepath, int $width, int $height) :  bool {
+		$im = new Gmagick();
+		$ext = pathinfo($filepath, PATHINFO_EXTENSION);
+		$im->newimage($width, $height, 'transparent', $ext);
+		foreach($images as $image) {
+			$layer = new Gmagick($image['path']);
+			$im->compositeimage($layer, 1, (int)$image['x'], (int)$image['y']);
+			
+			$layer->clear();
+			$layer->destroy();
+		}
+		$ret = $im->writeimage($filepath);
+		$im->clear();
+		return $ret ? true : false;	
+	}	
+	# ------------------------------------------------
+	/**
 	 *
 	 */
 	private function _dcrawConvertToTiff($filepath) {
@@ -1335,8 +1375,8 @@ class WLPlugMediaGmagick Extends BaseMediaPlugin Implements IWLPlugMedia {
 			
 			$format = $this->handle->getimageformat();
 			
-			// Set background color for transparent PNG or GIF
-			if ($background && in_array($format, ['PNG', 'GIF'])) {
+			// Set background color for transparent PNG, GIF or TIFF
+			if ($background && in_array($format, ['PNG', 'GIF', 'TIFF'])) {
 				$geometry = $this->handle->getimagegeometry();
 				$r = new Gmagick();
 				$r_new_image = $r->newimage($geometry['width'], $geometry['height'], $background, $format);
@@ -1448,7 +1488,7 @@ class WLPlugMediaGmagick Extends BaseMediaPlugin Implements IWLPlugMedia {
 
 			return $handle;
 		} catch(Exception $e) {
-			$this->postError(1610, _t("Could not read image file: ".$e->getMessage()), "WLPlugGmagick->read()");
+			$this->postError(1610, _t("Could not read image file: %1", $e->getMessage()), "WLPlugGmagick->read()");
 			return false; // gmagick couldn't read file, presumably
 		}
 	}

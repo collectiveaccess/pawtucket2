@@ -7,7 +7,7 @@
  * ----------------------------------------------------------------------
  *
  * Software by Whirl-i-Gig (http://www.whirl-i-gig.com)
- * Copyright 2010-2024 Whirl-i-Gig
+ * Copyright 2010-2026 Whirl-i-Gig
  *
  * For more information visit http://www.CollectiveAccess.org
  *
@@ -147,17 +147,17 @@ final class ConfigurationCheck {
 	# -------------------------------------------------------
 	public static function permissionInstallCheck(){
 		//
-		// Check app/tmp
+		// Check __CA_TEMP_DIR__ (app/tmp by default)
 		//
-		if (!is_writeable(__CA_APP_DIR__.'/tmp')) {
-			self::addError(_t('The CollectiveAccess <i>app/tmp</i> directory is NOT writeable by the installer. This may result in installation errors. It is recommended that you change permissions on this directory (<i>%1</i>) to allow write access prior to installation. You can reload the installer to verify that the changed permissions are correct.', __CA_APP_DIR__.'/tmp'));
+		if (!is_writeable(__CA_TEMP_DIR__)) {
+			self::addError(_t('The CollectiveAccess <i>tmp</i> directory is NOT writeable by the installer. This may result in installation errors. It is recommended that you change permissions on this directory (<i>%1</i>) to allow write access prior to installation. You can reload the installer to verify that the changed permissions are correct.', __CA_TEMP_DIR__));
 		}
 		
 		//
 		// Check app/log
 		//
-		if (!is_writeable(__CA_APP_DIR__.'/log')) {
-			self::addError(_t('The CollectiveAccess <i>app/log</i> directory is NOT writeable by the installer. This may result in installation errors. It is recommended that you change permissions on this directory (<i>%1</i>) to allow write access prior to installation. You can reload the installer to verify that the changed permissions are correct.', __CA_APP_DIR__.'/log'));
+		if (!is_writeable(__CA_LOG_DIR__)) {
+			self::addError(_t('The CollectiveAccess log directory (default <i>app/log</i>) is NOT writeable by the installer. This may result in installation errors. It is recommended that you change permissions on this directory (<i>%1</i>) to allow write access prior to installation. You can reload the installer to verify that the changed permissions are correct.', __CA_LOG_DIR__));
 		}
 
 		//
@@ -249,10 +249,10 @@ final class ConfigurationCheck {
 	 */
 	public static function DBOutOfDateQuickCheck(?array $options=null) {
 		if (!in_array('ca_schema_updates', self::$opo_db->getTables())) {
-			self::addError(_t("Your database is extremely out-of-date. Please install all database migrations starting with migration #1 or contact support@collectiveaccess.org for assistance."));
+			self::addError(_t("Your database is extremely out-of-date. Please install all database migrations starting with migration #1 or contact %1 for assistance.", 'support@collectiveaccess.org'));
 		} else if (!caGetOption('forMigration', $options, false) && ($vn_schema_revision = self::getSchemaVersion()) < __CollectiveAccess_Schema_Rev__) {
 			if($vn_schema_revision <= 158) { 
-				self::addError(_t("You appear to be upgrading a CollectiveAccess 1.7.x system. Upgrading is a multi-step process. Learn more about it at <a href='https://github.com/collectiveaccess/providence/tree/master?tab=readme-ov-file#updating-from-providence-version-17-or-later'>here</a>."));
+				self::addError(_t("You appear to be upgrading a CollectiveAccess 1.7.x system. Upgrading is a multi-step process. Learn more about it at <a href='%1'>here</a>.", 'https://github.com/collectiveaccess/providence/tree/master?tab=readme-ov-file#updating-from-providence-version-17-or-later'));
 			} elseif (defined('__CA_ALLOW_AUTOMATIC_UPDATE_OF_DATABASE__') && __CA_ALLOW_AUTOMATIC_UPDATE_OF_DATABASE__) {
 				self::addError(_t("Your database is out-of-date. Please install all schema migrations starting with migration #%1. <a href='index.php?updateSchema=1'><strong>Click here</strong></a> to automatically apply the required updates.<br/><br/><div align='center'><strong>NOTE: you should back-up your database before applying updates!</strong></div>",($vn_schema_revision + 1)));
 			} else {
@@ -292,11 +292,11 @@ final class ConfigurationCheck {
 	}
 	# -------------------------------------------------------
 	/**
-	 * Does the app/tmp dir exist and is it writable?
+	 * Does the __CA_TEMP_DIR__ dir (app/tmp by default) exist and is it writable?
 	 */
 	public static function tmpDirQuickCheck() {
-		if(!file_exists(__CA_APP_DIR__."/tmp") || !is_writable(__CA_APP_DIR__."/tmp")){
-			self::addError(_t("It looks like the directory for temporary files is not writable by the webserver. Please change the permissions of %1 and enable the user which runs the webserver to write to this directory.",__CA_APP_DIR__."/tmp"));
+		if(!file_exists(__CA_TEMP_DIR__) || !is_writable(__CA_TEMP_DIR__)){
+			self::addError(_t("It looks like the directory for temporary files is not writable by the webserver. Please change the permissions of %1 and enable the user which runs the webserver to write to this directory.",__CA_TEMP_DIR__));
 		}
 
 		if(!defined('__CA_CACHE_BACKEND__')) {
@@ -304,7 +304,7 @@ final class ConfigurationCheck {
 		}
 
 		if(!defined('__CA_CACHE_FILEPATH__')) {
-			define('__CA_CACHE_FILEPATH__', __CA_APP_DIR__.DIRECTORY_SEPARATOR.'tmp');
+			define('__CA_CACHE_FILEPATH__', __CA_TEMP_DIR__);
 		}
 
 
@@ -321,7 +321,7 @@ final class ConfigurationCheck {
 	}
 	# -------------------------------------------------------
 	public static function logDirQuickCheck() {
-		$vs_log_path = __CA_APP_DIR__."/log";
+		$vs_log_path = __CA_LOG_DIR__;
 		if(!file_exists($vs_log_path) || !is_writable($vs_log_path)){
 			self::addError(_t("It looks like the log directory is not writable by the webserver. Please change the permissions of %1 (or create it if it doesn't exist already) and enable the user which runs the webserver to write to this directory.",$vs_log_path));
 		}
@@ -332,6 +332,18 @@ final class ConfigurationCheck {
 		$vs_media_root = self::$opo_config->get("ca_media_root_dir");
 		if(!file_exists($vs_media_root) || !is_writable($vs_media_root)){
 			self::addError(_t("It looks like the media directory is not writable by the webserver. Please change the permissions of %1 (or create it if it doesn't exist already) and enable the user which runs the webserver to write to this directory.",$vs_media_root));
+		}
+		return true;
+	}
+	# -------------------------------------------------------
+	public static function fontDirQuickCheck() {
+		$font_path = __CA_APP_DIR__."/fonts";
+		$pdf = new PDFRenderer();
+		$renderer = $pdf->getCurrentRendererCode();
+		
+		// domPDF needs to write to app/fonts
+		if(($renderer === 'domPDF') && (!file_exists($font_path) || !is_writable($font_path))){
+			self::addError(_t("It looks like the font directory is not writable by the webserver. Please change the permissions of %1 (or create it if it doesn't exist already) and enable the user which runs the webserver to write to this directory.",$font_path));
 		}
 		return true;
 	}
@@ -513,9 +525,9 @@ final class ConfigurationCheck {
 			self::addError(_t(
 				'The memory limit for your PHP installation may not be sufficient to run CollectiveAccess correctly. '.
 				'Please consider adjusting the "memory_limit" variable in your PHP configuration (usually a file named) '.
-				'&quot;php.ini&quot;. See <a href="http://us.php.net/manual/en/ini.core.php#ini.memory-limit" target="_blank" rel="noopener noreferrer">http://us.php.net/manual/en/ini.core.php</a> '.
+				'&quot;php.ini&quot;. See <a href="%2" target="_blank" rel="noopener noreferrer">%2</a> '.
 				'for more details. The value in your config is &quot;%1&quot;, the recommended value is &quot;128M&quot; or higher.'
-			,$vs_memory_limit));
+			,$vs_memory_limit, 'http://us.php.net/manual/en/ini.core.php#ini.memory-limit', 'http://us.php.net/manual/en/ini.core.php'));
 		}
 		return true;
 	}
@@ -600,12 +612,25 @@ final class ConfigurationCheck {
 	 */
 	public static function getSchemaVersion() {
 		if(!self::$opo_db) { self::$opo_db = new Db(); }
-		$qr_res = self::$opo_db->query('
-			SELECT max(version_num) n
-			FROM ca_schema_updates
-		');
-		if ($qr_res->nextRow()) {
-			return $qr_res->get('n');
+		
+		try {
+			$qr_res = self::$opo_db->query('
+				SELECT max(version_num) n
+				FROM ca_schema_updates
+				WHERE schema_name = "CORE"
+			');
+			if ($qr_res->nextRow()) {
+				return $qr_res->get('n');
+			}
+		} catch(DatabaseException $e) {
+			// Table may not have been updated, so fallback to pre-216 structure and try again
+			$qr_res = self::$opo_db->query('
+				SELECT max(version_num) n
+				FROM ca_schema_updates
+			');
+			if ($qr_res->nextRow()) {
+				return $qr_res->get('n');
+			}
 		}
 		return null;
 	}

@@ -71,7 +71,7 @@ BaseModel::$s_ca_models_definitions['ca_site_pages'] = array(
 				'DISPLAY_WIDTH' => 70, 'DISPLAY_HEIGHT' => 1,
 				'IS_NULL' => false, 
 				'DEFAULT' => '',
-				'LABEL' => _t('Page metadata: URL path'), 'DESCRIPTION' => _t('The unique root-relative URL path used by the public to access this page. For example, if set to <em>/pages/staff</em> this page would be accessible to the public using a URL similiar to this: <em>http://your.domain.com/pages/staff</em>.'),
+				'LABEL' => _t('Page metadata: URL path'), 'DESCRIPTION' => _t('The unique root-relative URL path used by the public to access this page. For example, if set to <em>/pages/staff</em> this page would be accessible to the public using a URL similar to this: <em>%1</em>.', 'http://your.domain.com/pages/staff'),
 				'BOUNDS_LENGTH' => array(2,255)
 		),
 		'locale_id' => array(
@@ -443,7 +443,12 @@ class ca_site_pages extends BundlableLabelableBaseModelWithAttributes {
 			} else {
 			    $vs_template_content = $t_template->get('template');
 			}
-			
+			if($t_page->get("ca_site_pages.title")){
+				MetaTagManager::setWindowTitle($t_page->get("ca_site_pages.title")); 				
+			}
+			if($t_page->get("ca_site_pages.description")){
+				MetaTagManager::addMetaProperty("description", $t_page->get("ca_site_pages.description")); 				
+			}
 			return $o_content_view->render($vs_template_content, false, ['string' => true]); 
 		}
 		return false;
@@ -712,7 +717,7 @@ class ca_site_pages extends BundlableLabelableBaseModelWithAttributes {
 					'fetched_original_url' => $va_m['fetched_original_url'],
 					'fetched_by' => $va_m['fetched_by'],
 					'fetched_on' => $va_m['fetched_on'] ? date('c', $va_m['fetched_on']) : null,
-                    'fetched' => isset($va_m['fetched_from']) ? _t("<h3>Fetched from:</h3> URL %1 on %2 uing %3 URL handler", '<a href="'.($va_m['fetched_from'] ?? null).'" target="_ext" title="'.($va_m['fetched_from'] ?? null).'">'.$va_m['fetched_from'].'</a>', date('c', ($va_m['fetched_on'] ?? null)), caGetOption('fetched_by', $va_m, 'default')): ""
+                    'fetched' => isset($va_m['fetched_from']) ? _t("<h3>Fetched from:</h3> URL %1 on %2 using %3 URL handler", '<a href="'.($va_m['fetched_from'] ?? null).'" target="_ext" title="'.($va_m['fetched_from'] ?? null).'">'.$va_m['fetched_from'].'</a>', date('c', ($va_m['fetched_on'] ?? null)), caGetOption('fetched_by', $va_m, 'default')): ""
                 );
         }
         return $va_initial_values;

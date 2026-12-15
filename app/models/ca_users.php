@@ -7,7 +7,7 @@
  * ----------------------------------------------------------------------
  *
  * Software by Whirl-i-Gig (http://www.whirl-i-gig.com)
- * Copyright 2008-2024 Whirl-i-Gig
+ * Copyright 2008-2026 Whirl-i-Gig
  *
  * For more information visit http://www.CollectiveAccess.org
  *
@@ -332,7 +332,7 @@ class ca_users extends BaseModel {
 	public function __construct($pn_id=null, ?array $options=null) {
 		parent::__construct($pn_id);	# call superclass constructor	
 		
-		$this->opo_auth_config = Configuration::load(__CA_CONF_DIR__.'/authentication.conf');
+		$this->opo_auth_config = Configuration::load('authentication.conf');
 	}
 	# ------------------------------------------------------
 	/**
@@ -391,26 +391,38 @@ class ca_users extends BaseModel {
 	 *
 	 * Required fields are user_name, password, fname and lname.
 	 *
+	 * @param array $options Options include:
+	 *		dontApplyPasswordPolicy  = Accept password without validation using configured password policy. [Default is false]
+	 *		useRawPasswordValue = Set password value in row to value set in model rather than value returned by authentication adapter. [Default is false]
+	 *
 	 * @access public 
 	 * @return bool Returns true if no error, false if error occurred
 	 */	
-	public function insert($pa_options=null) {
+	public function insert($options=null) {
 		if(!caCheckEmailAddress($this->get('email'))) {
 			$this->postError(922, _t("Invalid email address"), 'ca_users->insert()');
 			return false;
 		}
 		
-		// check password policy	
-		if (!self::applyPasswordPolicy($this->get('password'))) {
-			$this->postError(922, _t("Password must %1", self::getPasswordPolicyAsText()), 'ca_users->insert()');
-			return false;
+		if(!caGetOption('dontApplyPasswordPolicy', $options, false)) {
+			// check password policy	
+			if (!self::applyPasswordPolicy($this->get('password'))) {
+				$this->postError(922, _t("Password must %1", self::getPasswordPolicyAsText()), 'ca_users->insert()');
+				return false;
+			}
+			
+			// check password complexity	
+			if (!self::checkPasswordComplexity($this->get('password'))) {
+				$this->postError(922, _t("Password is too easy to guess and was not set"), 'ca_users->insert()');
+				return false;
+			}
 		}
 		
 
-		# Confirmation key is an md5 hash than can be used as a confirmation token. The idea
+		# Confirmation key is an md5 hash that can be used as a confirmation token. The idea
 		# is that you create a new user record with the 'active' field set to false. You then
-		# send the confirmation key to the new user (usually via e-mail) and ask them to respond
-		# with the key. If they do, you know that the e-mail address is valid.
+		# send the confirmation key to the new user (typically via e-mail) and ask them to respond
+		# with the key. If they do you know that the e-mail address is valid.
 		if(function_exists('mcrypt_create_iv')) {
 			$vs_confirmation_key = md5(mcrypt_create_iv(24, MCRYPT_DEV_URANDOM));
 		} else {
@@ -421,7 +433,7 @@ class ca_users extends BaseModel {
 
 		try {
 			$vs_backend_password = AuthenticationManager::createUserAndGetPassword($this->get('user_name'), $this->get('password'));
-			$this->set('password', $vs_backend_password);
+			$this->set('password', caGetOption('useRawPasswordValue', $options, false) ? $this->get('password') : $vs_backend_password);
 		} catch(AuthClassFeatureException $e) { // auth class does not implement creating users at all
 			$this->postError(925, _t("Current authentication adapter does not support creating new users."), 'ca_users->insert()');
 			return false;
@@ -435,8 +447,8 @@ class ca_users extends BaseModel {
 		$this->set("vars",$this->opa_user_vars);
 		$this->set("volatile_vars",$this->opa_volatile_user_vars);
 		
-		if ($vn_rc = parent::insert($pa_options)) {
-			$this->setGUID($pa_options);
+		if ($vn_rc = parent::insert($options)) {
+			$this->setGUID($options);
 		}
 		return $vn_rc;
 	}
@@ -444,8 +456,8 @@ class ca_users extends BaseModel {
 	/**
 	 *
 	 */
-	static public function applyPasswordPolicy($password) {
-		$auth_config = Configuration::load(__CA_APP_DIR__."/conf/authentication.conf");
+	static public function applyPasswordPolicy(?string $password) : bool {
+		$auth_config = Configuration::load('authentication.conf');
 		if(strtolower($auth_config->get('auth_adapter')) !== 'causers') { return true; }	// password policies only apply to integral auth system
 		
 		if (is_array($policies = $auth_config->get('password_policies')) && sizeof($policies)) {
@@ -477,6 +489,24 @@ class ca_users extends BaseModel {
 				return false;
 			}
 		}
+		
+		return true;
+	}
+	# ----------------------------------------
+	/**
+	 * 
+	 */
+	static public function checkPasswordComplexity(?string $password) : bool {
+		$auth_config = Configuration::load('authentication.conf');
+		if(strtolower($auth_config->get('auth_adapter')) !== 'causers') { return true; }	// password policies only apply to integral auth system
+	
+		if(($min_score = (int)$auth_config->get('require_minimum_password_score')) > 0) {
+			$zxcvbn = new ZxcvbnPhp\Zxcvbn();
+			$d = $zxcvbn->passwordStrength($password);
+			if(is_array($d) && ($d['score'] < $min_score)) {
+				return false;
+			}
+		}
 		return true;
 	}
 	# ----------------------------------------
@@ -484,7 +514,7 @@ class ca_users extends BaseModel {
 	 *
 	 */
 	static public function getPasswordPolicyAsText() {
-		$auth_config = Configuration::load(__CA_APP_DIR__."/conf/authentication.conf");
+		$auth_config = Configuration::load('authentication.conf');
 		if(strtolower($auth_config->get('auth_adapter')) !== 'causers') { return ''; }	// password policies only apply to integral auth system
 		
 		if (is_array($policies = $auth_config->get('password_policies')) && sizeof($policies)) {
@@ -546,10 +576,14 @@ class ca_users extends BaseModel {
 	 *
 	 * If you do not call this method at the end of your request changed user vars will not be saved! If you are also using the Auth class, the Auth->close() method will call this for you.
 	 *
+	 * @param array $options Options include:
+	 *		dontApplyPasswordPolicy = Accept password without validation using configured password policy. [Default is false]
+	 *		useRawPasswordValue = Set password value in row to value set in model rather than value returned by authentication adapter. [Default is false]
+	 *
 	 * @access public
 	 * @return bool Returns true if no error, false if error occurred
 	 */	
-	public function update($pa_options=null) {
+	public function update($options=null) {
 		$this->clearErrors();
 
 		if($this->changed('email')) {
@@ -559,15 +593,23 @@ class ca_users extends BaseModel {
 			}
 		}
 	
-		if($this->changed('password')) {
-			if (!self::applyPasswordPolicy($this->get('password'))) {
-				$this->postError(922, _t("Password must %1", self::getPasswordPolicyAsText()), 'ca_users->update()');
-				return false;
+		if($password_has_changed = $this->changed('password')) {
+			if(!caGetOption('dontApplyPasswordPolicy', $options, false)) {
+				if (!self::applyPasswordPolicy($this->get('password'))) {
+					$this->postError(922, _t("Password must %1", self::getPasswordPolicyAsText()), 'ca_users->update()');
+					return false;
+				}
+						
+				// check password complexity	
+				if (!self::checkPasswordComplexity($this->get('password'))) {
+					$this->postError(922, _t("Password is too easy to guess and was not set"), 'ca_users->update()');
+					return false;
+				}
 			}
 			
 			try {
 				$vs_backend_password = AuthenticationManager::updatePassword($this->get('user_name'), $this->get('password'));
-				$this->set('password', $vs_backend_password);
+				$this->set('password', caGetOption('useRawPasswordValue', $options, false) ? $this->get('password') : $vs_backend_password);
 				$this->removePendingPasswordReset(true);
 			} catch(AuthClassFeatureException $e) {
 				$this->postError(922, $e->getMessage(), 'ca_users->update()');
@@ -588,12 +630,15 @@ class ca_users extends BaseModel {
 		unset($va_changed_fields['volatile_vars']);
 		
 		if (sizeof($va_changed_fields) == 0) {
-			$pa_options['dontLogChange'] = true;
+			$options['dontLogChange'] = true;
 		}
 		
 		unset(ca_users::$s_user_role_cache[$this->getPrimaryKey()]);
 		unset(ca_users::$s_group_role_cache[$this->getPrimaryKey()]);
-		return parent::update($pa_options);
+		
+		if($password_has_changed) { Session::invalidateSessionsForUser($this->getPrimaryKey()); }
+		
+		return parent::update($options);
 	}
 	# ----------------------------------------
 	/**
@@ -653,7 +698,11 @@ class ca_users extends BaseModel {
 			$va_values["ca_users.{$vs_key}"] = $vs_val;
 		}
 		
-		return caProcessTemplate(join($this->getAppConfig()->getList('ca_users_lookup_delimiter'), $this->getAppConfig()->getList('ca_users_lookup_settings')), $va_values, array());
+		$lookup_template = $this->getAppConfig()->get('ca_users_lookup_settings');
+		if(!is_array($lookup_template) && $lookup_template) {
+			$lookup_template = [$lookup_template];
+		}
+		return caProcessTemplate(join($this->getAppConfig()->get('ca_users_lookup_delimiter'), $lookup_template), $va_values, array());
 	}
 	# ----------------------------------------
 	# --- User variables
@@ -795,67 +844,82 @@ class ca_users extends BaseModel {
 	/** 
 	 * Returns list of users
 	 *
-	 * @param array $pa_options Optional array of options. Options include:
-	 *		sort
-	 *		sort_direction
-	 *		userclass
+	 * @param array $options Optional array of options. Options include:
+	 *		sort =
+	 *		sort_direction =
+	 *		userclass =
+	 *		start =
+	 *		limit =
+	 *		count = 
 	 *	@return array List of users. Array is keyed on user_id and value is array with all ca_users fields + the last_login time as a unix timestamp
 	 *
 	 */
-	public function getUserList($pa_options=null) {
-		$ps_sort_field= isset($pa_options['sort']) ? $pa_options['sort'] : '';
-		$ps_sort_direction= isset($pa_options['sort_direction']) ? $pa_options['sort_direction'] : 'asc';
-		$pa_userclass= isset($pa_options['userclass']) ? $pa_options['userclass'] : array();
-
-		if(!is_array($pa_userclass)) { $pa_userclass = array($pa_userclass); }
+	public function getUserList(?array $options=null) {
+		$sort_field= isset($options['sort']) ? $options['sort'] : '';
+		$sort_direction= isset($options['sort_direction']) ? $options['sort_direction'] : 'asc';
+		$userclass= isset($options['userclass']) ? $options['userclass'] : array();
+		$start = caGetOption('start', $options, 0);
+		$limit = caGetOption('limit', $options, null);	
+		$count = caGetOption('count', $options, false);	
+	
+		$limit_sql = '';
+		if($limit > 0) {
+			$limit_sql .= "LIMIT {$limit}";
+		}
+		if($start > 0) {
+			$limit_sql .= " OFFSET {$start}";
+		}
+		if(!is_array($userclass)) { $userclass = [$userclass]; }
 
 		$o_db = $this->getDb();
 		
-		$va_valid_sorts = array('lname,fname', 'user_name', 'email', 'last_login', 'active', 'registered_on');
-		if (!in_array($ps_sort_field, $va_valid_sorts)) {
-			$ps_sort_field = 'lname,fname';
+		$valid_sorts = ['lname', 'lname,fname', 'user_name', 'email', 'last_login', 'active', 'registered_on'];
+		if (!in_array($sort_field, $valid_sorts)) {
+			$sort_field = 'lname,fname';
 		}
 		
-		if($ps_sort_direction != 'desc') {
-			$ps_sort_direction = 'asc';
+		if($sort_direction != 'desc') {
+			$sort_direction = 'asc';
 		}
 		
-		$va_query_params = array();
-		$vs_user_class_sql = '';
-		if (is_array($pa_userclass) && sizeof($pa_userclass)) {
-			$vs_user_class_sql = " WHERE userclass IN (?)";
-			$va_query_params[] = $pa_userclass;
+		$query_params = [];
+		$user_class_sql = '';
+		if (is_array($userclass) && sizeof($userclass)) {
+			$user_class_sql = " WHERE userclass IN (?)";
+			$query_params[] = $userclass;
 		}
 		
-		if ($ps_sort_field == 'last_login') {
-			$vs_sort = '';
-		} else {
-			$vs_sort = "ORDER BY {$ps_sort_field} {$ps_sort_direction}";
+		$sort_sql = '';
+		if ($sort_field !== 'last_login') {
+			$sort_sql = "ORDER BY {$sort_field} {$sort_direction}";
 		}
-		$qr_users = $o_db->query("
+		$qr_users = $o_db->query($x="
 			SELECT *
 			FROM ca_users
-				{$vs_user_class_sql}
-			{$vs_sort}
-		", $va_query_params);
-		
-		$va_users = array();
+				{$user_class_sql}
+				{$sort_sql}
+				{$limit_sql}
+		", $query_params);
+		if($count) {
+			return $qr_users->numRows();
+		}
+		$users = [];
 		while($qr_users->nextRow()) {
-			if (!is_array($va_vars = $qr_users->getVars('vars'))) { $va_vars = array(); }
+			if (!is_array($vars = $qr_users->getVars('vars'))) { $vars = []; }
 			
-			if (is_array($va_volatile_vars = $qr_users->getVars('volatile_vars'))) {
-				$va_vars = array_merge($va_vars, $va_volatile_vars);
+			if (is_array($volatile_vars = $qr_users->getVars('volatile_vars'))) {
+				$vars = array_merge($vars, $volatile_vars);
 			}
- 			$va_users[$qr_users->get('user_id')] = array_merge($qr_users->getRow(), array('last_login' => $va_vars['last_login'] ?? null));
+ 			$users[$qr_users->get('user_id')] = array_merge($qr_users->getRow(), ['last_login' => $vars['last_login'] ?? null]);
  		}
 		
-		return $va_users;
+		return $users;
 	}
 	# ----------------------------------------
 	/**
 	 * Returns HTML multiple <select> with list of "full" users
 	 *
-	 * @param array $pa_options (optional) array of options. Keys are:
+	 * @param array $options (optional) array of options. Keys are:
 	 *		size = height of multiple select, in rows; default is 8
 	 *		name = HTML form element name to apply to role <select>; default is 'groups'
 	 *		id = DOM id to apply to role <select>; default is no id
@@ -863,33 +927,33 @@ class ca_users extends BaseModel {
 	 *		selected = User_id values to select
 	 * @return string Returns HTML containing form element and form label
 	 */
-	public function userListAsHTMLFormElement($pa_options=null) {
-		$vn_size = (isset($pa_options['size']) && ($pa_options['size'] > 0)) ? $pa_options['size'] : 8;
-		$vs_name = (isset($pa_options['name'])) ? $pa_options['name'] : 'users';
-		$vs_id = (isset($pa_options['id'])) ? $pa_options['id'] : '';
-		$vs_label = (isset($pa_options['label'])) ? $pa_options['label'] : _t('Users');
-		$va_selected = (isset($pa_options['selected']) && is_array($pa_options['selected'])) ? $pa_options['selected'] : array();
+	public function userListAsHTMLFormElement($options=null) {
+		$vn_size = (isset($options['size']) && ($options['size'] > 0)) ? $options['size'] : 8;
+		$name = (isset($options['name'])) ? $options['name'] : 'users';
+		$id = (isset($options['id'])) ? $options['id'] : '';
+		$label = (isset($options['label'])) ? $options['label'] : _t('Users');
+		$selected = (isset($options['selected']) && is_array($options['selected'])) ? $options['selected'] : array();
 		
-		$va_users = $this->getUserList($pa_options);
-		$vs_buf = '';
+		$users = $this->getUserList($options);
+		$buf = '';
 		
-		if (sizeof($va_users)) {
-			$vs_buf .= "<select multiple='1' name='{$vs_name}[]' size='{$vn_size}' id='{$vs_id}'>\n";
-			foreach($va_users as $vn_user_id => $va_user_info) {
-				$SELECTED = (in_array($vn_user_id, $va_selected)) ? "SELECTED='1'" : "";
-				$vs_buf .= "<option value='{$vn_user_id}' {$SELECTED}>".$va_user_info['fname'].' '.$va_user_info['lname'].($va_user_info['email'] ? " (".$va_user_info['email'].")" : "")."</option>\n";
+		if (sizeof($users)) {
+			$buf .= "<select multiple='1' name='{$name}[]' size='{$vn_size}' id='{$id}'>\n";
+			foreach($users as $vn_user_id => $user_info) {
+				$SELECTED = (in_array($vn_user_id, $selected)) ? "SELECTED='1'" : "";
+				$buf .= "<option value='{$vn_user_id}' {$SELECTED}>".$user_info['fname'].' '.$user_info['lname'].($user_info['email'] ? " (".$user_info['email'].")" : "")."</option>\n";
 			}
-			$vs_buf .= "</select>\n";
+			$buf .= "</select>\n";
 		}
-		if ($vs_buf && ($vs_format = $this->_CONFIG->get('form_element_display_format'))) {
-			$vs_format = str_replace("^ELEMENT", $vs_buf, $vs_format);
-			$vs_format = str_replace("^LABEL", $vs_label, $vs_format);
-			$vs_format = str_replace("^BUNDLECODE", '', $vs_format);
-			$vs_format = str_replace("^ERRORS", '', $vs_format);
-			$vs_buf = str_replace("^EXTRA", '', $vs_format);
+		if ($buf && ($format = $this->_CONFIG->get('form_element_display_format'))) {
+			$format = str_replace("^ELEMENT", $buf, $format);
+			$format = str_replace("^LABEL", $label, $format);
+			$format = str_replace("^BUNDLECODE", '', $format);
+			$format = str_replace("^ERRORS", '', $format);
+			$buf = str_replace("^EXTRA", '', $format);
 		}
 		
-		return $vs_buf;
+		return $buf;
 	}
 	# ----------------------------------------
 	# --- Roles
@@ -929,7 +993,7 @@ class ca_users extends BaseModel {
 				
 				try {
 					$o_db->query("
-						INSERT INTO ca_users_x_roles 
+						INSERT IGNORE INTO ca_users_x_roles 
 						(user_id, role_id)
 						VALUES
 						(?, ?)
@@ -1148,14 +1212,14 @@ class ca_users extends BaseModel {
 	 * to an associated group.
 	 *
 	 * @access public
-	 * @param mixed $pm_role The role to test for the current user. Role may be specified by name, code or id.
+	 * @param mixed $role The role to test for the current user. Role may be specified by name, code or id.
 	 * @return bool Returns true if user has the role, false if not.
 	 */	
-	public function hasRole($ps_role) {
-		if ($this->hasUserRole($ps_role)) {
+	public function hasRole($role) {
+		if ($this->hasUserRole($role)) {
 			return true;
 		} else {
-			if ($this->hasGroupRole($ps_role)) {
+			if ($this->hasGroupRole($role)) {
 				return true;
 			}
 		}
@@ -1165,41 +1229,54 @@ class ca_users extends BaseModel {
 	/**
 	 * Returns HTML multiple <select> with full list of roles for currently loaded user
 	 *
-	 * @param array $pa_options (optional) array of options. Keys are:
+	 * @param array $options (optional) array of options. Keys are:
 	 *		size = height of multiple select, in rows; default is 8
 	 *		name = HTML form element name to apply to role <select>; default is 'roles'
 	 *		id = DOM id to apply to role <select>; default is no id
 	 *		label = String to label form element with
+	 *		renderAs = Control type. Valid values are DT_SELECT or DT_CHECKBOXES. [Default is DT_SELECT]
+	 *		includeLabel = Return formatted field label above form element. [Default is true]
 	 * @return string Returns HTML containing form element and form label
 	 */
-	public function roleListAsHTMLFormElement($pa_options=null) {
-		$vn_size = (isset($pa_options['size']) && ($pa_options['size'] > 0)) ? $pa_options['size'] : 8;
-		$vs_name = (isset($pa_options['name'])) ? $pa_options['name'] : 'roles';
-		$vs_id = (isset($pa_options['id'])) ? $pa_options['id'] : '';
-		$vs_label = (isset($pa_options['label'])) ? $pa_options['label'] : _t('Roles');
+	public function roleListAsHTMLFormElement(?array $options=null) : string {
+		$size = (isset($options['size']) && ($options['size'] > 0)) ? $options['size'] : 8;
+		$name = (isset($options['name'])) ? $options['name'] : 'roles';
+		$id = (isset($options['id'])) ? $options['id'] : '';
+		$label = (isset($options['label'])) ? $options['label'] : _t('Roles');
 		
+		$render_as = caGetOption('renderAs', $options, DT_SELECT);
+		$include_label = caGetOption('includeLabel', $options, true);
 		
-		$va_roles = $this->getRoleList();
-		$vs_buf = '';
-		if (sizeof($va_roles)) {
-			if(!$va_user_roles = $this->getUserRoles(['skipVars' => true])) { $va_user_roles = array(); }
+		$roles = $this->getRoleList();
+		$buf = '';
+		if (sizeof($roles)) {
+			if(!$user_roles = $this->getUserRoles(['skipVars' => true])) { $user_roles = []; }
 		
-			$vs_buf .= "<select multiple='1' name='{$vs_name}[]' size='{$vn_size}' id='{$vs_id}'>\n";
-			foreach($va_roles as $vn_role_id => $va_role_info) {
-				$SELECTED = (isset($va_user_roles[$vn_role_id]) && $va_user_roles[$vn_role_id]) ? "SELECTED='1'" : "";
-				$vs_buf .= "<option value='{$vn_role_id}' {$SELECTED}>".$va_role_info['name']." [".$va_role_info["code"]."]</option>\n";
+			switch($render_as) {
+				case DT_CHECKBOXES:
+					foreach($roles as $role_id => $role_info) {
+						$SELECTED = (isset($user_roles[$role_id]) && $user_roles[$role_id]) ? "CHECKED='1'" : "";
+						$buf .= "<div><input type='checkbox' name='{$name}[]' value='{$role_id}' {$SELECTED}>".$role_info['name']." [".$role_info["code"]."]</div>\n";
+					}
+					break;
+				default:
+					$buf .= "<select multiple='1' name='{$name}[]' size='{$size}' id='{$id}'>\n";
+					foreach($roles as $role_id => $role_info) {
+						$SELECTED = (isset($user_roles[$role_id]) && $user_roles[$role_id]) ? "SELECTED='1'" : "";
+						$buf .= "<option value='{$role_id}' {$SELECTED}>".$role_info['name']." [".$role_info["code"]."]</option>\n";
+					}
+					$buf .= "</select>\n";
 			}
-			$vs_buf .= "</select>\n";
 		}
-		if ($vs_buf && ($vs_format = $this->_CONFIG->get('form_element_display_format'))) {
-			$vs_format = str_replace("^ELEMENT", $vs_buf, $vs_format);
-			$vs_format = str_replace("^LABEL", $vs_label, $vs_format);
-			$vs_format = str_replace("^BUNDLECODE", '', $vs_format);
-			$vs_format = str_replace("^ERRORS", '', $vs_format);
-			$vs_buf = str_replace("^EXTRA", '', $vs_format);
+		if ($buf && $include_label && ($format = $this->_CONFIG->get('form_element_display_format'))) {
+			$format = str_replace("^ELEMENT", $buf, $format);
+			$format = str_replace("^LABEL", $label, $format);
+			$format = str_replace("^BUNDLECODE", '', $format);
+			$format = str_replace("^ERRORS", '', $format);
+			$buf = str_replace("^EXTRA", '', $format);
 		}
 		
-		return $vs_buf;
+		return $buf;
 	}
 	# ----------------------------------------
 	# --- Groups
@@ -1239,7 +1316,7 @@ class ca_users extends BaseModel {
 				
 				try {
 				$o_db->query("
-						INSERT INTO ca_users_x_groups 
+						INSERT IGNORE INTO ca_users_x_groups 
 						(user_id, group_id)
 						VALUES
 						(?, ?)
@@ -1543,42 +1620,55 @@ class ca_users extends BaseModel {
 	/**
 	 * Returns HTML multiple <select> with full list of groups for currently loaded user
 	 *
-	 * @param array $pa_options (optional) array of options. Keys are:
+	 * @param array $options (optional) array of options. Keys are:
 	 *		size = height of multiple select, in rows; default is 8
 	 *		name = HTML form element name to apply to role <select>; default is 'groups'
 	 *		id = DOM id to apply to role <select>; default is no id
 	 *		label = String to label form element with
+	 *		renderAs = Control type. Valid values are DT_SELECT or DT_CHECKBOXES. [Default is DT_SELECT]
+	 *		includeLabel = Return formatted field label above form element. [Default is true]
 	 * @return string Returns HTML containing form element and form label
 	 */
-	public function groupListAsHTMLFormElement($pa_options=null) {
-		$vn_size = (isset($pa_options['size']) && ($pa_options['size'] > 0)) ? $pa_options['size'] : 8;
-		$vs_name = (isset($pa_options['name'])) ? $pa_options['name'] : 'groups';
-		$vs_id = (isset($pa_options['id'])) ? $pa_options['id'] : '';
-		$vs_label = (isset($pa_options['label'])) ? $pa_options['label'] : _t('Groups');
+	public function groupListAsHTMLFormElement(?array $options=null) : string {
+		$size = (isset($options['size']) && ($options['size'] > 0)) ? $options['size'] : 8;
+		$name = (isset($options['name'])) ? $options['name'] : 'groups';
+		$id = (isset($options['id'])) ? $options['id'] : '';
+		$label = (isset($options['label'])) ? $options['label'] : _t('Groups');
+		$render_as = caGetOption('renderAs', $options, DT_SELECT);
+		$include_label = caGetOption('includeLabel', $options, true);
 		
+		$groups = $this->getGroupList();
+		$buf = '';
 		
-		$va_groups = $this->getGroupList();
-		$vs_buf = '';
+		if (sizeof($groups)) {
+			if(!$user_groups = $this->getUserGroups()) { $user_groups = []; }
 		
-		if (sizeof($va_groups)) {
-			if(!$va_user_groups = $this->getUserGroups()) { $va_user_groups = array(); }
-		
-			$vs_buf .= "<select multiple='1' name='{$vs_name}[]' size='{$vn_size}' id='{$vs_id}'>\n";
-			foreach($va_groups as $vn_group_id => $va_group_info) {
-				$SELECTED = (isset($va_user_groups[$vn_group_id]) && $va_user_groups[$vn_group_id]) ? "SELECTED='1'" : "";
-				$vs_buf .= "<option value='{$vn_group_id}' {$SELECTED}>".$va_group_info['name']." [".$va_group_info["code"]."]</option>\n";
+			switch($render_as) {
+				case DT_CHECKBOXES:
+					foreach($groups as $group_id => $group_info) {
+						$SELECTED = (isset($user_groups[$group_id]) && $user_groups[$group_id]) ? "CHECKED='1'" : "";
+						$buf .= "<div><input type='checkbox' name='{$name}[]' value='{$group_id}' {$SELECTED}>".$group_info['name']." [".$group_info["code"]."]</div>\n";
+					}
+					break;
+				default:
+					$buf .= "<select multiple='1' name='{$name}[]' size='{$size}' id='{$id}'>\n";
+					foreach($groups as $group_id => $group_info) {
+						$SELECTED = (isset($user_groups[$group_id]) && $user_groups[$group_id]) ? "SELECTED='1'" : "";
+						$buf .= "<option value='{$group_id}' {$SELECTED}>".$group_info['name']." [".$group_info["code"]."]</option>\n";
+					}
+					$buf .= "</select>\n";
+					break;
 			}
-			$vs_buf .= "</select>\n";
 		}
-		if ($vs_buf && ($vs_format = $this->_CONFIG->get('form_element_display_format'))) {
-			$vs_format = str_replace("^ELEMENT", $vs_buf, $vs_format);
-			$vs_format = str_replace("^LABEL", $vs_label, $vs_format);
-			$vs_format = str_replace("^BUNDLECODE", '', $vs_format);
-			$vs_format = str_replace("^ERRORS", '', $vs_format);
-			$vs_buf = str_replace("^EXTRA", '', $vs_format);
+		if ($buf && $include_label && ($format = $this->_CONFIG->get('form_element_display_format'))) {
+			$format = str_replace("^ELEMENT", $buf, $format);
+			$format = str_replace("^LABEL", $label, $format);
+			$format = str_replace("^BUNDLECODE", '', $format);
+			$format = str_replace("^ERRORS", '', $format);
+			$buf = str_replace("^EXTRA", '', $format);
 		}
 		
-		return $vs_buf;
+		return $buf;
 	}
 	# ----------------------------------------
 	# --- User preferences
@@ -2230,7 +2320,6 @@ class ca_users extends BaseModel {
 							$table = $t_instance->tableName();
 							
 							$values = $this->getPreference($ps_pref);
-						//	print_R($vs_current_value);
 							if (!is_array($values)) { $values = []; }
 							if ($t_instance && method_exists($t_instance, 'getTypeFieldName') && ($t_instance->getTypeFieldName())) {
 								$output = '';
@@ -2302,7 +2391,18 @@ class ca_users extends BaseModel {
 				case 'DT_STATEPROV_LIST':
 					$output .= caHTMLSelect("pref_{$ps_pref}_select", array(), array('id' => "pref_{$ps_pref}_select", 'class' => $vs_classname), array('value' => $vs_current_value));
 					$output .= caHTMLTextInput("pref_{$ps_pref}_name", array('id' => "pref_{$ps_pref}_text", 'value' => $vs_current_value, 'class' => $vs_classname));
-					
+					$output .= caHTMLHiddenInput("pref_{$ps_pref}", array('id' => "pref_{$ps_pref}", 'value' => $vs_current_value));
+					$output .= "<script type='text/javascript'>
+							jQuery(document).ready(function() {
+								jQuery('#pref_{$ps_pref}_select').on('change', function() {
+									jQuery('#pref_{$ps_pref}').val(jQuery('#pref_{$ps_pref}_select').val());
+								});
+								jQuery('#pref_{$ps_pref}_text').on('change', function() {
+									jQuery('#pref_{$ps_pref}').val(jQuery('#pref_{$ps_pref}_text').val());
+								});
+							});
+						</script>
+";
 					break;
 				# ---------------------------------
 				case 'DT_COUNTRY_LIST':
@@ -2646,10 +2746,8 @@ class ca_users extends BaseModel {
 	
 	public function loadUserPrefDefs($pb_force_reload=false) {
 		if (!$this->_user_pref_defs || $pb_force_reload) {
-			if ($vs_user_pref_def_path = __CA_CONF_DIR__."/user_pref_defs.conf") {
-				$this->_user_pref_defs = Configuration::load($vs_user_pref_def_path, $pb_force_reload);
-				return true;
-			}
+			$this->_user_pref_defs = Configuration::load('user_pref_defs.conf', $pb_force_reload);
+			return true;
 		}
 		return false;
 	}
@@ -2754,16 +2852,33 @@ class ca_users extends BaseModel {
 	/**
 	 * Returns information about a single saved search based upon search key. The key is a 32 character md5 hash 
 	 *
-	 * @param mixed $pm_table_name_or_num Table name or number of search target (eg. ca_objects or 57 for an object search)
-	 * @param string $ps_type A search type descriptor. This is just a string used to distinguish different types of searches (eg. basic vs. advanced) and is typically set to the "find_type" property value set in subclasses of BaseSearchController
-	 * @param string $ps_key The 32 character md5 hash key for the saved search
+	 * @param mixed $table_name_or_num Table name or number of search target (eg. ca_objects or 57 for an object search)
+	 * @param string $type A search type descriptor. This is just a string used to distinguish different types of searches (eg. basic vs. advanced) and is typically set to the "find_type" property value set in subclasses of BaseSearchController
+	 * @param string $key The 32 character md5 hash key for the saved search
 	 * @return array An array containing the search parameters + 2 special entries: (1) _label is a display label for the search (2) _form_id is the ca_search_forms.form_id for the search, if the search was form-based. _form_id will be undefined if the search was basic (eg. simple one-entry text search)
 	 */
-	public function getSavedSearchByKey($pm_table_name_or_num, $ps_type, $ps_key) {
-		if (!($vn_table_num = Datamodel::getTableNum($pm_table_name_or_num))) { return false; }
-		if(!is_array($va_searches = $this->getVar('saved_searches'))) { $va_searches = array(); }
+	public function getSavedSearchByKey($table_name_or_num, $type, $key) {
+		if (!($table_num = Datamodel::getTableNum($table_name_or_num))) { return false; }
+		if(!is_array($searches = $this->getVar('saved_searches'))) { $searches = []; }
 		
-		return is_array($va_searches[$vn_table_num][strtolower($ps_type)][$ps_key]) ? $va_searches[$vn_table_num][strtolower($ps_type)][$ps_key] : array();
+		$type = strtolower($type);
+		
+		$search_builder_config = caGetSearchBuilderConfig();
+		if(($type == 'search_builder') && is_array($searches[$table_num][$type])) {
+			$filters = caGetSearchBuilderFilters(Datamodel::getInstance($table_num, true), $search_builder_config, []);
+						
+			if((isset($searches[$table_num][$type][$key])) && !isset($searches[$table_num][$type][$key]['search'])) {
+				$s = $searches[$table_num][$type][$key];
+				if(!$s['search']) {
+					$sn = $s['_label'] ?? null;
+					foreach($filters as $f) {
+						$sn = str_replace($f['label'], $f['id'], $sn);
+					}
+				}
+				$searches[$table_num][$type][$key]['search'] = $sn;
+			}
+		}
+		return is_array($searches[$table_num][$type][$key]) ? $searches[$table_num][$type][$key] : [];
 	}
 	# ----------------------------------------
 	/**
@@ -3089,7 +3204,7 @@ class ca_users extends BaseModel {
 		if($this->hasPendingPasswordReset()) {
 			if(!$this->pendingPasswordResetIsExpired()) {
 				$vs_actual_token = $this->getVar("{$vs_app_name}_password_reset_token");
-				$vb_return = ($vs_actual_token === $ps_token);
+				$vb_return = strlen((string)$vs_actual_token) && hash_equals((string)$vs_actual_token, (string)$ps_token);
 			}
 		}
 
@@ -3116,7 +3231,7 @@ class ca_users extends BaseModel {
 		$this->set('active', 0);
 		$this->update();
 
-		caLogEvent('SYS', _t('User %1 was permanently deactivated because the maximum number of consecutive unsuccessful password reset attemps was reached.', $this->get('user_name')), 'ca_users->passwordResetDeactivateAccount');
+		caLogEvent('SYS', _t('User %1 was permanently deactivated because the maximum number of consecutive unsuccessful password reset attempts was reached.', $this->get('user_name')), 'ca_users->passwordResetDeactivateAccount');
 			
 		global $g_request;
 		caSendMessageUsingView(
@@ -3225,12 +3340,109 @@ class ca_users extends BaseModel {
 	}
 	# ----------------------------------------
 	/**
-	 * This is a option-less authentication. Either your login works or it doesn't.
-	 * Other apps implementing this interface may need to know what you're trying to do 
+	 * Authenticate user, rate limiting attempts made with caller-supplied credentials. Failed attempts
+	 * are counted per username and per client IP address. Once either limit is reached further attempts
+	 * are rejected without checking credentials until the counting window ends. Logins via external
+	 * adapters (where no user name is supplied) and IP-based logins aren't password guesses and aren't limited.
+	 *
+	 * Limits are set in authentication.conf using login_rate_limit_window, login_rate_limit_max_failures_per_user
+	 * and login_rate_limit_max_failures_per_ip.
+	 *
+	 * @see ca_users::_authenticate()
+	 */
+	public function authenticate(&$ps_username, $ps_password="", $pa_options=null) {
+		if (!strlen((string)$ps_username)) { return $this->_authenticate($ps_username, $ps_password, $pa_options); }
+
+		$keys = self::_loginRateLimitKeys((string)$ps_username);
+		if ($limited_by = self::_loginRateLimitExceeded($keys)) {
+			caLogEvent('LOGF', _t('Rejected login attempt for %1: too many failed attempts per %2; IP=%3', $ps_username, $limited_by, RequestHTTP::ip()), 'Auth');
+			return false;
+		}
+
+		// Only password authentication counts as success; a fall through to IP-based auth (2) means the credentials were wrong
+		if (($rc = $this->_authenticate($ps_username, $ps_password, $pa_options)) === true) {
+			PersistentCache::delete($keys['user'], 'LoginRateLimit');
+		} else {
+			self::_loginRateLimitRecordFailure($keys);
+		}
+		return $rc;
+	}
+	# ----------------------------------------
+	/**
+	 * Return login rate limiting settings from authentication.conf. Unset limits use defaults; limits set to 0 are disabled.
+	 *
+	 * @return array
+	 */
+	private static function _loginRateLimitConfig() : array {
+		$config = Configuration::load('authentication.conf');
+		$settings = [];
+		foreach(['window' => 900, 'user' => 10, 'ip' => 50] as $k => $default) {
+			$v = $config->get(($k === 'window') ? 'login_rate_limit_window' : "login_rate_limit_max_failures_per_{$k}");
+			$settings[$k] = strlen((string)$v) ? (int)$v : $default;
+		}
+		if ($settings['window'] <= 0) { $settings['window'] = 900; }
+		return $settings;
+	}
+	# ----------------------------------------
+	/**
+	 * Return rate limiting counter keys for login attempt, keyed on limit type (user, ip)
+	 *
+	 * @param string $username
+	 *
+	 * @return array
+	 */
+	private static function _loginRateLimitKeys(string $username) : array {
+		$keys = ['user' => 'user:'.mb_strtolower(trim($username))];	// user names are matched case-insensitively
+		if (class_exists('RequestHTTP') && ($ip = RequestHTTP::ip())) { $keys['ip'] = "ip:{$ip}"; }
+		return $keys;
+	}
+	# ----------------------------------------
+	/**
+	 * Check if any login rate limit has been reached
+	 *
+	 * @param array $keys Counter keys from ca_users::_loginRateLimitKeys()
+	 *
+	 * @return string|null Type of limit reached (user, ip), or null if no limit has been reached
+	 */
+	private static function _loginRateLimitExceeded(array $keys) : ?string {
+		$config = self::_loginRateLimitConfig();
+		foreach($keys as $type => $key) {
+			if (($max = $config[$type]) <= 0) { continue; }
+			$entry = PersistentCache::fetch($key, 'LoginRateLimit');
+			if (is_array($entry) && ((time() - (int)$entry['start']) < $config['window']) && ((int)$entry['count'] >= $max)) {
+				return $type;
+			}
+		}
+		return null;
+	}
+	# ----------------------------------------
+	/**
+	 * Count failed login attempt against all applicable rate limits
+	 *
+	 * @param array $keys Counter keys from ca_users::_loginRateLimitKeys()
+	 *
+	 * @return void
+	 */
+	private static function _loginRateLimitRecordFailure(array $keys) : void {
+		$config = self::_loginRateLimitConfig();
+		foreach($keys as $type => $key) {
+			if ($config[$type] <= 0) { continue; }
+			$entry = PersistentCache::fetch($key, 'LoginRateLimit');
+			if (!is_array($entry) || ((time() - (int)$entry['start']) >= $config['window'])) {
+				$entry = ['start' => time(), 'count' => 0];
+			}
+			$entry['count']++;
+			PersistentCache::save($key, $entry, 'LoginRateLimit');
+		}
+	}
+	# ----------------------------------------
+	/**
+	 * This is an option-less authentication. Either your login works or it doesn't.
+	 * Other apps implementing this interface may need to know what you're trying to do
 	 * in order to make a decision; $pa_options is an associative array of User handler-specific
 	 * keys and values that can contain such information
 	 */
-	public function authenticate(&$ps_username, $ps_password="", $pa_options=null) {
+	private function _authenticate(&$ps_username, $ps_password="", $pa_options=null) {
 		$vs_username = $ps_username;
 		if ($vs_rewrite_username_with_regex = $this->opo_auth_config->get('rewrite_username_with_regex')) {
 			$vs_rewrite_username_to_regex = $this->opo_auth_config->get('rewrite_username_to_regex');
@@ -3281,20 +3493,8 @@ class ca_users extends BaseModel {
 					caLogEvent('SYS', $msg, 'ca_users->authenticate()');
 					throw new ApplicationException($msg);
 				}
-
-				if(is_array($va_values['groups']) && sizeof($va_values['groups'])>0) {
-					$this->addToGroups($va_values['groups']);
-				}
-
-				if(is_array($va_values['roles']) && sizeof($va_values['roles'])>0) {
-					$this->addRoles($va_values['roles']);
-				}
-
-				if(is_array($va_values['preferences']) && sizeof($va_values['preferences'])>0) {
-					foreach($va_values['preferences'] as $vs_pref => $vs_pref_val) {
-						$this->setPreference($vs_pref, $vs_pref_val);
-					}
-				}
+				
+				$this->_syncUserInfo($va_values);
 
 				$this->update();
 			}
@@ -3314,6 +3514,20 @@ class ca_users extends BaseModel {
                             caLogEvent('SYS', $msg, 'ca_users->authenticate()');
                             return false;
                         }
+                        
+                        if($this->opo_auth_config->get('synchronize_groups_on_each_login')) {
+							try{
+								$va_values = AuthenticationManager::getUserInfo($vs_username, $ps_password);
+							} catch (Exception $e) {
+								if(get_class($e) !== 'AuthClassFeatureException') {
+									caLogEvent('SYS', _t('There was an error while trying to fetch information for user from the current authentication backend. The message was %1 : %2', get_class($e), $e->getMessage()), 'ca_users->authenticate()');
+									return false;
+								}
+							}
+							
+							if(is_array($va_values)) { $this->_syncUserInfo($va_values); }
+							$this->update();
+						}
                         return true;
                     } else {
                     	$msg = _t('There was an error while trying to authenticate user %1: Load by user name failed', $vs_username);
@@ -3327,8 +3541,8 @@ class ca_users extends BaseModel {
                 return false;
             }
         }
-		// check ips
-		if (!isset($pa_options["dont_check_ips"]) || !$pa_options["dont_check_ips"]) {
+		// check ips (never for service requests, which must always authenticate with a login)
+		if ((!isset($pa_options["dont_check_ips"]) || !$pa_options["dont_check_ips"]) && !(defined('__CA_IS_SERVICE_REQUEST__') && __CA_IS_SERVICE_REQUEST__)) {
 			if ($vn_user_id = $this->ipAuthenticate()) {
 				if ($this->load(['user_id' => $vn_user_id])) {
 					$ps_username = $this->get("user_name");
@@ -3337,6 +3551,41 @@ class ca_users extends BaseModel {
 			}
 		}
 		return false;
+	}
+	# ----------------------------------------
+	/**
+	 * 
+	 * 
+	 */	
+	private function _syncUserInfo(array $values) : ?array {
+		if(array_key_exists('groups', $values)) { 
+			if(!is_array($values['groups'])) { $values['groups'] = []; }
+			$groups = $this->getUserGroups();
+			foreach($groups as $group_id => $group_info) {
+				if(!in_array($group_info['code'], $values['groups'])) {
+					$this->removeFromGroups($group_id);
+				}
+			}
+			$this->addToGroups($values['groups']);
+		}
+
+		if(array_key_exists('roles', $values)) { 
+			if(!is_array($values['roles'])) { $values['roles'] = []; }
+			$roles = $this->getUserRoles();
+			foreach($roles as $role_id => $role_info) {
+				if(!in_array($role_info['code'], $values['roles'])) {
+					$this->removeRoles($role_id);
+				}
+			}
+			$this->addRoles($values['roles']);
+		}
+
+		if(is_array($values['preferences']) && sizeof($values['preferences'])>0) {
+			foreach($values['preferences'] as $pref => $pref_val) {
+				$this->setPreference($pref, $pref_val);
+			}
+		}
+		return $values;
 	}
 	# ----------------------------------------
 	/**
@@ -3508,9 +3757,9 @@ class ca_users extends BaseModel {
 	 * @param array $options Options include:
 	 *		throwException = Throw application exception if user does not have specified action. [Default is false]
 	 *		exceptionMessage = Message returned in exception on error. [Default is 'Access Denied']
-	 * @return bool
+	 * @return bool Return true, false or null if the specified action is not defined
 	 */
-	public function canDoAction(string $action, array $options=null) : bool {
+	public function canDoAction(string $action, array $options=null) : ?bool {
 		$throw = caGetOption('throwException', $options, false); 
 		$cache_key = $action."/".$this->getPrimaryKey();
 		if (isset(ca_users::$s_user_action_access_cache[$cache_key])) { 
@@ -3533,11 +3782,11 @@ class ca_users extends BaseModel {
 		        }
 		    }
 		    
-			// return false if action is not valid	
+			// return null if action is not valid	
 			if ($throw) {
 				throw new UserActionException(caGetOption('exceptionMessage', $options, _t('Access denied')));
 			}
-		    return ca_users::$s_user_action_access_cache[$cache_key] = false; 
+		    return ca_users::$s_user_action_access_cache[$cache_key] = null; 
 		}
 		
 		// is user administrator?
@@ -3556,7 +3805,7 @@ class ca_users extends BaseModel {
 			return ca_users::$s_user_action_access_cache[$cache_key] = in_array($action, $va_actions);
 		}
 		// is default set in user_action.conf?
-		$user_actions = Configuration::load(__CA_CONF_DIR__.'/user_actions.conf');
+		$user_actions = Configuration::load('user_actions.conf');
 		if($user_actions && is_array($actions = $user_actions->getAssoc('user_actions'))) {
 			foreach($actions as $categories) {
 				if(isset($categories['actions'][$action]) && isset($categories['actions'][$action]['default'])) {

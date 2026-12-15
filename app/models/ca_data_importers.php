@@ -7,7 +7,7 @@
  * ----------------------------------------------------------------------
  *
  * Software by Whirl-i-Gig (http://www.whirl-i-gig.com)
- * Copyright 2012-2024 Whirl-i-Gig
+ * Copyright 2012-2026 Whirl-i-Gig
  *
  * For more information visit http://www.CollectiveAccess.org
  *
@@ -333,25 +333,25 @@ class ca_data_importers extends BundlableLabelableBaseModelWithAttributes {
 			'takesLocale' => false,
 			'default' => '',
 			'options' => array(
-				_t('none') => 'none',
-				_t('skip_on_idno') => 'skip_on_idno',
-				_t('merge_on_idno') => 'merge_on_idno',
-				_t('merge_on_idno_with_skip') => 'merge_on_idno_with_skip',
-				_t('merge_on_idno_with_replace') => 'merge_on_idno_with_replace',
-				_t('overwrite_on_idno') => 'overwrite_on_idno',
-				_t('skip_on_no_idno') => 'skip_on_no_idno',
-				_t('skip_on_preferred_labels') => 'skip_on_preferred_labels',
-				_t('merge_on_preferred_labels') => 'merge_on_preferred_labels',
-				_t('merge_on_preferred_labels_with_replace') => 'merge_on_preferred_labels_with_replace',
-				_t('overwrite_on_preferred_labels') => 'overwrite_on_preferred_labels',
-				_t('merge_on_idno_and_preferred_labels') => 'merge_on_idno_and_preferred_labels',
-				_t('merge_on_idno_and_preferred_labels_with_replace') => 'merge_on_idno_and_preferred_labels_with_replace',
-				_t('overwrite_on_idno_and_preferred_labels') => 'overwrite_on_idno_and_preferred_labels',
-				_t('skip_on_id') => 'skip_on_id',
-				_t('merge_on_id') => 'merge_on_id',
-				_t('merge_on_id_with_skip') => 'merge_on_id_with_skip',
-				_t('merge_on_id_with_replace') => 'merge_on_id_with_replace',
-				_t('overwrite_on_id') => 'overwrite_on_id'
+				'none' => 'none',
+				'skip_on_idno' => 'skip_on_idno',
+				'merge_on_idno' => 'merge_on_idno',
+				'merge_on_idno_with_skip' => 'merge_on_idno_with_skip',
+				'merge_on_idno_with_replace' => 'merge_on_idno_with_replace',
+				'overwrite_on_idno' => 'overwrite_on_idno',
+				'skip_on_no_idno' => 'skip_on_no_idno',
+				'skip_on_preferred_labels' => 'skip_on_preferred_labels',
+				'merge_on_preferred_labels' => 'merge_on_preferred_labels',
+				'merge_on_preferred_labels_with_replace' => 'merge_on_preferred_labels_with_replace',
+				'overwrite_on_preferred_labels' => 'overwrite_on_preferred_labels',
+				'merge_on_idno_and_preferred_labels' => 'merge_on_idno_and_preferred_labels',
+				'merge_on_idno_and_preferred_labels_with_replace' => 'merge_on_idno_and_preferred_labels_with_replace',
+				'overwrite_on_idno_and_preferred_labels' => 'overwrite_on_idno_and_preferred_labels',
+				'skip_on_id' => 'skip_on_id',
+				'merge_on_id' => 'merge_on_id',
+				'merge_on_id_with_skip' => 'merge_on_id_with_skip',
+				'merge_on_id_with_replace' => 'merge_on_id_with_replace',
+				'overwrite_on_id' => 'overwrite_on_id'
 			),
 			'label' => _t('Existing record policy'),
 			'description' => _t('Determines how existing records are checked for and handled by the import mapping.  Pending implementation.')
@@ -401,8 +401,8 @@ class ca_data_importers extends BundlableLabelableBaseModelWithAttributes {
 			'takesLocale' => false,
 			'default' => '',
 			'options' => array(
-				_t('ignore') => "ignore",
-				_t('stop') => "stop"
+				'ignore' => "ignore",
+				'stop' => "stop"
 			),
 			'label' => _t('Error policy'),
 			'description' => _t('Determines how errors are handled for the import.  Options are to ignore the error, stop the import when an error is encountered and to receive a prompt when the error is encountered.')
@@ -575,6 +575,7 @@ class ca_data_importers extends BundlableLabelableBaseModelWithAttributes {
 			return (int)$qr_res->numRows();
 		}
 		
+		$va_ids = [];
 		while($qr_res->nextRow()) {
 			$va_row = $qr_res->getRow();
 			if ($vb_dont_include_worksheet) { unset($va_row['worksheet']); }
@@ -832,23 +833,23 @@ class ca_data_importers extends BundlableLabelableBaseModelWithAttributes {
 		global $g_ui_locale_id;
 		$vn_locale_id = (isset($pa_options['locale_id']) && (int)$pa_options['locale_id']) ? (int)$pa_options['locale_id'] : $g_ui_locale_id;
 		$pa_errors = array();
-		
+
 		$is_new = true;
-		
+
 		$o_log = caGetImportLogger($pa_options);
-		
+
 		$o_excel = \PhpOffice\PhpSpreadsheet\IOFactory::load($ps_source);
 		$o_excel->setActiveSheetIndex(0);	// we assume the mapping is in the first sheet
 		$o_sheet = $o_excel->getActiveSheet();
-		
+
 		$vn_row = 0;
-		
+
 		$va_settings = array();
 		$va_rules = array();
 		$va_environment = array();
-		
+
 		$va_refineries = RefineryManager::getRefineryNames();
-		
+
 		$va_refinery_ci_map = array();
 		foreach($va_refineries as $vs_refinery) {
 			$va_refinery_ci_map[strtolower($vs_refinery)] = $vs_refinery;
@@ -860,11 +861,11 @@ class ca_data_importers extends BundlableLabelableBaseModelWithAttributes {
 				$vn_row++;
 				continue;
 			}
-			
+
 			$vn_row_num = $o_row->getRowIndex();
-			$o_cell = $o_sheet->getCellByColumnAndRow(1, $vn_row_num);
+			$o_cell = caGetExcelCellFromSheet($o_sheet, [1, $vn_row_num]);
 			$vs_mode = strtolower(trim((string)$o_cell->getValue()));
-			
+
 			switch($vs_mode) {
 				default:
 				case 'skip':
@@ -872,42 +873,42 @@ class ca_data_importers extends BundlableLabelableBaseModelWithAttributes {
 					break;
 				case 'mapping':
 				case 'constant':
-					$o_source = $o_sheet->getCellByColumnAndRow(2, $o_row->getRowIndex());
-					$o_dest = $o_sheet->getCellByColumnAndRow(3, $o_row->getRowIndex());
-					
-					$o_group = $o_sheet->getCellByColumnAndRow(4, $o_row->getRowIndex());
-					$o_options = $o_sheet->getCellByColumnAndRow(5, $o_row->getRowIndex());
-					$o_refinery = $o_sheet->getCellByColumnAndRow(6, $o_row->getRowIndex());
-					$o_refinery_options = $o_sheet->getCellByColumnAndRow(7, $o_row->getRowIndex());
-					$o_orig_values = $o_sheet->getCellByColumnAndRow(8, $o_row->getRowIndex());
-					$o_replacement_values = $o_sheet->getCellByColumnAndRow(9, $o_row->getRowIndex());
-					$o_source_desc = $o_sheet->getCellByColumnAndRow(10, $o_row->getRowIndex());
-					$o_notes = $o_sheet->getCellByColumnAndRow(11, $o_row->getRowIndex());
-					
+					$o_source = caGetExcelCellFromSheet($o_sheet, [2, $o_row->getRowIndex()]);
+					$o_dest = caGetExcelCellFromSheet($o_sheet, [3, $o_row->getRowIndex()]);
+
+					$o_group = caGetExcelCellFromSheet($o_sheet, [4, $o_row->getRowIndex()]);
+					$o_options = caGetExcelCellFromSheet($o_sheet, [5, $o_row->getRowIndex()]);
+					$o_refinery = caGetExcelCellFromSheet($o_sheet, [6, $o_row->getRowIndex()]);
+					$o_refinery_options = caGetExcelCellFromSheet($o_sheet, [7, $o_row->getRowIndex()]);
+					$o_orig_values = caGetExcelCellFromSheet($o_sheet, [8, $o_row->getRowIndex()]);
+					$o_replacement_values = caGetExcelCellFromSheet($o_sheet, [9, $o_row->getRowIndex()]);
+					$o_source_desc = caGetExcelCellFromSheet($o_sheet, [10, $o_row->getRowIndex()]);
+					$o_notes = caGetExcelCellFromSheet($o_sheet, [11, $o_row->getRowIndex()]);
+
 					if (!($vs_group = trim((string)$o_group->getValue()))) {
 						$vs_group = '_group_'.md5((string)$o_source->getValue()."_{$vn_row}");
 					}
-					
+
 					$vs_source = trim((string)$o_source->getValue());
-					
+
 					if ($vs_mode == 'constant') {
 						$vs_source = "_CONSTANT_:{$vn_row_num}:{$vs_source}";
 					}
 					$vs_destination = trim((string)$o_dest->getValue());
-					
-					if (!$vs_source) { 
+
+					if (!$vs_source) {
 						$pa_errors[] = _t("Warning: skipped mapping at row %1 because source was not defined", $vn_row_num);
 						if ($o_log) { $o_log->logWarn(_t("[loadImporterFromFile:%1] Skipped mapping at row %2 because source was not defined", $ps_source, $vn_row_num)); }
 						continue(2);
 					}
-					if (!$vs_destination) { 
+					if (!$vs_destination) {
 						$pa_errors[] = _t("Warning: skipped mapping at row %1 because destination was not defined", $vn_row_num);
 						if ($o_log) { $o_log->logWarn(_t("[loadImporterFromFile:%1] Skipped mapping at row %2 because destination was not defined", $ps_source, $vn_row_num)); }
 						continue(2);
 					}
-					
+
 					$va_options = null;
-					if ($vs_options_json = (string)$o_options->getValue()) { 
+					if ($vs_options_json = (string)$o_options->getValue()) {
 						if (is_null($va_options = @json_decode(caRepairJson($vs_options_json), true))) {
 							// Error while json decode
 							$pa_errors[] = _t("Warning: invalid json in \"options\" column at line %4  for group %1/source %2. Json was: %3", $vs_group, $vs_source, $vs_options_json, $vn_row_num);
@@ -915,30 +916,30 @@ class ca_data_importers extends BundlableLabelableBaseModelWithAttributes {
 							return null;
 						}
 					}
-                    $vs_refinery = $va_refinery_ci_map[strtolower(trim((string)$o_refinery->getValue()))] ?? null;
-                
-                    $va_refinery_options = null;
-                    if ($vs_refinery && ($vs_refinery_options_json = (string)$o_refinery_options->getValue())) {
-                        if (!in_array($vs_refinery, $va_refineries)) {
-                            $pa_errors[] = _t("Warning: refinery %1 does not exist", $vs_refinery)."\n";
-                            if ($o_log) { $o_log->logWarn(_t("[loadImporterFromFile:%1] Invalid options for group %2/source %3", $ps_source, $vs_group, $vs_source)); }
-                        } else {
-                            // Test whether the JSON is valid
-                            if (is_null($va_refinery_options = json_decode(caRepairJson($vs_refinery_options_json), true))) {
-                                // Error while json decode
-                                $pa_errors[] = _t("invalid json for refinery options at line %4 for group %1/source %2 = %3", $vs_group, $vs_source, $vs_refinery_options_json, $vn_row_num);
-                                if ($o_log) { $o_log->logError( _t("[loadImporterFromFile:%1] invalid json for refinery options at line %5 for group %2/source %3 = %4", $ps_source, $vs_group, $vs_source, $vs_refinery_options_json, $vn_row_num)); }
-                                return null;
-                            }
-                        }
-                    }
-					
+					$vs_refinery = $va_refinery_ci_map[strtolower(trim((string)$o_refinery->getValue()))] ?? null;
+
+					$va_refinery_options = null;
+					if ($vs_refinery && ($vs_refinery_options_json = (string)$o_refinery_options->getValue())) {
+						if (!in_array($vs_refinery, $va_refineries)) {
+							$pa_errors[] = _t("Warning: refinery %1 does not exist", $vs_refinery)."\n";
+							if ($o_log) { $o_log->logWarn(_t("[loadImporterFromFile:%1] Invalid options for group %2/source %3", $ps_source, $vs_group, $vs_source)); }
+						} else {
+							// Test whether the JSON is valid
+							if (is_null($va_refinery_options = json_decode(caRepairJson($vs_refinery_options_json), true))) {
+								// Error while json decode
+								$pa_errors[] = _t("invalid json for refinery options at line %4 for group %1/source %2 = %3", $vs_group, $vs_source, $vs_refinery_options_json, $vn_row_num);
+								if ($o_log) { $o_log->logError( _t("[loadImporterFromFile:%1] invalid json for refinery options at line %5 for group %2/source %3 = %4", $ps_source, $vs_group, $vs_source, $vs_refinery_options_json, $vn_row_num)); }
+								return null;
+							}
+						}
+					}
+
 					$va_original_values = $va_replacement_values = array();
 					if ($va_options && is_array($va_options) && isset($va_options['transformValuesUsingWorksheet']) && $va_options['transformValuesUsingWorksheet']) {
 						if ($o_opt_sheet = $o_excel->getSheetByName($va_options['transformValuesUsingWorksheet'])) {
 							foreach ($o_opt_sheet->getRowIterator() as $o_sheet_row) {
-								if (!$vs_original_value = trim(mb_strtolower((string)$o_opt_sheet->getCellByColumnAndRow(1, $o_sheet_row->getRowIndex())))) { continue; }
-								$vs_replacement_value = trim((string)$o_opt_sheet->getCellByColumnAndRow(2, $o_sheet_row->getRowIndex()));
+								if (!$vs_original_value = trim(mb_strtolower((string)caGetExcelCellFromSheet($o_opt_sheet, [1, $o_sheet_row->getRowIndex()])->getValue()))) { continue; }
+								$vs_replacement_value = trim((string)caGetExcelCellFromSheet($o_opt_sheet, [2, $o_sheet_row->getRowIndex()])->getValue());
 								$va_original_values[] = $vs_original_value;
 								$va_replacement_values[] = $vs_replacement_value;
 							}
@@ -967,7 +968,7 @@ class ca_data_importers extends BundlableLabelableBaseModelWithAttributes {
 							}
 						}
 					}
-					
+
 					$va_mapping[$vs_group][$vs_source][] = array(
 						'destination' => $vs_destination,
 						'options' => $va_options,
@@ -980,9 +981,9 @@ class ca_data_importers extends BundlableLabelableBaseModelWithAttributes {
 					);
 					break;
 				case 'setting':
-					$o_setting_name = $o_sheet->getCellByColumnAndRow(2, $o_row->getRowIndex());
-					$o_setting_value = $o_sheet->getCellByColumnAndRow(3, $o_row->getRowIndex());
-					
+					$o_setting_name = caGetExcelCellFromSheet($o_sheet, [2, $o_row->getRowIndex()]);
+					$o_setting_value = caGetExcelCellFromSheet($o_sheet, [3, $o_row->getRowIndex()]);
+
 					switch($vs_setting_name = (string)$o_setting_name->getValue()) {
 						case 'inputTypes':		// older mapping worksheets use "inputTypes" instead of the preferred "inputFormats"
 						case 'inputFormats':
@@ -999,9 +1000,9 @@ class ca_data_importers extends BundlableLabelableBaseModelWithAttributes {
 					}
 					break;
 				case 'rule':
-					$o_rule_trigger = $o_sheet->getCellByColumnAndRow(2, $o_row->getRowIndex());
-					$o_rule_action = $o_sheet->getCellByColumnAndRow(3, $o_row->getRowIndex());
-					
+					$o_rule_trigger = caGetExcelCellFromSheet($o_sheet, [2, $o_row->getRowIndex()]);
+					$o_rule_action = caGetExcelCellFromSheet($o_sheet, [3, $o_row->getRowIndex()]);
+
 					$vs_action_string = (string)$o_rule_action->getValue();
 					if (!($va_actions = json_decode($vs_action_string, true))) {
 						$va_actions = [];
@@ -1015,26 +1016,26 @@ class ca_data_importers extends BundlableLabelableBaseModelWithAttributes {
 						'trigger' => (string)$o_rule_trigger->getValue(),
 						'actions' => $va_actions
 					);
-					
+
 					break;
 				case 'environment':
-					$o_source = $o_sheet->getCellByColumnAndRow(2, $o_row->getRowIndex());
-					$o_env_var = $o_sheet->getCellByColumnAndRow(3, $o_row->getRowIndex());
-					$o_options = $o_sheet->getCellByColumnAndRow(5, $o_row->getRowIndex());
-					
+					$o_source = caGetExcelCellFromSheet($o_sheet, [2, $o_row->getRowIndex()]);
+					$o_env_var = caGetExcelCellFromSheet($o_sheet, [3, $o_row->getRowIndex()]);
+					$o_options = caGetExcelCellFromSheet($o_sheet, [5, $o_row->getRowIndex()]);
+
 					$va_options = array();
-					if ($vs_options_json = (string)$o_options->getValue()) { 
+					if ($vs_options_json = (string)$o_options->getValue()) {
 						json_decode($vs_options_json, TRUE);
 						if(json_last_error()){
 							// try encode newlines
-							$vs_options_json = preg_replace("![\r\n]!", "\\\\n", $vs_options_json);	
+							$vs_options_json = preg_replace("![\r\n]!", "\\\\n", $vs_options_json);
 						}
 						if (is_null($va_options = @json_decode($vs_options_json, true))) {
 							$pa_errors[] = _t("Warning: invalid options for environment %1.", (string)$o_source->getValue());
 							if ($o_log) { $o_log->logWarn(_t("[loadImporterFromFile:environment %1] Invalid options for environment value %1. Options were: %2.", (string)$o_source->getValue(), $vs_options_json)); }
 						}
 					}
-					
+
 					$va_environment[] = array(
 						'name' => (string)$o_env_var->getValue(),
 						'value' => (string)$o_source->getValue(),
@@ -1044,9 +1045,9 @@ class ca_data_importers extends BundlableLabelableBaseModelWithAttributes {
 			}
 			$vn_row++;
 		}
-		
+
 		// Do checks on mapping
-		if (!$va_settings['code']) { 
+		if (!$va_settings['code']) {
 			$pa_errors[] = _t("You must set a code for your mapping!");
 			if ($o_log) { $o_log->logError(_t("[loadImporterFromFile:%1] You must set a code for your mapping!", $ps_source)); }
 			return null;
@@ -1058,39 +1059,39 @@ class ca_data_importers extends BundlableLabelableBaseModelWithAttributes {
 			if ($o_log) { $o_log->logError(_t("[loadImporterFromFile:%1] It looks like this is a mapping for the data export framework and you're trying to add it as import mapping!", $ps_source)); }
 			return null;
 		}
-		
+
 		// If no formats then default to everything
 		if (!isset($va_settings['inputFormats']) || !is_array($va_settings['inputFormats']) || !sizeof($va_settings['inputFormats'])) {
 			$va_settings['inputFormats'] = array_values(ca_data_importers::getAvailableInputFormats());
 		}
-		
+
 		if (!($t_instance = Datamodel::getInstance($va_settings['table']))) {
 			$pa_errors[] = _t("Mapping target table %1 is invalid\n", $va_settings['table']);
 			if ($o_log) {  $o_log->logError(_t("[loadImporterFromFile:%1] Mapping target table %2 is invalid\n", $ps_source, $va_settings['table'])); }
 			return null;
 		}
-		
+
 		if (!$va_settings['name']) { $va_settings['name'] = $va_settings['code']; }
-		
-		
+
+
 		$t_importer = new ca_data_importers();
-		
+
 		// Remove any existing mapping
 		if ($t_importer->load(array('importer_code' => $va_settings['code']))) {
 			if ((!(bool)$t_importer->get('deleted'))) { $is_new = false; }
-			$t_importer->delete(true, array('hard' => true));
+			$t_importer->delete(true, ['hard' => true]);
 			if ($t_importer->numErrors()) {
 				$pa_errors[] = _t("Could not delete existing mapping for %1: %2", $va_settings['code'], join("; ", $t_importer->getErrors()))."\n";
 				if ($o_log) { $o_log->logError(_t("[loadImporterFromFile:%1] Could not delete existing mapping for %2: %3", $ps_source, $va_settings['code'], join("; ", $t_importer->getErrors()))); }
 				return null;
 			}
 		}
-		
+
 		// Create new mapping
 		$t_importer->set('importer_code', $va_settings['code']);
 		$t_importer->set('table_num', $t_instance->tableNum());
 		$t_importer->set('rules', array('rules' => $va_rules, 'environment' => $va_environment));
-		
+
 		unset($va_settings['code']);
 		unset($va_settings['table']);
 		foreach($va_settings as $vs_k => $vs_v) {
@@ -1100,55 +1101,55 @@ class ca_data_importers extends BundlableLabelableBaseModelWithAttributes {
 			$t_importer->setSetting('sourceUrl', urldecode($source_url));
 		}
 		$t_importer->insert();
-		
+
 		if ($t_importer->numErrors()) {
 			$pa_errors[] = _t("Error creating mapping: %1", join("; ", $t_importer->getErrors()))."\n";
 			if ($o_log) { $o_log->logError(_t("[loadImporterFromFile:%1] Error creating mapping: %2", $ps_source, join("; ", $t_importer->getErrors()))); }
 			return null;
 		}
-		
-		
+
+
 		$t_importer->addLabel(array('name' => $va_settings['name']), $vn_locale_id, null, true);
-		
+
 		if ($t_importer->numErrors()) {
 			$pa_errors[] = _t("Error creating mapping name: %1", join("; ", $t_importer->getErrors()))."\n";
 			if ($o_log) {  $o_log->logError(_t("[loadImporterFromFile:%1] Error creating mapping: %2", $ps_source, join("; ", $t_importer->getErrors()))); }
 			return null;
 		}
-		
+
 		$t_importer->set('worksheet', $ps_source);
 		$t_importer->update();
-		
+
 		if ($t_importer->numErrors()) {
 			$pa_errors[] = _t("Could not save worksheet for future download: %1", join("; ", $t_importer->getErrors()))."\n";
 			if ($o_log) {  $o_log->logError(_t("[loadImporterFromFile:%1] Error saving worksheet for future download: %2", $ps_source, join("; ", $t_importer->getErrors()))); }
 		}
-		
+
 		foreach($va_mapping as $vs_group => $va_mappings_for_group) {
 			$vs_group_dest = ca_data_importers::_getGroupDestinationFromItems($va_mappings_for_group);
-			if (!$vs_group_dest) { 
+			if (!$vs_group_dest) {
 				$va_item = array_shift(array_shift($va_mappings_for_group));
 				$pa_errors[] = _t("Skipped items for %1 because no common grouping could be found", $va_item['destination'])."\n";
 				if ($o_log) { $o_log->logWarn(_t("[loadImporterFromFile:%1] Skipped items for %2 because no common grouping could be found", $ps_source, $va_item['destination'])); }
 				continue;
 			}
-			
+
 			$t_group = $t_importer->addGroup($vs_group, $vs_group_dest, array(), array('returnInstance' => true));
 			if(!$t_group) {
 				$pa_errors[] = _t("There was an error when adding group %1", $vs_group);
 				if ($o_log) { $o_log->logError(_t("[loadImporterFromFile:%1] There was an error when adding group %2", $ps_source, $vs_group)); }
 				return null;
 			}
-			
+
 			// Add items
 			foreach($va_mappings_for_group as $vs_source => $va_mappings_for_source) {
 				foreach($va_mappings_for_source as $va_row) {
 					$va_item_settings = array();
 					$va_item_settings['refineries'] = array($va_row['refinery']);
-				
+
 					$va_item_settings['original_values'] = $va_row['original_values'];
 					$va_item_settings['replacement_values'] = $va_row['replacement_values'];
-				
+
 					if (is_array($va_row['options'])) {
 						foreach($va_row['options'] as $vs_k => $vs_v) {
 							if ($vs_k == 'restrictToRelationshipTypes') { $vs_k = 'filterToRelationshipTypes'; }	// "restrictToRelationshipTypes" is now "filterToRelationshipTypes" but we want to support old mappings so we translate here
@@ -1160,18 +1161,18 @@ class ca_data_importers extends BundlableLabelableBaseModelWithAttributes {
 							$va_item_settings[$va_row['refinery'].'_'.$vs_k] = $vs_v;
 						}
 					}
-					
+
 					$t_group->addItem($vs_source, $va_row['destination'], $va_item_settings, array('returnInstance' => true));
 				}
 			}
 		}
-		
+
 		if(sizeof($pa_errors)) {
 			foreach($pa_errors as $vs_error) {
 				$t_importer->postError(1100, $vs_error, 'ca_data_importers::loadImporterFromFile');
 			}
 		}
-		
+
 		return $t_importer;
 	}
 	# ------------------------------------------------------
@@ -1432,7 +1433,7 @@ class ca_data_importers extends BundlableLabelableBaseModelWithAttributes {
 		// Name to use for detailed (bundle-level) logging
 		$this->detailed_log_name = $detailed_log_name = pathinfo(caGetOption('detailedLogName', $pa_options, "import_errors_".$t_mapping->get('importer_code')."_".date("Y-m-d")), PATHINFO_FILENAME);
 		
-		$o_event = ca_data_import_events::newEvent(isset($pa_options['user_id']) ? $pa_options['user_id'] : null, $pa_options['format'], $ps_source, isset($pa_options['description']) ? $pa_options['description'] : '');
+		$o_event = ca_data_import_events::newEvent(isset($pa_options['user_id']) ? $pa_options['user_id'] : null, $pa_options['format'], is_array($ps_source) ? "[DATA]" : $ps_source, isset($pa_options['description']) ? $pa_options['description'] : '');
 		
 		$o_trans = null;
 		
@@ -1609,8 +1610,10 @@ class ca_data_importers extends BundlableLabelableBaseModelWithAttributes {
 		
 		$existing_record_policy_setting_info = $t_mapping->getSettingInfo('existingRecordPolicy');
 		
+		$vs_existing_record_policy = $t_mapping->getSetting('existingRecordPolicy');
+		
 		if (!in_array(	
-			$vs_existing_record_policy = $t_mapping->getSetting('existingRecordPolicy'),
+			$vs_existing_record_policy,
 			array_keys($existing_record_policy_setting_info['options'])
 		)) {
 			$vs_existing_record_policy = 'none';
@@ -1619,7 +1622,7 @@ class ca_data_importers extends BundlableLabelableBaseModelWithAttributes {
 		// Analyze mapping for figure out where type, idno, preferred label and other mandatory fields are coming from
 		$vs_parent_id_fld = $t_subject->getProperty('HIERARCHY_PARENT_ID_FLD');
 		
-		$vn_primary_key_mapping_item_id = $vn_type_id_mapping_item_id = $vn_idno_mapping_item_id = $vn_list_mapping_list_id 
+		$vn_primary_key_mapping_item_id = $vn_type_id_mapping_item_id = $vn_idno_mapping_item_id = $vn_base_idno_mapping_item_id = $vn_list_mapping_list_id 
 			= $vn_parent_id_mapping_item_id = $vn_erp_alt_idno_mapping_item_id = null;
 		$va_preferred_label_mapping_ids = $va_nonpreferred_label_mapping_ids = [];
 		$va_mandatory_field_mapping_ids = [];
@@ -1659,7 +1662,7 @@ class ca_data_importers extends BundlableLabelableBaseModelWithAttributes {
 					$vn_type_id_mapping_item_id = $vn_item_id;
 					break;
 				case "{$vs_subject_table}.{$vs_idno_fld}":
-					$vn_idno_mapping_item_id = $vn_item_id;
+					$vn_base_idno_mapping_item_id = $vn_idno_mapping_item_id = $vn_item_id;
 					break;
 				case "{$vs_subject_table}.{$vs_subject_primary_key}":
 					$vn_primary_key_mapping_item_id = $vn_item_id;
@@ -1886,6 +1889,7 @@ class ca_data_importers extends BundlableLabelableBaseModelWithAttributes {
 			
 			// Get idno
 			$vs_idno = $va_idnos_for_row = null;
+			$vn_idno_mapping_item_id = $vn_base_idno_mapping_item_id;
 			if ($vn_idno_mapping_item_id) {
 				// idno is specified in row
 				$vs_idno = ca_data_importers::getValueFromSource($va_mapping_items[$vn_idno_mapping_item_id], $o_reader, ['otherValues' => $va_rule_set_values, 'environment' => $va_environment]);				
@@ -1947,8 +1951,11 @@ class ca_data_importers extends BundlableLabelableBaseModelWithAttributes {
 					&&
 					($displayname_format = caGetOption('displaynameFormat', $va_mapping_items[$vn_preferred_label_mapping_id]['settings'], $default_displayname_format))
 				) {
-					$va_label_val = DataMigrationUtils::splitEntityName($vs_label_val, ['displaynameFormat' => $displayname_format, 'doNotParse' => $va_mapping_items[$vn_preferred_label_mapping_id]['settings']['doNotParse']]);
+					$va_label_val = DataMigrationUtils::splitEntityName($vs_label_val, ['displaynameFormat' => $displayname_format, 'parseDateSuffix' =>  $va_mapping_items[$vn_preferred_label_mapping_id]['settings']['parseDateSuffix'], 'doNotParse' => $va_mapping_items[$vn_preferred_label_mapping_id]['settings']['doNotParse']]);
 					$vs_label_val = $va_label_val['displayname'];
+					if($va_label_val['_date'] ?? null) {
+						$va_row['__entity_label_date__'] = $va_raw_row['__entity_label_date__'] = $va_rule_set_values['__entity_label_date__'] = $va_label_val['_date'];
+					}
 				}
 				
 				if($va_mapping_items[$vn_preferred_label_mapping_id]['settings']['applyRegularExpressions'] ?? null) {
@@ -2016,10 +2023,14 @@ class ca_data_importers extends BundlableLabelableBaseModelWithAttributes {
 					case 'merge_on_id':
 					case 'merge_on_id_with_replace':
 					case 'merge_on_id_with_skip':
-						$ids = call_user_func_array($t_subject->tableName()."::find", 
-							[[$t_subject->primaryKey() => ['IN', $va_ids_for_row]],
-							['returnAs' => 'ids', 'purifyWithFallback' => true, 'transaction' => $o_trans]]
-						);
+						if(!is_array($va_ids_for_row) || !sizeof($va_ids_for_row)) { 
+							$ids = null;
+						} else {
+							$ids = call_user_func_array($t_subject->tableName()."::find", 
+								[[$t_subject->primaryKey() => ['IN', $va_ids_for_row]],
+								['returnAs' => 'ids', 'purifyWithFallback' => true, 'transaction' => $o_trans]]
+							);
+						}
 						if (is_array($ids) && (sizeof($ids) > 0)) {
 							if ($log_erp) { $o_log->logInfo(_t('[%1] Merged with existing record matched on primary key %2 for %3 by policy %4', $vs_idno, $vn_mapped_primary_key_value, $t_subject->tableName(), $vs_existing_record_policy)); }
 							break;
@@ -2050,7 +2061,7 @@ class ca_data_importers extends BundlableLabelableBaseModelWithAttributes {
 							['returnAs' => 'ids', 'purifyWithFallback' => true, 'transaction' => $o_trans]]
 						);
 						if (is_array($ids) && (sizeof($ids) > 0)) {
-							$t_subject->delete(true, array('hard' => true));
+							$t_subject->delete(true, ['hard' => false]);
 							if ($t_subject->numErrors()) {
 								$this->logImportError(_t('[%1] Could not delete existing record matched on primary key %2 for %3 by policy %4', $vs_idno, $vn_mapped_primary_key_value, $t_subject->tableName(), $vs_existing_record_policy), $va_log_import_error_opts);
 								// Don't stop?
@@ -2097,7 +2108,7 @@ class ca_data_importers extends BundlableLabelableBaseModelWithAttributes {
 						if (is_array($ids) && (sizeof($ids) > 0)) {
 							if ($log_erp) { $o_log->logInfo(_t('[%1] Skipped import because of existing record matched on label by policy %2', $vs_idno, $vs_existing_record_policy)); }
 							$this->num_records_skipped++;
-							continue(3);	// skip because label matched
+							continue(2);	// skip because label matched
 						}
 						break;
 					case 'merge_on_idno_and_preferred_labels':
@@ -2111,7 +2122,7 @@ class ca_data_importers extends BundlableLabelableBaseModelWithAttributes {
 								array('returnAs' => 'ids', 'purifyWithFallback' => true, 'transaction' => $o_trans)
 							));
 							if (is_array($ids) && (sizeof($ids) > 0)) {
-								if ($log_erp) { $o_log->logInfo(_t('[%1] Merged with existing record matched on identifer %2 by policy %3', $vs_idno, is_array($erp_idno) ? join('; ', $erp_idno) : $erp_idno, $vs_existing_record_policy)); }
+								if ($log_erp) { $o_log->logInfo(_t('[%1] Merged with existing record matched on identifier %2 by policy %3', $vs_idno, is_array($erp_idno) ? join('; ', $erp_idno) : $erp_idno, $vs_existing_record_policy)); }
 								break;
 							} else {
 								if($vs_existing_record_policy === 'merge_on_idno_with_skip') {
@@ -2119,7 +2130,7 @@ class ca_data_importers extends BundlableLabelableBaseModelWithAttributes {
 									$this->num_records_skipped++;
 									continue(2);	// skip 
 								} else {
-									if ($log_erp) { $o_log->logInfo(_t('[%1] Could not match existing record on identifer %2 by policy %4 using base criteria %4', $vs_idno, is_array($erp_idno) ? join('; ', $erp_idno) : $erp_idno, $vs_existing_record_policy, print_r($va_base_criteria, true))); }
+									if ($log_erp) { $o_log->logInfo(_t('[%1] Could not match existing record on identifier %2 by policy %4 using base criteria %4', $vs_idno, is_array($erp_idno) ? join('; ', $erp_idno) : $erp_idno, $vs_existing_record_policy, print_r($va_base_criteria, true))); }
 								}
 							}
 						}
@@ -2127,26 +2138,26 @@ class ca_data_importers extends BundlableLabelableBaseModelWithAttributes {
 					case 'merge_on_preferred_labels':
 					case 'merge_on_preferred_labels_with_replace':
 						$ids = call_user_func_array($t_subject->tableName()."::find", array(
-							array_merge($va_base_criteria, array('preferred_labels' => $pl_values)),
+							array_merge($va_base_criteria, array('preferred_labels' => $pref_label_lookup_values)),
 							array('returnAs' => 'ids', 'purifyWithFallback' => true, 'transaction' => $o_trans)
 						));
 						if (is_array($ids) && (sizeof($ids) > 0)) {
-							if ($log_erp) { $o_log->logInfo(_t('[%1] Merged with existing record matched on label by policy %2', $vs_idno, $vs_existing_record_policy)); }
+							if ($log_erp) { $o_log->logInfo(_t('[%1] Merged with existing record matched on label by policy %2; values were %3', $vs_idno, $vs_existing_record_policy, print_r($pref_label_lookup_values, true))); }
 							$vb_was_preferred_label_match = true;
 							break;
 						} else {
-							if ($log_erp) { $o_log->logInfo(_t('[%1] Could not match existing record on label values %3 by policy %2 using base criteria %4', $vs_idno, $vs_existing_record_policy, print_r($pl_values, true), print_r($va_base_criteria, true))); }
+							if ($log_erp) { $o_log->logInfo(_t('[%1] Could not match existing record on label values %3 by policy %2 using base criteria %4', $vs_idno, $vs_existing_record_policy, print_r($pref_label_lookup_values, true), print_r($va_base_criteria, true))); }
 						}
 						break;	
 					case 'overwrite_on_idno_and_preferred_labels':
 					case 'overwrite_on_idno':
 						if (!$vb_idno_is_template && ($vs_idno || $erp_alt_idno)) {
 							$ids = call_user_func_array($t_subject->tableName()."::find", array(
-								array_merge([$erp_idno_fld => is_array($erp_idno) ? ['IN', $erp_idno] : $erp_idno]),
+								array_merge($va_base_criteria, [$erp_idno_fld => is_array($erp_idno) ? ['IN', $erp_idno] : $erp_idno]),
 								array('returnAs' => 'ids', 'purifyWithFallback' => true, 'transaction' => $o_trans)
 							));
 							if (!is_array($ids) || (sizeof($ids) === 0)) {
-								if ($log_erp) { $o_log->logInfo(_t('[%1] Could not match existing record on identifer %2 by policy %3 using base criteria %4', $vs_idno, is_array($erp_idno) ? join('; ', $erp_idno) : $erp_idno, $vs_existing_record_policy, print_r($va_base_criteria, true))); }
+								if ($log_erp) { $o_log->logInfo(_t('[%1] Could not match existing record on identifier %2 by policy %3 using base criteria %4', $vs_idno, is_array($erp_idno) ? join('; ', $erp_idno) : $erp_idno, $vs_existing_record_policy, print_r($va_base_criteria, true))); }
 							}
 						}
 						if ($vs_existing_record_policy == 'overwrite_on_idno') { break; }	// fall through if overwrite_on_idno_and_preferred_labels
@@ -2156,7 +2167,7 @@ class ca_data_importers extends BundlableLabelableBaseModelWithAttributes {
 							array('returnAs' => 'ids', 'purifyWithFallback' => true, 'transaction' => $o_trans)
 						));
 						if (!is_array($ids)|| (sizeof($ids) === 0)) {
-							if ($log_erp) { $o_log->logInfo(_t('[%1] Could not match existing record on label values %3 by policy %2 using base criteria %4', $vs_idno, $vs_existing_record_policy, print_r($pl_values, true), print_r($va_base_criteria, true))); }
+							if ($log_erp) { $o_log->logInfo(_t('[%1] Could not match existing record on label values %3 by policy %2 using base criteria %4', $vs_idno, $vs_existing_record_policy, print_r($pref_label_lookup_values, true), print_r($va_base_criteria, true))); }
 						}
 						break;
 				}
@@ -2164,10 +2175,10 @@ class ca_data_importers extends BundlableLabelableBaseModelWithAttributes {
 			if(!is_array($ids) || !sizeof($ids)) { $ids = [null]; }
 			foreach($ids as $id) {	
 				$t_subject->load($id);		
-				if(in_array($vs_existing_record_policy, ['overwrite_on_preferred_labels', 'overwrite_on_idno_and_preferred_labels', 'overwrite_on_idno'])) {
-					$t_subject->delete(true, ['hard' => true]);
+				if($t_subject->isLoaded() && in_array($vs_existing_record_policy, ['overwrite_on_preferred_labels', 'overwrite_on_idno_and_preferred_labels', 'overwrite_on_idno'])) {
+					$t_subject->delete(true, ['hard' => false]);
 					if ($t_subject->numErrors()) {
-						$this->logImportError(_t('[%1] Could not delete existing record matched on label by policy %2', $vs_idno, $vs_existing_record_policy), $va_log_import_error_opts);
+						$this->logImportError(_t('[%1] Could not delete existing record matched on label by policy %2: %3', $vs_idno, $vs_existing_record_policy, join('; ', $t_subject->getErrors())), $va_log_import_error_opts);
 						// Don't stop?
 					} else {
 						if ($log_erp) { $o_log->logInfo(_t('[%1] Overwrote existing record matched on label by policy %2', $vs_idno, $vs_existing_record_policy)); }
@@ -2177,6 +2188,7 @@ class ca_data_importers extends BundlableLabelableBaseModelWithAttributes {
 				
 				if($t_subject->getPrimaryKey()) {
 					$vs_idno = $t_subject->get($vs_idno_fld);
+					$vn_idno_mapping_item_id = null; // we want to ensure idno is maintained from merged record, so wipe out mapping if set
 				}
 				
 				if ($merge_only && !$t_subject->getPrimaryKey()) { 
@@ -2357,7 +2369,7 @@ class ca_data_importers extends BundlableLabelableBaseModelWithAttributes {
 								foreach($va_item['settings']['skipWhenEmpty'] as $v) {
 									if($v[0] !== '^') { $v = "^{$v}"; }
 									if(!strlen($vp = BaseRefinery::parsePlaceholder($v, $use_raw ? $va_raw_row : $va_row_with_replacements, $va_item, $vn_i, ['reader' => $o_reader, 'returnAsString' => true]))) {
-										if($log_skip) { $o_log->logInfo(_t('[%1] Skipped mapping for %2 because at least one value in list (%3) is empty', $vs_idno, $va_item['destination'], join('; ', $va_item['settings']['skipWhenEmpty']))); }
+										if($log_skip) { $o_log->logInfo(_t('[%1] Skipped mapping for %2 (%3) because at least one value in list (%4) is empty', $vs_idno, $vn_row, $va_item['source'].'::'.$va_item['destination'], join('; ', $va_item['settings']['skipWhenEmpty']))); }
 										continue(3);
 									}
 								}
@@ -2373,7 +2385,7 @@ class ca_data_importers extends BundlableLabelableBaseModelWithAttributes {
 									}
 								}
 								if($all_empty) {
-									if($log_skip) { $o_log->logInfo(_t('[%1] Skipped mapping for %2 because all values in list (%3) are empty', $vs_idno, $vn_row, join('; ', $va_item['settings']['skipWhenAllEmpty']))); }
+									if($log_skip) { $o_log->logInfo(_t('[%1] Skipped mapping for %2 (%3) because all values in list (%4) are empty', $vs_idno, $vn_row, $va_item['source'].'::'.$va_item['destination'], join('; ', $va_item['settings']['skipWhenAllEmpty']))); }
 									continue(2);
 								}
 							}
@@ -2409,7 +2421,7 @@ class ca_data_importers extends BundlableLabelableBaseModelWithAttributes {
 								foreach($va_item['settings']['skipRowWhenEmpty'] as $v) {
 									if($v[0] !== '^') { $v = "^{$v}"; }
 									if(!strlen($vp = BaseRefinery::parsePlaceholder($v, $use_raw ? $va_raw_row : $va_row_with_replacements, $va_item, $vn_i, ['reader' => $o_reader, 'returnAsString' => true]))) {
-										if($log_skip) { $o_log->logInfo(_t('[%1] Skipped row %2 because at least one value in list (%3) is empty', $vs_idno, $vn_row, join('; ', $va_item['settings']['skipRowWhenEmpty']))); }
+										if($log_skip) { $o_log->logInfo(_t('[%1] Skipped row %2 (%3) because at least one value in list (%4) is empty', $vs_idno, $vn_row, $va_item['source'].'::'.$va_item['destination'], join('; ', $va_item['settings']['skipRowWhenEmpty']))); }
 										continue(6);
 									}
 								}
@@ -2425,7 +2437,7 @@ class ca_data_importers extends BundlableLabelableBaseModelWithAttributes {
 									}
 								}
 								if($all_empty) {
-									if($log_skip) { $o_log->logInfo(_t('[%1] Skipped row %2 because all values in list (%3) are empty', $vs_idno, $vn_row, join('; ', $va_item['settings']['skipRowWhenAllEmpty']))); }
+									if($log_skip) { $o_log->logInfo(_t('[%1] Skipped row %2 (%3) because all values in list (%4) are empty', $vs_idno, $vn_row, $va_item['source'].'::'.$va_item['destination'], join('; ', $va_item['settings']['skipRowWhenAllEmpty']))); }
 									continue(5);
 								}
 							}
@@ -2437,8 +2449,8 @@ class ca_data_importers extends BundlableLabelableBaseModelWithAttributes {
 							     && $t_subject->isLoaded() && strlen($t_subject->get($va_item['destination']))
 							) {
 								if ( $log_skip ) {
-									$o_log->logInfo( _t( '[%1] Skipped row %2 because data present in %3 in group %4 and skipRowIfDataPresent is set',
-										$vs_idno, $vn_row, $va_item['destination'], $vn_group_id ) );
+									$o_log->logInfo( _t( '[%1] Skipped row %2 (%3) because data present in %4 in group %5 and skipRowIfDataPresent is set',
+										$vs_idno, $vn_row, $va_item['source'].'::'.$va_item['destination'], $va_item['destination'], $vn_group_id ) );
 								}
 								continue( 5 );
 							}
@@ -2447,8 +2459,8 @@ class ca_data_importers extends BundlableLabelableBaseModelWithAttributes {
 							     && ! strlen( $vm_val )
 							) {
 								if ( $log_skip ) {
-									$o_log->logInfo( _t( '[%1] Skipped row %2 because value for %3 in group %4 is empty',
-										$vs_idno, $vn_row, $va_item['destination'], $vn_group_id ) );
+									$o_log->logInfo( _t( '[%1] Skipped row %2 (%3) because value for %4 in group %5 is empty',
+										$vs_idno, $vn_row, $va_item['source'].'::'.$va_item['destination'], $va_item['destination'], $vn_group_id ) );
 								}
 								continue( 5 );
 							}
@@ -2464,8 +2476,8 @@ class ca_data_importers extends BundlableLabelableBaseModelWithAttributes {
 									!$vs_subject_table::find([$t_subject->getProperty('ID_NUMBERING_ID_FIELD') => $vm_val])
 								) {
 									if ( $log_skip ) {
-										$o_log->logInfo( _t( '[%1] Skipped row %2 because parent %3 does not exist',
-											$vs_idno, $vn_row, $vm_val ) );
+										$o_log->logInfo( _t( '[%1] Skipped row %2 (%3) because parent %4 does not exist',
+											$vs_idno, $vn_row, $va_item['source'].'::'.$va_item['destination'], $vm_val ) );
 									}
 									continue( 5 );
 								}
@@ -2502,8 +2514,8 @@ class ca_data_importers extends BundlableLabelableBaseModelWithAttributes {
 							     && in_array( $vm_val, $va_item['settings']['skipIfValue'] )
 							) {
 								if ( $log_skip ) {
-									$o_log->logInfo( _t( '[%1] Skipped mapping %2 because value for %3 matches value %4',
-										$vs_idno, $vn_row, $vs_item_terminal, $vm_val ) );
+									$o_log->logInfo( _t( '[%1] Skipped mapping %2 (%3) because value for %4 matches value %5',
+										$vs_idno, $vn_row, $va_item['source'].'::'.$va_item['destination'], $vs_item_terminal, $vm_val ) );
 								}
 								continue( 2 );
 							}
@@ -2519,8 +2531,8 @@ class ca_data_importers extends BundlableLabelableBaseModelWithAttributes {
 							     && ! in_array( $vm_val, $va_item['settings']['skipIfNotValue'] )
 							) {
 								if ( $log_skip ) {
-									$o_log->logInfo( _t( '[%1] Skipped mapping %2 because value %4 for %3 is not in list of values',
-										$vs_idno, $vn_row, $vs_item_terminal, $vm_val ) );
+									$o_log->logInfo( _t( '[%1] Skipped mapping %2 (%3) because value %5 for %4 is not in list of values',
+										$vs_idno, $vn_row, $va_item['source'].'::'.$va_item['destination'], $vs_item_terminal, $vm_val ) );
 								}
 								continue( 2 );
 							}
@@ -2536,8 +2548,8 @@ class ca_data_importers extends BundlableLabelableBaseModelWithAttributes {
 							     && in_array( $vm_val, $va_item['settings']['skipRowIfValue'] )
 							) {
 								if ( $log_skip ) {
-									$o_log->logInfo( _t( '[%1] Skipped row %2 because value for %3 in group %4 matches value %5',
-										$vs_idno, $vn_row, $vs_item_terminal, $vn_group_id, $vm_val ) );
+									$o_log->logInfo( _t( '[%1] Skipped row %2 (%3) because value for %4 in group %5 matches value %6',
+										$vs_idno, $vn_row, $va_item['source'].'::'.$va_item['destination'], $vs_item_terminal, $vn_group_id, $vm_val ) );
 								}
 								continue( 5 );
 							}
@@ -2553,8 +2565,8 @@ class ca_data_importers extends BundlableLabelableBaseModelWithAttributes {
 							     && ! in_array( $vm_val, $va_item['settings']['skipRowIfNotValue'] )
 							) {
 								if ( $log_skip ) {
-									$o_log->logInfo( _t( '[%1] Skipped row %2 because value for %3 in group %4 is not in list of values',
-										$vs_idno, $vn_row, $vs_item_terminal, $vn_group_id, $vm_val ) );
+									$o_log->logInfo( _t( '[%1] Skipped row %2 (%3) because value for %4 in group %5 is not in list of values',
+										$vs_idno, $vn_row, $va_item['source'].'::'.$va_item['destination'], $vs_item_terminal, $vn_group_id, $vm_val ) );
 								}
 								continue( 5 );
 							}
@@ -2663,13 +2675,14 @@ class ca_data_importers extends BundlableLabelableBaseModelWithAttributes {
 							     && strlen( trim( $va_item['settings']['skipIfExpression'] ) )
 							) {
 								try {
-									$exp_row = $this->_processDelimitersForRow($va_item['source'], $va_item, $use_raw ? $va_raw_row : $va_row_with_replacements, $vn_i);
-								
+									$exp_row = self::_rowDataForExpression($va_item['settings']['skipIfExpression'], $use_raw ? $va_raw_row : $va_row_with_replacements, $o_reader);
+									$exp_row = $this->_processDelimitersForRow($va_item['source'], $va_item, $exp_row, $vn_i);
+									
 									if ( $vm_ret = ExpressionParser::evaluate( $va_item['settings']['skipIfExpression'],
 										 $exp_row)
 									) {
-										$o_log->logInfo( _t( '[%1] Skipped mapping because skipIfExpression %2 is true',
-											$vs_idno, $va_item['settings']['skipIfExpression'] ) );
+										$o_log->logInfo( _t( '[%1] Skipped mapping because skipIfExpression %2 is true : %3',
+											$vs_idno, $va_item['settings']['skipIfExpression'] , print_r($exp_row, true)) );
 										continue;
 									}
 								} catch ( Exception $e ) {
@@ -2723,8 +2736,8 @@ class ca_data_importers extends BundlableLabelableBaseModelWithAttributes {
 							     && ! in_array( $vs_type, $va_item['settings']['restrictToTypes'] )
 							) {
 								if ( $log_skip ) {
-									$o_log->logInfo( _t( '[%1] Skipped mapping %2 because of type restriction for type %3',
-										$vs_idno, $vn_row, $vs_type ) );
+									$o_log->logInfo( _t( '[%1] Skipped mapping %2 (%3) because of type restriction for type %4',
+										$vs_idno, $vn_row, $va_item['source'].'::'.$va_item['destination'], $vs_type ) );
 								}
 								continue( 2 );
 							}
@@ -2741,8 +2754,8 @@ class ca_data_importers extends BundlableLabelableBaseModelWithAttributes {
 							     && in_array( $vm_val, $va_item['settings']['skipRowIfValue'] )
 							) {
 								if ( $log_skip ) {
-									$o_log->logInfo( _t( '[%1] Skipped row %2 because value for %3 in group %4 matches value %5',
-										$vs_idno, $vn_row, $vs_item_terminal, $vn_group_id, $vm_val ) );
+									$o_log->logInfo( _t( '[%1] Skipped row %2 (%3) because value for %4 in group %5 matches value %6',
+										$vs_idno, $vn_row, $va_item['source'].'::'.$va_item['destination'], $vs_item_terminal, $vn_group_id, $vm_val ) );
 								}
 								continue( 5 );
 							}
@@ -2759,8 +2772,8 @@ class ca_data_importers extends BundlableLabelableBaseModelWithAttributes {
 							     && ! in_array( $vm_val, $va_item['settings']['skipRowIfNotValue'] )
 							) {
 								if ( $log_skip ) {
-									$o_log->logInfo( _t( '[%1] Skipped row %2 because value for %3 in group %4 is not in list of values',
-										$vs_idno, $vn_row, $vs_item_terminal, $vn_group_id, $vm_val ) );
+									$o_log->logInfo( _t( '[%1] Skipped row %2 (%3) because value for %4 in group %5 is not in list of values',
+										$vs_idno, $vn_row, $va_item['source'].'::'.$va_item['destination'], $vs_item_terminal, $vn_group_id, $vm_val ) );
 								}
 								continue( 5 );
 							}
@@ -2775,8 +2788,8 @@ class ca_data_importers extends BundlableLabelableBaseModelWithAttributes {
 										$use_raw ? $va_raw_row : $va_row_with_replacements )
 									) {
 										if ( $log_skip ) {
-											$o_log->logInfo( _t( '[%1] Skipped row %2 because skipRowIfExpression %3 is true',
-												$vs_idno, $vn_row, $va_item['settings']['skipRowIfExpression'] ) );
+											$o_log->logInfo( _t( '[%1] Skipped row %2 (%3) because skipRowIfExpression %4 is true',
+												$vs_idno, $vn_row, $va_item['source'].'::'.$va_item['destination'], $va_item['settings']['skipRowIfExpression'] ) );
 										}
 										continue( 5 );
 									}
@@ -2797,8 +2810,8 @@ class ca_data_importers extends BundlableLabelableBaseModelWithAttributes {
 							     && in_array( $vm_val, $va_item['settings']['skipIfValue'] )
 							) {
 								if ( $log_skip ) {
-									$o_log->logInfo( _t( '[%1] Skipped mapping %2 because value for %3 matches value %4',
-										$vs_idno, $vn_row, $vs_item_terminal, $vm_val ) );
+									$o_log->logInfo( _t( '[%1] Skipped mapping %2 (%3) because value for %4 matches value %5',
+										$vs_idno, $vn_row, $va_item['source'].'::'.$va_item['destination'], $vs_item_terminal, $vm_val ) );
 								}
 								continue( 2 );
 							}
@@ -2815,8 +2828,8 @@ class ca_data_importers extends BundlableLabelableBaseModelWithAttributes {
 							     && ! in_array( $vm_val, $va_item['settings']['skipIfNotValue'] )
 							) {
 								if ( $log_skip ) {
-									$o_log->logInfo( _t( '[%1] Skipped mapping %2 because value %4 for %3 is not in list of values',
-										$vs_idno, $vn_row, $vs_item_terminal, $vm_val ) );
+									$o_log->logInfo( _t( '[%1] Skipped mapping %2 (%3) because value %5 for %4 is not in list of values',
+										$vs_idno, $vn_row, $va_item['source'].'::'.$va_item['destination'], $vs_item_terminal, $vm_val ) );
 								}
 								continue( 2 );
 							}
@@ -2885,7 +2898,8 @@ class ca_data_importers extends BundlableLabelableBaseModelWithAttributes {
 							     && strlen( trim( $va_item['settings']['skipIfExpression'] ) )
 							) {
 								try {
-									$exp_row = $this->_processDelimitersForRow($va_item['source'], $va_item, $use_raw ? $va_raw_row : $va_row_with_replacements, $vn_i);
+									$exp_row = self::_rowDataForExpression($va_item['settings']['skipIfExpression'], $use_raw ? $va_raw_row : $va_row_with_replacements, $o_reader);
+									$exp_row = $this->_processDelimitersForRow($va_item['source'], $va_item, $exp_row, $vn_i);
 								
 									if ( $vm_ret = ExpressionParser::evaluate( $va_item['settings']['skipIfExpression'],
 										$exp_row )
@@ -2919,22 +2933,19 @@ class ca_data_importers extends BundlableLabelableBaseModelWithAttributes {
 									$vs_old_type ) );
 							}
 
-							if ( $vn_idno_mapping_item_id && ( $vn_item_id == $vn_idno_mapping_item_id ) ) {
-								continue;
-							}
-							
-							
-							if(($va_item['destination'] === "{$vs_subject_table}.{$vs_idno_fld}")) {
+							if ($vn_idno_mapping_item_id && ($vn_item_id == $vn_idno_mapping_item_id)) {
 								if(strlen($vm_val)) {
 									$vs_idno = $vm_val;
 								}
-								continue;
+								
+								if(!($va_item['settings']['allowIdnoReplacement'] ?? false)) {
+									continue;
+								}
 							}
 							
-							if ( is_null( $vm_val ) ) {
+							if (is_null($vm_val)) {
 								continue;
 							}
-
 
 							// Get mapping error policy
 							$vb_item_error_policy_is_default = false;
@@ -2968,7 +2979,13 @@ class ca_data_importers extends BundlableLabelableBaseModelWithAttributes {
 								$va_group_buf[$vn_c]['_add'] = $va_item['settings']['add'];
 							}
 							if ($va_item['settings']['replace'] ?? false) {
-								$va_group_buf[$vn_c]['_replace'] = $va_item['settings']['_replace'];
+								$va_group_buf[$vn_c]['_replace'] = ((bool)$va_item['settings']['replace']) ? 1 : 0;
+								if(is_array($va_item['settings']['restrictReplaceToTypes'] ?? null) && sizeof($va_item['settings']['restrictReplaceToTypes'])) {
+									$va_group_buf[$vn_c]['_restrictReplaceToTypes'] = $va_item['settings']['restrictReplaceToTypes'];
+								}
+								if(is_array($va_item['settings']['restrictReplaceToRelationshipTypes'] ?? null) && sizeof($va_item['settings']['restrictReplaceToRelationshipTypes'])) {
+									$va_group_buf[$vn_c]['_restrictReplaceToRelationshipTypes'] = $va_item['settings']['restrictReplaceToRelationshipTypes'];
+								}
 							}
 							
 							if ( isset( $va_item['settings']['replaceIfExpression'] )
@@ -3048,11 +3065,22 @@ class ca_data_importers extends BundlableLabelableBaseModelWithAttributes {
 												'defaultDisplaynameFormat' => $default_displayname_format,
 												'raw' 				=> $va_raw_row
 											] );
-
 										if ( ! $va_refined_values
 										     || ( is_array( $va_refined_values )
 										          && ! sizeof( $va_refined_values ) )
 										) {
+											if($va_item['settings']['replace'] ?? false) {
+												if ( ! is_array( $va_group_buf[ $vn_c ] ) ) {
+													$va_group_buf[ $vn_c ] = [];
+												}
+												$va_group_buf[ $vn_c ]['_replace'] = true;
+												$va_group_buf[ $vn_c ]['_replaceEmpty'] = true;
+												$va_group_buf[ $vn_c ]['_restrictReplaceToTypes'] = $va_item['settings']['restrictReplaceToTypes'] ?? null;
+												$va_group_buf[ $vn_c ]['_restrictReplaceToRelationshipTypes'] = $va_item['settings']['restrictReplaceToRelationshipTypes'] ?? null;
+												$va_group_buf[ $vn_c ]['_errorPolicy'] = $vs_item_error_policy;
+												$va_group_buf[ $vn_c ][ $vs_item_terminal ] = null;
+												$vn_c ++;
+											}
 											continue( 2 );
 										}
 
@@ -3091,6 +3119,7 @@ class ca_data_importers extends BundlableLabelableBaseModelWithAttributes {
 												$va_group_buf[$c]['_relationship_type'] = join($rel_type_delimiter, $rel_types);
 											}
 										}
+										$va_group_buf[$c]['_displaynameFormat'] = $va_item['settings']["{$vs_refinery}_displaynameFormat"] ?? $default_displayname_format;
 
 										if ( ( $vs_target_table == $vs_subject_table_name )
 										     && ( ( $vs_k
@@ -3132,6 +3161,9 @@ class ca_data_importers extends BundlableLabelableBaseModelWithAttributes {
 								}
 								if ($displayname_format = caGetOption('displaynameFormat', $va_item['settings'], $default_displayname_format)) {
 									$va_group_buf[ $vn_c ]['_displaynameFormat'] = $displayname_format;
+								}
+								if($vs_item_terminal == 'notes') {
+									$va_group_buf[ $vn_c ]['notes'] = $vm_val;
 								}
 							}
 
@@ -3293,7 +3325,7 @@ class ca_data_importers extends BundlableLabelableBaseModelWithAttributes {
 				}
 			
 				// print_r($va_content_tree);
-// 			    die("done\n");
+			    //die("done\n");
 			
 				if (!sizeof($va_content_tree) && !str_replace("%", "", $vs_idno)) { continue; }
 	
@@ -3501,7 +3533,8 @@ class ca_data_importers extends BundlableLabelableBaseModelWithAttributes {
 					if ($vs_table_name == $vs_subject_table) {		
 						foreach($va_content as $vn_i => $va_element_data) {
 							foreach($va_element_data as $vs_element => $va_element_content) {	
-								$vn_locale_id = caGetOption('_locale', $va_element_content, $mapping_default_locale_id);
+								if(!is_array($va_element_content)) { continue; }
+								$vn_locale_id = caGetOption('_locale', $va_element_content ?? [], $mapping_default_locale_id);
 								
 								$o_log->logDebug(_t('Started insert of %1.%2 for idno %3 at %4 seconds [id=%3]', $vs_table_name, $vs_element, $vs_idno, $t->getTime(4), $t_subject->getPrimaryKey()));
 				
@@ -3534,6 +3567,10 @@ class ca_data_importers extends BundlableLabelableBaseModelWithAttributes {
 										$vs_item_error_policy = null;
 										$displayname_format = null;
 									}
+									
+									if(($mapped_locale = caGetOption(['locale', 'locale_id'], $va_element_content, null)) && ($mapped_locale_id = ca_locales::codeToID($mapped_locale))) {
+										$vn_locale_id = $mapped_locale_id;
+									} 
 								
 									$t_subject->clearErrors();
 									switch($vs_element) {
@@ -3550,7 +3587,7 @@ class ca_data_importers extends BundlableLabelableBaseModelWithAttributes {
 												if ($vb_skip_if_data_present && ($t_subject->getLabelCount(true, $vn_locale_id) > 0)) { continue(2); }
 												
 												$t_subject->replaceLabel(
-													$va_element_content, $vn_locale_id, isset($va_element_content['type_id']) ? $va_element_content['type_id'] : null, true, ['truncateLongLabels' => $vb_truncate_long_labels, 'displaynameFormat' => $displayname_format]
+													$va_element_content, $vn_locale_id, isset($va_element_content['type_id']) ? $va_element_content['type_id'] : null, true, ['truncateLongLabels' => $vb_truncate_long_labels, 'displaynameFormat' => $displayname_format, 'notes' => $va_element_content['notes'] ?? null]
 												);
 												if ($t_subject->numErrors() == 0) {
 													$vb_output_subject_preferred_label = true;
@@ -3558,7 +3595,7 @@ class ca_data_importers extends BundlableLabelableBaseModelWithAttributes {
 										
 												if ($vs_error = DataMigrationUtils::postError($t_subject, _t("[%1] Could not add preferred label to %2. Record was deleted because no preferred label could be applied: ", $vs_idno, $t_subject->tableName()), __CA_DATA_IMPORT_ERROR__, array('dontOutputLevel' => true, 'dontPrint' => true))) {
 													$this->logImportError($vs_error, array_merge($va_log_import_error_opts, ['bundle' => 'preferred_labels', 'notes' => null]));
-													$t_subject->delete(true, array('hard' => false));
+													$t_subject->delete(true, ['hard' => true]);
 											
 													if ($vs_import_error_policy == 'stop') {
 														$o_log->logAlert(_t('Import stopped due to import error policy %1', $vs_import_error_policy));
@@ -3581,7 +3618,7 @@ class ca_data_importers extends BundlableLabelableBaseModelWithAttributes {
 										case 'nonpreferred_labels':
 											if ($vb_skip_if_data_present && ($t_subject->getLabelCount(false, $vn_locale_id) > 0)) { continue(2); }
 											$t_subject->addLabel(
-												$va_element_content, $vn_locale_id, isset($va_element_content['type_id']) ? $va_element_content['type_id'] : null, false, ['truncateLongLabels' => $vb_truncate_long_labels, 'displaynameFormat' => $displayname_format]
+												$va_element_content, $vn_locale_id, isset($va_element_content['type_id']) ? $va_element_content['type_id'] : null, false, ['truncateLongLabels' => $vb_truncate_long_labels, 'displaynameFormat' => $displayname_format, 'notes' => $va_element_content['notes'] ?? null]
 											);
 										
 											if ($vs_error = DataMigrationUtils::postError($t_subject, _t("[%1] Could not add non-preferred label to %2:", $vs_idno, $t_subject->tableName()), __CA_DATA_IMPORT_ERROR__, array('dontOutputLevel' => true, 'dontPrint' => true))) {
@@ -3682,7 +3719,7 @@ class ca_data_importers extends BundlableLabelableBaseModelWithAttributes {
 													) && !$vb_force_add
 												)
 												||
-												$vb_force_replace
+												($vb_force_replace && !$va_elements_set_for_this_record[$vs_element])
 											) {
 												$t_subject->removeAttributes($vs_element, array('force' => true));
 											} 
@@ -3806,7 +3843,10 @@ class ca_data_importers extends BundlableLabelableBaseModelWithAttributes {
 
 								switch($vs_table_name) {
 									case 'ca_objects':
-										if ($vn_rel_id = DataMigrationUtils::getObjectID($vs_name, $va_element_data['_parent_id'], $va_element_data['_type'], $vn_locale_id, $va_data_for_rel_table, array('logReference' => $vs_idno, 'forceUpdate' => true, 'dontCreate' => $vb_dont_create, 'ignoreParent' => $vb_ignore_parent, 'ignoreType' => $vb_ignore_type, 'matchOn' => $va_match_on, 'log' => $o_log, 'transaction' => $o_trans, 'importEvent' => $o_event, 'importEventSource' => $vn_row, 'nonPreferredLabels' => $va_nonpreferred_labels))) {
+										if($va_element_data['_replace'] ?? false) {
+											$t_subject->removeRelationships('ca_objects', null, ['restrictToTypes' => $va_element_data['_restrictReplaceToTypes'] ?? null, 'restrictToRelationshipTypes' => $va_element_data['_restrictReplaceToRelationshipTypes'] ?? null]);
+										}
+										if (!isset($va_element_data['_replaceEmpty']) && ($vn_rel_id = DataMigrationUtils::getObjectID($vs_name, $va_element_data['_parent_id'], $va_element_data['_type'], $vn_locale_id, $va_data_for_rel_table, array('logReference' => $vs_idno, 'forceUpdate' => true, 'dontCreate' => $vb_dont_create, 'ignoreParent' => $vb_ignore_parent, 'ignoreType' => $vb_ignore_type, 'matchOn' => $va_match_on, 'log' => $o_log, 'transaction' => $o_trans, 'importEvent' => $o_event, 'importEventSource' => $vn_row, 'nonPreferredLabels' => $va_nonpreferred_labels)))) {
 
 											// kill it if no relationship type is set ... unless its objects_x_representations
 											// (from the representation side), where the rel type is optional
@@ -3842,7 +3882,7 @@ class ca_data_importers extends BundlableLabelableBaseModelWithAttributes {
 										} else {
 											$vs_idno_stub = isset($va_element_data['idno_stub']) ? $va_element_data['idno_stub'] : '';
 										}
-										if ($vn_rel_id = DataMigrationUtils::getObjectLotID($vs_idno_stub, $vs_name, $va_element_data['_type'], $vn_locale_id, $va_data_for_rel_table, array('logReference' => $vs_idno, 'forceUpdate' => true, 'dontCreate' => $vb_dont_create, 'ignoreParent' => $vb_ignore_parent, 'ignoreType' => $vb_ignore_type, 'matchOn' => $va_match_on, 'log' => $o_log, 'transaction' => $o_trans, 'importEvent' => $o_event, 'importEventSource' => $vn_row, 'nonPreferredLabels' => $va_nonpreferred_labels))) {
+										if (!isset($va_element_data['_replaceEmpty']) && ($vn_rel_id = DataMigrationUtils::getObjectLotID($vs_idno_stub, $vs_name, $va_element_data['_type'], $vn_locale_id, $va_data_for_rel_table, array('logReference' => $vs_idno, 'forceUpdate' => true, 'dontCreate' => $vb_dont_create, 'ignoreParent' => $vb_ignore_parent, 'ignoreType' => $vb_ignore_type, 'matchOn' => $va_match_on, 'log' => $o_log, 'transaction' => $o_trans, 'importEvent' => $o_event, 'importEventSource' => $vn_row, 'nonPreferredLabels' => $va_nonpreferred_labels)))) {
 											if (!($vs_rel_type = $va_element_data['_relationship_type']) && !(is_array($va_element_data['idno_stub']) && ($vs_rel_type = $va_element_data['idno_stub']['_relationship_type']))) { break; }
 											$orientation = $va_element_data['_relationship_orientation'] ?? 'LTOR';
 											
@@ -3860,7 +3900,10 @@ class ca_data_importers extends BundlableLabelableBaseModelWithAttributes {
 										}
 										break;
 									case 'ca_entities':
-										if ($vn_rel_id = DataMigrationUtils::getEntityID($va_element_data['preferred_labels'], $va_element_data['_type'], $vn_locale_id, $va_data_for_rel_table, array('displaynameFormat' => $va_element_data['_displaynameFormat'] ?? null, 'logReference' => $vs_idno, 'forceUpdate' => true, 'dontCreate' => $vb_dont_create, 'ignoreParent' => $vb_ignore_parent, 'ignoreType' => $vb_ignore_type, 'matchOn' => $va_match_on, 'log' => $o_log, 'transaction' => $o_trans, 'importEvent' => $o_event, 'importEventSource' => $vn_row, 'nonPreferredLabels' => $va_nonpreferred_labels, 'ignoreLabelFields' => $va_element_data['_ignoreLabelFields'] ?? null))) {
+										if($va_element_data['_replace'] ?? false) {
+											$t_subject->removeRelationships('ca_entities', null, ['restrictToTypes' => $va_element_data['_restrictReplaceToTypes'] ?? null, 'restrictToRelationshipTypes' => $va_element_data['_restrictReplaceToRelationshipTypes'] ?? null]);
+										}
+										if (!isset($va_element_data['_replaceEmpty']) && ($vn_rel_id = DataMigrationUtils::getEntityID($va_element_data['preferred_labels'], $va_element_data['_type'], $vn_locale_id, $va_data_for_rel_table, array('displaynameFormat' => $va_element_data['_displaynameFormat'] ?? null, 'logReference' => $vs_idno, 'forceUpdate' => true, 'dontCreate' => $vb_dont_create, 'ignoreParent' => $vb_ignore_parent, 'ignoreType' => $vb_ignore_type, 'matchOn' => $va_match_on, 'log' => $o_log, 'transaction' => $o_trans, 'importEvent' => $o_event, 'importEventSource' => $vn_row, 'nonPreferredLabels' => $va_nonpreferred_labels, 'ignoreLabelFields' => $va_element_data['_ignoreLabelFields'] ?? null)))) {
 											if (!($vs_rel_type = $va_element_data['_relationship_type']) && !(is_array($va_element_data['idno']) && ($vs_rel_type = $va_element_data['idno']['_relationship_type']))) { break; }
 											$orientation = $va_element_data['_relationship_orientation'] ?? 'LTOR';
 											
@@ -3878,7 +3921,10 @@ class ca_data_importers extends BundlableLabelableBaseModelWithAttributes {
 										}
 										break;
 									case 'ca_places':
-										if ($vn_rel_id = DataMigrationUtils::getPlaceID($vs_name, $va_element_data['_parent_id'], $va_element_data['_type'], $vn_locale_id, null, $va_data_for_rel_table, array('logReference' => $vs_idno, 'forceUpdate' => true, 'dontCreate' => $vb_dont_create, 'ignoreParent' => $vb_ignore_parent, 'ignoreType' => $vb_ignore_type, 'matchOn' => $va_match_on, 'log' => $o_log, 'transaction' => $o_trans, 'importEvent' => $o_event, 'importEventSource' => $vn_row, 'nonPreferredLabels' => $va_nonpreferred_labels))) {
+										if($va_element_data['_replace'] ?? false) {
+											$t_subject->removeRelationships('ca_places', null, ['restrictToTypes' => $va_element_data['_restrictReplaceToTypes'] ?? null, 'restrictToRelationshipTypes' => $va_element_data['_restrictReplaceToRelationshipTypes'] ?? null]);
+										}
+										if (!isset($va_element_data['_replaceEmpty']) && ($vn_rel_id = DataMigrationUtils::getPlaceID($vs_name, $va_element_data['_parent_id'], $va_element_data['_type'], $vn_locale_id, null, $va_data_for_rel_table, array('logReference' => $vs_idno, 'forceUpdate' => true, 'dontCreate' => $vb_dont_create, 'ignoreParent' => $vb_ignore_parent, 'ignoreType' => $vb_ignore_type, 'matchOn' => $va_match_on, 'log' => $o_log, 'transaction' => $o_trans, 'importEvent' => $o_event, 'importEventSource' => $vn_row, 'nonPreferredLabels' => $va_nonpreferred_labels)))) {
 											if (!($vs_rel_type = $va_element_data['_relationship_type']) && !(is_array($va_element_data['idno']) && ($vs_rel_type = $va_element_data['idno']['_relationship_type']))) { break; }
 											$orientation = $va_element_data['_relationship_orientation'] ?? 'LTOR';
 											
@@ -3896,7 +3942,10 @@ class ca_data_importers extends BundlableLabelableBaseModelWithAttributes {
 										}
 										break;
 									case 'ca_collections':
-										if ($vn_rel_id = DataMigrationUtils::getCollectionID($vs_name, $va_element_data['_type'], $vn_locale_id, $va_data_for_rel_table, array('logReference' => $vs_idno, 'forceUpdate' => true, 'dontCreate' => $vb_dont_create, 'ignoreParent' => $vb_ignore_parent, 'ignoreType' => $vb_ignore_type, 'matchOn' => $va_match_on, 'log' => $o_log, 'transaction' => $o_trans, 'importEvent' => $o_event, 'importEventSource' => $vn_row, 'nonPreferredLabels' => $va_nonpreferred_labels))) {
+										if($va_element_data['_replace'] ?? false) {
+											$t_subject->removeRelationships('ca_collections', null, ['restrictToTypes' => $va_element_data['_restrictReplaceToTypes'] ?? null, 'restrictToRelationshipTypes' => $va_element_data['_restrictReplaceToRelationshipTypes'] ?? null]);
+										}
+										if (!isset($va_element_data['_replaceEmpty']) && ($vn_rel_id = DataMigrationUtils::getCollectionID($vs_name, $va_element_data['_type'], $vn_locale_id, $va_data_for_rel_table, array('logReference' => $vs_idno, 'forceUpdate' => true, 'dontCreate' => $vb_dont_create, 'ignoreParent' => $vb_ignore_parent, 'ignoreType' => $vb_ignore_type, 'matchOn' => $va_match_on, 'log' => $o_log, 'transaction' => $o_trans, 'importEvent' => $o_event, 'importEventSource' => $vn_row, 'nonPreferredLabels' => $va_nonpreferred_labels)))) {
 											if (!($vs_rel_type = $va_element_data['_relationship_type']) && !(is_array($va_element_data['idno']) && ($vs_rel_type = $va_element_data['idno']['_relationship_type']))) { break; }
 											$orientation = $va_element_data['_relationship_orientation'] ?? 'LTOR';
 											
@@ -3914,7 +3963,10 @@ class ca_data_importers extends BundlableLabelableBaseModelWithAttributes {
 										}
 										break;
 									case 'ca_occurrences':
-										if ($vn_rel_id = DataMigrationUtils::getOccurrenceID($vs_name, $va_element_data['_parent_id'], $va_element_data['_type'], $vn_locale_id, $va_data_for_rel_table, array('logReference' => $vs_idno, 'forceUpdate' => true, 'dontCreate' => $vb_dont_create, 'ignoreParent' => $vb_ignore_parent, 'ignoreType' => $vb_ignore_type, 'matchOn' => $va_match_on, 'log' => $o_log, 'transaction' => $o_trans, 'importEvent' => $o_event, 'importEventSource' => $vn_row, 'nonPreferredLabels' => $va_nonpreferred_labels))) {
+										if($va_element_data['_replace'] ?? false) {
+											$t_subject->removeRelationships('ca_occurrences', null, ['restrictToTypes' => $va_element_data['_restrictReplaceToTypes'] ?? null, 'restrictToRelationshipTypes' => $va_element_data['_restrictReplaceToRelationshipTypes'] ?? null]);
+										}
+										if (!isset($va_element_data['_replaceEmpty']) && ($vn_rel_id = DataMigrationUtils::getOccurrenceID($vs_name, $va_element_data['_parent_id'], $va_element_data['_type'], $vn_locale_id, $va_data_for_rel_table, array('logReference' => $vs_idno, 'forceUpdate' => true, 'dontCreate' => $vb_dont_create, 'ignoreParent' => $vb_ignore_parent, 'ignoreType' => $vb_ignore_type, 'matchOn' => $va_match_on, 'log' => $o_log, 'transaction' => $o_trans, 'importEvent' => $o_event, 'importEventSource' => $vn_row, 'nonPreferredLabels' => $va_nonpreferred_labels)))) {
 											if (!($vs_rel_type = $va_element_data['_relationship_type']) && !(is_array($va_element_data['idno']) && ($vs_rel_type = $va_element_data['idno']['_relationship_type']))) { break; }
 											$orientation = $va_element_data['_relationship_orientation'] ?? 'LTOR';
 											
@@ -3932,7 +3984,10 @@ class ca_data_importers extends BundlableLabelableBaseModelWithAttributes {
 										}
 										break;
 									case 'ca_storage_locations':
-										if ($vn_rel_id = DataMigrationUtils::getStorageLocationID($vs_name, $va_element_data['_parent_id'], $va_element_data['_type'], $vn_locale_id, $va_data_for_rel_table, array('logReference' => $vs_idno, 'forceUpdate' => true, 'dontCreate' => $vb_dont_create, 'ignoreParent' => $vb_ignore_parent, 'ignoreType' => $vb_ignore_type, 'matchOn' => $va_match_on, 'log' => $o_log, 'transaction' => $o_trans, 'importEvent' => $o_event, 'importEventSource' => $vn_row, 'nonPreferredLabels' => $va_nonpreferred_labels))) {
+										if($va_element_data['_replace'] ?? false) {
+											$t_subject->removeRelationships('ca_storage_locations', null, ['restrictToTypes' => $va_element_data['_restrictReplaceToTypes'] ?? null, 'restrictToRelationshipTypes' => $va_element_data['_restrictReplaceToRelationshipTypes'] ?? null]);
+										}
+										if (!isset($va_element_data['_replaceEmpty']) && ($vn_rel_id = DataMigrationUtils::getStorageLocationID($vs_name, $va_element_data['_parent_id'], $va_element_data['_type'], $vn_locale_id, $va_data_for_rel_table, array('logReference' => $vs_idno, 'forceUpdate' => true, 'dontCreate' => $vb_dont_create, 'ignoreParent' => $vb_ignore_parent, 'ignoreType' => $vb_ignore_type, 'matchOn' => $va_match_on, 'log' => $o_log, 'transaction' => $o_trans, 'importEvent' => $o_event, 'importEventSource' => $vn_row, 'nonPreferredLabels' => $va_nonpreferred_labels)))) {
 											if (!($vs_rel_type = $va_element_data['_relationship_type']) && !(is_array($va_element_data['idno']) && ($vs_rel_type = $va_element_data['idno']['_relationship_type']))) { break; }
 											$orientation = $va_element_data['_relationship_orientation'] ?? 'LTOR';
 											
@@ -3950,10 +4005,14 @@ class ca_data_importers extends BundlableLabelableBaseModelWithAttributes {
 										}
 										break;
 									case 'ca_list_items':
+										if($va_element_data['_replace'] ?? false) {
+											$t_subject->removeRelationships('ca_list_items', null, ['restrictToTypes' => $va_element_data['_restrictReplaceToTypes'] ?? null, 'restrictToRelationshipTypes' => $va_element_data['_restrictReplaceToRelationshipTypes'] ?? null]);
+										}
+										
 										$va_data_for_rel_table['is_enabled'] = 1;
 										$va_data_for_rel_table['preferred_labels'] = $va_element_data['preferred_labels'];
 										
-										if ($vn_rel_id = DataMigrationUtils::getListItemID($va_element_data['_list'], $va_element_data['idno'] ? $va_element_data['idno'] : null, $va_element_data['_type'], $vn_locale_id, $va_data_for_rel_table, array('logReference' => $vs_idno, 'forceUpdate' => true, 'dontCreate' => $vb_dont_create, 'ignoreParent' => $vb_ignore_parent, 'ignoreType' => $vb_ignore_type, 'matchOn' => $va_match_on, 'log' => $o_log, 'transaction' => $o_trans, 'importEvent' => $o_event, 'importEventSource' => $vn_row, 'nonPreferredLabels' => $va_nonpreferred_labels))) {
+										if (!isset($va_element_data['_replaceEmpty']) && ($vn_rel_id = DataMigrationUtils::getListItemID($va_element_data['_list'], $va_element_data['idno'] ? $va_element_data['idno'] : null, $va_element_data['_type'], $vn_locale_id, $va_data_for_rel_table, array('logReference' => $vs_idno, 'forceUpdate' => true, 'dontCreate' => $vb_dont_create, 'ignoreParent' => $vb_ignore_parent, 'ignoreType' => $vb_ignore_type, 'matchOn' => $va_match_on, 'log' => $o_log, 'transaction' => $o_trans, 'importEvent' => $o_event, 'importEventSource' => $vn_row, 'nonPreferredLabels' => $va_nonpreferred_labels)))) {
 											if (!($vs_rel_type = $va_element_data['_relationship_type']) && !(is_array($va_element_data['idno']) && ($vs_rel_type = $va_element_data['idno']['_relationship_type']))) { break; }
 											$orientation = $va_element_data['_relationship_orientation'] ?? 'LTOR';
 											
@@ -3971,7 +4030,10 @@ class ca_data_importers extends BundlableLabelableBaseModelWithAttributes {
 										}
 										break;
 									case 'ca_object_representations':
-										if ($vn_rel_id = DataMigrationUtils::getObjectRepresentationID($vs_name, $va_element_data['_type'], $vn_locale_id, $va_data_for_rel_table, array('logReference' => $vs_idno, 'forceUpdate' => true, 'dontCreate' => $vb_dont_create, 'matchOn' => $va_match_on, 'log' => $o_log, 'transaction' => $o_trans, 'importEvent' => $o_event, 'importEventSource' => $vn_row, 'nonPreferredLabels' => $va_nonpreferred_labels, 'matchMediaFilesWithoutExtension' => true))) {
+										if($va_element_data['_replace'] ?? false) {
+											$t_subject->removeRelationships('ca_object_representations', null, ['restrictToTypes' => $va_element_data['_restrictReplaceToTypes'] ?? null, 'restrictToRelationshipTypes' => $va_element_data['_restrictReplaceToRelationshipTypes'] ?? null]);
+										}
+										if (!isset($va_element_data['_replaceEmpty']) && ($vn_rel_id = DataMigrationUtils::getObjectRepresentationID($vs_name, $va_element_data['_type'], $vn_locale_id, $va_data_for_rel_table, array('logReference' => $vs_idno, 'forceUpdate' => true, 'dontCreate' => $vb_dont_create, 'matchOn' => $va_match_on, 'log' => $o_log, 'transaction' => $o_trans, 'importEvent' => $o_event, 'importEventSource' => $vn_row, 'nonPreferredLabels' => $va_nonpreferred_labels, 'matchMediaFilesWithoutExtension' => true)))) {
 											$t_subject->linkRepresentation($vn_rel_id, $va_element_data['is_primary'] ?? null, ['type_id' => trim($va_element_data['_relationship_type'])]);
 										
 											if ($vs_error = DataMigrationUtils::postError($t_subject, _t("[%1] Could not add related object representation with:", $vs_idno), __CA_DATA_IMPORT_ERROR__, array('dontOutputLevel' => true, 'dontPrint' => true))) {
@@ -3986,7 +4048,10 @@ class ca_data_importers extends BundlableLabelableBaseModelWithAttributes {
 										}
 										break;
 									case 'ca_loans':
-										if ($vn_rel_id = DataMigrationUtils::getLoanID($vs_name, $va_element_data['_type'], $vn_locale_id, $va_data_for_rel_table, array('logReference' => $vs_idno, 'forceUpdate' => true, 'dontCreate' => $vb_dont_create, 'ignoreParent' => $vb_ignore_parent, 'ignoreType' => $vb_ignore_type, 'matchOn' => $va_match_on, 'log' => $o_log, 'transaction' => $o_trans, 'importEvent' => $o_event, 'importEventSource' => $vn_row, 'nonPreferredLabels' => $va_nonpreferred_labels))) {
+										if($va_element_data['_replace'] ?? false) {
+											$t_subject->removeRelationships('ca_loans', null, ['restrictToTypes' => $va_element_data['_restrictReplaceToTypes'] ?? null, 'restrictToRelationshipTypes' => $va_element_data['_restrictReplaceToRelationshipTypes'] ?? null]);
+										}
+										if (!isset($va_element_data['_replaceEmpty']) && ($vn_rel_id = DataMigrationUtils::getLoanID($vs_name, $va_element_data['_type'], $vn_locale_id, $va_data_for_rel_table, array('logReference' => $vs_idno, 'forceUpdate' => true, 'dontCreate' => $vb_dont_create, 'ignoreParent' => $vb_ignore_parent, 'ignoreType' => $vb_ignore_type, 'matchOn' => $va_match_on, 'log' => $o_log, 'transaction' => $o_trans, 'importEvent' => $o_event, 'importEventSource' => $vn_row, 'nonPreferredLabels' => $va_nonpreferred_labels)))) {
 											if (!($vs_rel_type = $va_element_data['_relationship_type']) && !(is_array($va_element_data['idno']) && ($vs_rel_type = $va_element_data['idno']['_relationship_type']))) { break; }
 											$orientation = $va_element_data['_relationship_orientation'] ?? 'LTOR';
 											
@@ -4004,7 +4069,10 @@ class ca_data_importers extends BundlableLabelableBaseModelWithAttributes {
 										}
 										break;
 									case 'ca_movements':
-										if ($vn_rel_id = DataMigrationUtils::getMovementID($vs_name, $va_element_data['_type'], $vn_locale_id, $va_data_for_rel_table, array('logReference' => $vs_idno, 'forceUpdate' => true, 'dontCreate' => $vb_dont_create, 'ignoreParent' => $vb_ignore_parent, 'ignoreType' => $vb_ignore_type, 'matchOn' => $va_match_on, 'log' => $o_log, 'transaction' => $o_trans, 'importEvent' => $o_event, 'importEventSource' => $vn_row, 'nonPreferredLabels' => $va_nonpreferred_labels))) {
+										if($va_element_data['_replace'] ?? false) {
+											$t_subject->removeRelationships('ca_movements', null, ['restrictToTypes' => $va_element_data['_restrictReplaceToTypes'] ?? null, 'restrictToRelationshipTypes' => $va_element_data['_restrictReplaceToRelationshipTypes'] ?? null]);
+										}
+										if (!isset($va_element_data['_replaceEmpty']) && ($vn_rel_id = DataMigrationUtils::getMovementID($vs_name, $va_element_data['_type'], $vn_locale_id, $va_data_for_rel_table, array('logReference' => $vs_idno, 'forceUpdate' => true, 'dontCreate' => $vb_dont_create, 'ignoreParent' => $vb_ignore_parent, 'ignoreType' => $vb_ignore_type, 'matchOn' => $va_match_on, 'log' => $o_log, 'transaction' => $o_trans, 'importEvent' => $o_event, 'importEventSource' => $vn_row, 'nonPreferredLabels' => $va_nonpreferred_labels)))) {
 											if (!($vs_rel_type = $va_element_data['_relationship_type']) && !(is_array($va_element_data['idno']) && ($vs_rel_type = $va_element_data['idno']['_relationship_type']))) { break; }
 											$orientation = $va_element_data['_relationship_orientation'] ?? 'LTOR';
 											
@@ -4076,6 +4144,26 @@ class ca_data_importers extends BundlableLabelableBaseModelWithAttributes {
 							
 							$stopped_on_error = true;
 							goto stop_on_error;
+						}
+					}
+				}
+				
+				// Does record have identifier with PARENT element? If so, we have update the idno to reflect whatever parent was set after insert()
+				if(method_exists($t_subject, 'getIDNoPlugInInstance') && ($idno_plugin = $t_subject->getIDNoPlugInInstance())) {
+					if(method_exists($idno_plugin, 'isParentFormat') && $idno_plugin->isParentFormat()) {
+						$elements = array_keys($idno_plugin->getElements());
+						$pn = array_shift($elements);
+						
+						$table = $t_subject->tableName();
+						$pv = $t_subject->get("{$table}.parent.{$vs_idno_fld}");
+						if(!strlen($pv) && ($table === 'ca_objects') && $o_config->get('ca_objects_x_collections_hierarchy_enabled') && is_array($rt = caGetObjectCollectionHierarchyRelationshipTypes())) {
+							$parent_colls = $t_subject->get('ca_collections.idno', ['restrictToRelationshipTypes' => $rt, 'returnAsArray' => true]);
+							if(is_array($parent_colls) && sizeof($parent_colls)) {
+								$pv = array_shift($parent_colls);
+								$idno_plugin->isChild(true, $pv);
+								$t_subject->setIdnoWithTemplate(preg_replace("!^%!i", '^PARENT^', $vs_idno));
+								$t_subject->update();
+							}
 						}
 					}
 				}
@@ -4153,7 +4241,7 @@ class ca_data_importers extends BundlableLabelableBaseModelWithAttributes {
 		$log = caGetOption('log', $options, null);
 		$trans = caGetOption('transaction', $options, null);
 		$log_reference = caGetOption('logReference', $options, null);
-		$config = Configuration::load();
+		$o_config = Configuration::load();
 		foreach($children as $child) {
 			$vals = $child; unset($vals['_table']); unset($vals['_type']); unset($vals['preferred_labels']); unset($vals['_children']);
 			
@@ -4163,10 +4251,15 @@ class ca_data_importers extends BundlableLabelableBaseModelWithAttributes {
 			$attrs = $vals; unset($attrs['_related_related']);
 			if ($parent_table == $child['_table']) {	// direct child to parent (both are same table)
 				$id = DataMigrationUtils::getIDFor($child['_table'], $child['preferred_labels'], $parent_id, $child['_type'], 1, $attrs, $options);
-			} elseif($config->get('ca_objects_x_collections_hierarchy_enabled') && ($parent_table == 'ca_collections') && ($child['_table'] == 'ca_objects')) {	// collection-object hierarchy
+			} elseif($o_config->get('ca_objects_x_collections_hierarchy_enabled') && ($parent_table == 'ca_collections') && ($child['_table'] == 'ca_objects')) {	// collection-object hierarchy
 				if (($id = DataMigrationUtils::getIDFor($child['_table'], $child['preferred_labels'], null, $child['_type'], 1, $attrs, $options)) && ($parent = Datamodel::getInstance($parent_table, true)) && $parent->load($parent_id)) {
 					if($trans) { $parent->setTransaction($trans); }
-					$parent->addRelationship('ca_objects', $id, $config->get('ca_objects_x_collections_hierarchy_relationship_type'));
+					$coll_rel_types = caGetObjectCollectionHierarchyRelationshipTypes();
+					if(!sizeof($coll_rel_types)) { 
+						if ($log) { $log->logInfo(_t('Could not create object-collection hierarchy child record relationship because no relationship type was configured')); }
+						continue;
+					}
+					$parent->addRelationship('ca_objects', $id, $coll_rel_types[0] ?? null);
 					
 					if($parent->numErrors() > 0) {
 						if ($log) { $log->logInfo(_t('Could not create object-collection hierarchy child record relationship: %1', join("; ", $parent->getErrors()))); }
@@ -4350,7 +4443,7 @@ class ca_data_importers extends BundlableLabelableBaseModelWithAttributes {
 	 */
 	public static function _extractIntrinsicValues($pa_values, $ps_table) {
 		$t_instance = Datamodel::getInstance($ps_table, true);
-		$va_form_fields = $t_instance->getFormFields();
+		$va_form_fields = $t_instance->getFormFields(true);
 		
 		$va_extracted_values = array();
 		foreach($va_form_fields as $vs_field => $va_field_info) {
@@ -4424,8 +4517,9 @@ class ca_data_importers extends BundlableLabelableBaseModelWithAttributes {
 			 && strlen( trim( $mapping_items[$item_id]['settings']['skipIfExpression'] ) )
 		) {
 			try {
+				$exp_row = self::_rowDataForExpression($mapping_items[$item_id]['settings']['skipIfExpression'], is_array($use_raw) ? $use_raw : $row_with_replacements, $o_reader);
 				if ($vm_ret = ExpressionParser::evaluate( $mapping_items[$item_id]['settings']['skipIfExpression'],
-					is_array($use_raw) ? $use_raw : $row_with_replacements )
+					$exp_row )
 				) {
 					return false;
 				}
@@ -4766,12 +4860,24 @@ class ca_data_importers extends BundlableLabelableBaseModelWithAttributes {
 	/**
 	 *
 	 */
+	private static function _rowDataForExpression(string $expression, array $row, $reader) {
+		$tags = caGetTemplateTags($expression);
+		foreach($tags as $t) {
+			if(!isset($row[$t])) {
+				$row[$t] = $reader->get($t);
+			}
+		}
+		return $row;
+	}
+	# ------------------------------------------------------
+	/**
+	 *
+	 */
 	private function _processDelimitersForRow(string $source, array $item, array $row, int $index) {
 		if(!($delimiters = $item['settings']['delimiter'] ?? null)) { return $row; }
 		if(!$delimiters) { return $row; }
 		if(!is_array($delimiters)) { $delimiters = [$delimiters]; }
-		
-		$values = preg_split('!('.join('|', array_map(function($v) { return preg_quote($v, '!'); }, $delimiters)).')!', $row[$source] ?? null);
+		$values = preg_split('!('.join('|', array_map(function($v) { return preg_quote($v, '!'); }, $delimiters)).')!', is_array($row[$source] ?? null) ? join($delimiters[0] ?? ';', $row[$source]) : $row[$source] ?? null);
 		
 		$row[$source] = $values[$index] ?? null;
 		

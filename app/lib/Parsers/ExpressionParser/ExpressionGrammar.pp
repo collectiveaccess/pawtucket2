@@ -6,7 +6,7 @@
 // ----------------------------------------------------------------------
 //
 // Software by Whirl-i-Gig (http://www.whirl-i-gig.com)
-// Copyright 2015-2023 Whirl-i-Gig
+// Copyright 2015-2025 Whirl-i-Gig
 //
 // For more information visit http://www.CollectiveAccess.org
 //
@@ -54,8 +54,8 @@
 %token  comma     ,
 
 // Literals
-%token  number    (0|[1-9]\d*)(\.\d+)?([eE][\+\-]?\d+)?
-%token  string    \"[^"]*\"
+%token  number    ([\-]{0,1})(0|[1-9]\d*)(\.\d+)?([eE][\+\-]?\d+)?
+%token  string    (?<!\\)\"((?<=\\)\"|[^"])*(?<!\\)\"
 %token  string_single_quote    \'[^']*\'
 
 // Math
@@ -64,6 +64,7 @@
 %token  times     \*|×
 // @todo figure out a way to make / work for both /regexes/ and divisions
 %token  div       ÷
+%token  mod       %
 
 // Regular expressions
 %token  regex     (?<![\\])/.+?(?<![\\])/[a-z]*
@@ -88,7 +89,7 @@
 %token false false|FALSE
 
 // Variables
-%token  variable  \^(ca_[A-Za-z]+[A-Za-z0-9_\-\.]+[A-Za-z0-9]{1}[\&\%]{1}[^ <]+|[0-9]+(?=[.,;])|[A-Za-z0-9_\.:\/]+[%]{1}[^\w\^\t\r\n\"\'<>\(\)\{\}\/]*|[A-Za-z0-9_\.\/]+[:]{1}[A-Za-z0-9_\.\/\[\]\@\'\"=:]+\]|[A-Za-z0-9_\.\/]+[:]{1}[A-Za-z0-9_\.\/\[\]\@\'\"=:]+|[A-Za-z0-9_\.\/]+[~]{1}[A-Za-z0-9]+[:]{1}[A-Za-z0-9_\.\/]+|[A-Za-z0-9_\.\/]+)
+%token  variable  \^(ca_[A-Za-z]+[A-Za-z0-9_\-\.]+[A-Za-z0-9]{1}[\&\%]{1}[^ <\)]+|[0-9]+(?=[.,;])|[A-Za-z0-9_\.:\/]+[%]{1}[^\w\^\t\r\n\"\'<>\(\)\{\}\/]*|[A-Za-z0-9_\.\/]+[:]{1}[A-Za-z0-9_\.\/\[\]\@\'\"=:]+\]|[A-Za-z0-9_\.\/]+[:]{1}[A-Za-z0-9_\.\/\[\]\@\'\"=:]+|[A-Za-z0-9_\.\/]+[~]{1}[A-Za-z0-9]+[:]{1}[A-Za-z0-9_\.\/]+|[A-Za-z0-9_\.\/]+)
 
 %token  id        \w+
 
@@ -166,7 +167,10 @@ secondary:
     ternary() ( ::times:: #multiplication scalar() )?
 
 ternary:
-    term() ( ::div:: #division scalar() )?
+    quartarnary() ( ::div:: #division scalar() )?
+    
+quartarnary:
+    term() ( ::mod:: #modulus scalar() )?
 
 
 term:
@@ -174,6 +178,7 @@ term:
   | number()
   | ( ::minus:: #negative | ::plus:: ) term()
   | function()
+  | <variable>
 
 number:
     <number>

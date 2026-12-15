@@ -114,6 +114,7 @@ a:hover{
 }
 .btn-default{
 	background-color: #7f4539;
+	color:#FFF !important;
 }
 .btn-default:hover, .btn-default:focus, .btn-default:active, .btn-default.active, .open .dropdown-toggle.btn-default {
 	background-color:#333333;
@@ -588,6 +589,7 @@ a.facetApply, button.facetApplySlider {
 .institutionMore {
 	display:none;
 }
+/*
 .institutionUnit{
 	padding-left:10px;
 }
@@ -599,6 +601,15 @@ a.facetApply, button.facetApplySlider {
     text-indent:-11px;
     display:inline-block;
 }
+*/
+.institutionUnit a.institutionLink {
+	text-decoration:none;
+	font-size:15px;
+	font-weight:bold;
+}
+.institutionList{
+	padding-top:30px;
+}
 .institutionList hr{
 	margin-top:15px;
 	margin-bottom:15px;
@@ -608,13 +619,21 @@ a.facetApply, button.facetApplySlider {
 .bResultListSimpleResult{
 	padding:0px 30px 30px 30px;
 }
+.miscImageList{
+	margin:0px 50px 50px 50px;
+	text-align:center;
+}
 /* Ornaments Intro */
+.ornamentsGrid a{
+	text-decoration:none !important;
+}
 .ornamentsCatItem{
     padding: 35px 0px 0px 0px;
 	text-align:center;
 	box-shadow:0px 0px 5px rgba(0, 0, 0, 0.35);
 	height:85px;
 	overflow:hidden;
+	text-decoration:none !important;
 }
 a .ornamentsCatItem{	
 	color: #7f4539;
@@ -623,8 +642,7 @@ a .ornamentsCatItem{
     font-weight:bold;
     margin-bottom:20px;
 	text-align:center;
-	text-decoration:none;
-	text-transform:capitalize;
+	text-decoration:none !important;
 }
 a .ornamentsCatItem:hover{
 	box-shadow:0px 0px 5px rgba(0, 0, 0, 0.6);
@@ -635,6 +653,7 @@ a .ornamentsCatItem:hover{
 	width:100% !important;
 	margin-top:5px;
 	border: 1px solid #828282;
+	height: 22px !important;
 }
 .advancedSearch .field {
 	height:45px;
@@ -1065,8 +1084,28 @@ div.caMediaOverlayControls {
 		padding-right:0px;
 	}						
 }
-
-
+.listingSubHeading {
+	margin-bottom: 10px;
+	margin-top: 25px;
+	line-height: 1.3em;
+	font-weight: bold;
+	font-size: 20px;
+	color: #7f4539;
+	font-family: 'Lusitana', serif;
+}
+.listingSubHeading img{
+	width: 30px;
+	height: 100%;
+	margin-top: -10px;
+}
+.listingColHeading {
+  margin-bottom: 5px;
+  line-height: 1.3em;
+  font-weight: bold;
+  font-size: 18px;
+  color: #7f4539;
+  font-family: 'Lusitana', serif;
+}
 .tl-timeline a {
 	color: #7f4539 !important;
 }
@@ -1089,6 +1128,34 @@ a.readmore-js-toggle{
 	display: block;
 	position: relative;
 }
+.listing-content.printersBooksellersList, .listing-content.womenPrintersBooksellersList, .listing-content.outsideSpainList{
+	padding-right:0px;
+}
+.listing-content.printersBooksellersList a.readmore-js-toggle, .listing-content.womenPrintersBooksellersList a.readmore-js-toggle, .listing-content.outsideSpainList a.readmore-js-toggle{
+	top: 0px;
+	padding-top:10px;
+}
+/* authorship */
+.authorshipTab.btn-default{
+	margin-left:5px;
+	margin-right:5px;
+	font-family: 'Lusitana', serif;
+}
+.authorshipTab.btn-default.currentAuthorshipTab{
+	background-color:#EDEDED;
+	color:#7f4539 !important;
+}
+.authorshipTab.btn-default{
+	font-size:12px;
+	text-wrap: nowrap;
+	margin-top:5px;
+	display:inline-block;
+}
+@media (min-width:1515px){
+	.authorshipTab.btn-default{
+		font-size:15px;
+	}
+}
 #glossaryBodyIntro a.readmore-js-toggle{
 	top:0px;
 	margin-top:15px;
@@ -1103,6 +1170,17 @@ a.readmore-js-toggle{
     color: #7f4539;
     font-family: 'Lusitana', serif;
 }
+#distribution .distributionIntro {
+    margin-bottom: 25px;
+    line-height: 1.5em;
+    font-size: 20px;
+    color: #7f4539;
+    font-family: 'Lusitana', serif;
+}
+#distribution img{
+	width:100%;
+	height:auto;
+}
 .close{
 	position: absolute;
 	top: 5px;
@@ -1113,4 +1191,11 @@ a.readmore-js-toggle{
 }
 .close a{
 	color: red !important;
-{
+}
+
+.banDescription{
+	line-height:1.3em;
+}
+#banContinueButton{
+	color:#FFF !important;
+}

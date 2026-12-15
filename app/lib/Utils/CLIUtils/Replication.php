@@ -7,7 +7,7 @@
  * ----------------------------------------------------------------------
  *
  * Software by Whirl-i-Gig (http://www.whirl-i-gig.com)
- * Copyright 2023 Whirl-i-Gig
+ * Copyright 2023-2026 Whirl-i-Gig
  *
  * For more information visit http://www.CollectiveAccess.org
  *
@@ -37,16 +37,33 @@ trait CLIUtilsReplication {
 	 */
 	public static function replicate_data($po_opts=null) {
 		require_once(__CA_LIB_DIR__.'/Sync/Replicator.php');
+		
+		$source = $po_opts->getOption('source');
+		$processes = (int)$po_opts->getOption('processes');
+		$multiple = (bool)$po_opts->getOption('multiple');
 
 		$o_replicator = new Replicator();
-		$o_replicator->replicate();
+		
+		$options = [];
+		if($multiple) { $options['multiple'] = true; }
+		if($source) { $options['source'] = $source; }
+		if($processes > 1) {
+			$options['processes'] = $processes; 
+			$o_replicator->replicateMultiple($options);
+		} else {
+			$o_replicator->replicate($options);
+		}
 	}
 	# -------------------------------------------------------
 	/**
 	 *
 	 */
 	public static function replicate_dataParamList() {
-		return array();
+		return [
+			"source|s=s" => _t('Source system'),
+			"processes|b=s" => _t('Run replication using multiple processes. Value is the maximum number of processes to run simultaneously.'),
+			"multiple|m=s" => _t('Allow multiple replication processes to run'),
+		];
 	}
 	# -------------------------------------------------------
 	/**
@@ -89,7 +106,7 @@ trait CLIUtilsReplication {
 		$system_info = $g_systems[$source];
 		
 		// create entity record
-		$o_replication_config = Configuration::load(__CA_CONF_DIR__."/replication.conf");
+		$o_replication_config = Configuration::load('replication.conf');
 		if(!($entity_type = $o_replication_config->get('consortium_member_entity_type')) || !($entity_type_id = caGetListItemID('entity_types', $entity_type))) {
 			print "Invalid entity type {$entity_type}\n";
 			exit;
@@ -162,6 +179,30 @@ trait CLIUtilsReplication {
 			}
 		}
 		
+		// create set_source
+		$t_list = new ca_lists(['list_code' => 'set_sources']);
+		if(!$t_list->isLoaded()) { 
+			print "No list for set sources is defined\n";
+		} else {
+			if(ca_list_items::findAsInstance(['idno' => $system_info['app_name'], 'list_id' => $t_list->getPrimaryKey()])) {
+				print "Found existing set source\n";
+			} else {
+				$t_item = new ca_list_items();
+				$t_item->set([
+					'idno' => $system_info['app_name'],
+					'type_id' => 'concept',
+					'list_id' => $t_list->getPrimaryKey(),
+					'access' => 1
+				]);
+				if(!$t_item->insert()) {
+					print "Could not create set source entry : ".join("; ", $t_list->getErrors())."\n";
+				}
+				if(!$t_item->addLabel(['name_singular' => $system_info['app_name_display'], 'name_plural' => $system_info['app_name_display']], ca_locales::getDefaultCataloguingLocaleID(), 0, true)) {
+					print "Could not create label for set source entry : ".join("; ", $t_list->getErrors())."\n";
+				}
+			}
+		}
+		
 		// 
 		print "Set up entries for {$system_info['app_name']}\n";
 	}
@@ -186,7 +227,7 @@ trait CLIUtilsReplication {
 	 *
 	 */
 	public static function create_records_for_consortium_sourceShortHelp() {
-		return _t("Force replication of last change to specific record");
+		return _t("Create records for consortium source.");
 	}
 	# -------------------------------------------------------
 	/**
@@ -384,7 +425,7 @@ trait CLIUtilsReplication {
 	 *
 	 */
 	public static function align_guids_for_consortium_sourceShortHelp() {
-		return _t("Force replication of last change to specific record");
+		return _t("Align guids for consortium source");
 	}
 	# -------------------------------------------------------
 	/**
@@ -518,7 +559,7 @@ trait CLIUtilsReplication {
 	 *
 	 */
 	public static function sync_public_for_sourceShortHelp() {
-		return _t("Force replication of last change to specific record");
+		return _t("Sync public for source");
 	}
 	# -------------------------------------------------------
 	/**
@@ -631,7 +672,7 @@ trait CLIUtilsReplication {
 	 *
 	 */
 	public static function copy_data_for_public_for_sourceShortHelp() {
-		return _t("Force replication of last change to specific record");
+		return _t("Copy data for public for source");
 	}
 	# -------------------------------------------------------
 	/**

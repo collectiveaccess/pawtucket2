@@ -7,7 +7,7 @@
  * ----------------------------------------------------------------------
  *
  * Software by Whirl-i-Gig (http://www.whirl-i-gig.com)
- * Copyright 2023 Whirl-i-Gig
+ * Copyright 2023-2026 Whirl-i-Gig
  *
  * For more information visit http://www.CollectiveAccess.org
  *
@@ -70,7 +70,7 @@ class WLPlugTaskQueueHandlerdataExport Extends WLPlug Implements IWLPlugTaskQueu
 	public function getParametersForDisplay($rec) {
 		$parameters = caUnserializeForDatabase($rec["parameters"]);
 		$params = [];
-		$config = Configuration::load(__CA_CONF_DIR__.'/find_navigation.conf');
+		$config = Configuration::load('find_navigation.conf');
 		$find_types = $config->getAssoc('find_types_for_display');
 		$is_summary = ($parameters["mode"] ?? null) === 'SUMMARY';
 		$is_set = ($parameters["mode"] ?? null) === 'SETS';
@@ -90,6 +90,14 @@ class WLPlugTaskQueueHandlerdataExport Extends WLPlug Implements IWLPlugTaskQueu
 			'label' => _t('Output format'),
 			'value' => $parameters['format'] ?? _t('Unknown')
 		);
+		
+		if($parameters['display_id'] ?? null) { 
+			$t_display = new ca_bundle_displays($parameters['display_id']);
+			$params['display'] = array(
+				'label' => _t('Display'),
+				'value' => $t_display->isLoaded() ? $t_display->get('ca_bundle_displays.preferred_labels') : _t('Unknown')
+			);
+		}
 		
 		$params['contentType'] = array(
 			'label' => _t('Content'),
@@ -151,7 +159,7 @@ class WLPlugTaskQueueHandlerdataExport Extends WLPlug Implements IWLPlugTaskQueu
 			return false;
 		}
 		if(!($result = caMakeSearchResult($parameters['table'], $parameters['results'], ['sort' => $parameters['sort'], 'sortDirection' => $parameters['sortDirection']]))) {
-			$logger->logError(_t("[TaskQueue::dataExport::process] Invalid table or id. Table was '%1''", $parameters['table'])); 
+			$logger->logError(_t("[TaskQueue::dataExport::process] Invalid table or id. Table was '%1'", $parameters['table'])); 
 			$this->error->setError(551, _t("Invalid table or id. Table was '%1'", $parameters['table']),"dataExport->process()");
 			return false;
 		}
@@ -166,7 +174,8 @@ class WLPlugTaskQueueHandlerdataExport Extends WLPlug Implements IWLPlugTaskQueu
 		try {
 			switch($mode = $parameters['mode']) {
 				case 'EXPORT':
-					$res = caExportResult($req, $result, $parameters['request']['export_format'], _t('Data_Export'), ['output' => 'FILE', 'checkAccess' => $parameters['request']['checkAccess'] ?? null]);
+					$t_display = ($display_id = $parameters['display_id'] ?? null) ? new ca_bundle_displays($display_id) : null;
+					$res = caExportResult($req, $result, $parameters['request']['export_format'], _t('Data_Export'), ['printTemplateType' => 'results', 'output' => 'FILE', 'display' => $t_display, 'checkAccess' => $parameters['request']['checkAccess'] ?? null]);
 					if(is_array($res)) {
 						caSendMessageUsingView($req, $user->get('email'), __CA_ADMIN_EMAIL__, _t('[%1] Data export for %2', __CA_APP_DISPLAY_NAME__, strip_tags($parameters['searchExpressionForDisplay'])), 'data_export_result.tpl', $parameters, null, null, ['attachments' => [
 							[
@@ -217,7 +226,7 @@ class WLPlugTaskQueueHandlerdataExport Extends WLPlug Implements IWLPlugTaskQueu
 					}
 					break;
 				case 'SETS':
-					$res = caExportResult($req, $result, $parameters['request']['export_format'], _t('Set_Export'), ['output' => 'FILE', 'checkAccess' => $parameters['request']['checkAccess'] ?? null]);
+					$res = caExportResult($req, $result, $parameters['request']['export_format'], _t('Set_Export'), ['printTemplateType' => 'sets', 'set' => new ca_sets($parameters['set_id'] ?? null), 'output' => 'FILE', 'checkAccess' => $parameters['request']['checkAccess'] ?? null]);
 					if(is_array($res)) {
 						caSendMessageUsingView($req, $user->get('email'), __CA_ADMIN_EMAIL__, _t('[%1] Set export for %2', __CA_APP_DISPLAY_NAME__, strip_tags($parameters['searchExpressionForDisplay'])), 'set_export_result.tpl', $parameters, null, null, ['attachments' => [
 							[

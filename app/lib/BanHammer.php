@@ -7,7 +7,7 @@
  * ----------------------------------------------------------------------
  *
  * Software by Whirl-i-Gig (http://www.whirl-i-gig.com)
- * Copyright 2019-2024 Whirl-i-Gig
+ * Copyright 2019-2026 Whirl-i-Gig
  *
  * For more information visit http://www.CollectiveAccess.org
  *
@@ -42,7 +42,7 @@ class BanHammer {
 	 *
 	 */
 	static public function init() {
-		if(!self::$config) { self::$config = Configuration::load(__CA_CONF_DIR__.'/ban_hammer.conf'); }
+		if(!self::$config) { self::$config = Configuration::load('ban_hammer.conf'); }
 		return true;
 	}
 	# ------------------------------------------------------
@@ -78,15 +78,44 @@ class BanHammer {
 	 */
 	static public function verdict($request, $options=null) {
 		self::init();
+		
+		$module = $request ? $request->getModulePath() : null;
+		$controller = $request ? $request->getController() : null;
+		$action = $request ? $request->getAction() : null;
+		
+		$exclude = BanHammer::$config->get('exclude');
+		$k = ($module ? "{$module}/" : "").$controller;
+		
+		if(is_array($exclude) && isset($exclude[$k])) {
+			if(
+				(is_array($exclude[$k]) && in_array($action, $exclude[$k]))
+				||
+				($exclude[$k] == '*')
+				||
+				($exclude[$k] == $action)
+			) {
+				return true;
+			}
+		}
+		
 		if($request && $request->isLoggedIn()) { return true; }
 		if (!self::$config->get('enabled')) { return true; }
+		$bypass_params = self::$config->getAssoc('bypass_parameters');
+		if(is_array($bypass_params) && sizeof($bypass_params)) {
+			foreach($bypass_params as $p => $v) {
+				if(!is_array($v)) { $v = [$v]; };
+				$v = array_filter($v, 'strlen');
+				if(in_array($request->getParameter($p, pString), $v, true)) {
+					ca_ip_whitelist::whitelist($request, self::$config->get('bypass_parameters_whitelist_ttl') ?? 3600);
+					return true;
+				}
+			}
+		}
 		if (ca_ip_whitelist::isWhitelisted($options)) { return true; }
-		if (ca_ip_bans::isBanned($request)) { return false; }
+		if (ca_ip_bans::isBanned($request) !== false) { return false; }
 		
 		$use_plugin = caGetOption('usePlugin', $options, null);
 		
-		$module = $request->getModulePath();
-		$controller = $request->getController();
 		if ((strtolower($module) === 'system') && (strtolower($controller) === 'error')) { return true; }
 		if (($module === '') && (strtolower($controller) === 'media')) { return true; }
 		if ($request->isAjax()) { return true; }
@@ -111,7 +140,7 @@ class BanHammer {
 			
 			if ($prob >= $threshold) { 
 				if ($classname::shouldBanIP()) {
-					ca_ip_bans::ban($request, $classname::banTTL(), $p);	
+					ca_ip_bans::ban($request, ($prob > 1) ? null : $classname::banTTL(), $p, $classname::getDetails());	
 				}
 				return false; 
 			}
@@ -127,7 +156,7 @@ class BanHammer {
 		
 		if (($mode == 'average') && (((float)$non_zero_acc/(float)$non_zero_count) >= $threshold)) { 
 			if ($should_ban_ip) {
-				ca_ip_bans::ban($request, $max_ttl, join(';', $non_zero_plugins));
+				ca_ip_bans::ban($request, $max_ttl, join(';', $non_zero_plugins), $classname::getDetails());
 			}
 			return false; 
 		}

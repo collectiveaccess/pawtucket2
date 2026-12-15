@@ -7,7 +7,7 @@
  * ----------------------------------------------------------------------
  *
  * Software by Whirl-i-Gig (http://www.whirl-i-gig.com)
- * Copyright 2015-2024 Whirl-i-Gig
+ * Copyright 2015-2026 Whirl-i-Gig
  *
  * For more information visit http://www.CollectiveAccess.org
  *
@@ -66,6 +66,9 @@ final class GarbageCollection {
 			PersistentCache::clean(time() - 86400, 'SessionVars');
 			PersistentCache::clean(time() - 86400, 'SessionIDToServiceAuthTokens');
 			PersistentCache::clean(time() - 86400, 'ServiceAuthTokensToSessionID');
+
+			// Purge login rate limiting counters that haven't been updated for at least a day
+			PersistentCache::clean(time() - 86400, 'LoginRateLimit');
 		}
 	}
 	# -------------------------------------------------------
@@ -79,7 +82,7 @@ final class GarbageCollection {
 	private static function removeStaleDiskCacheItems(array $options=null) {
 		if(__CA_CACHE_BACKEND__ != 'file') { return false; } // the other backends *should* honor the TTL we pass
 
-		$vs_cache_base_dir = (defined('__CA_CACHE_FILEPATH__') ? __CA_CACHE_FILEPATH__ : __CA_APP_DIR__.DIRECTORY_SEPARATOR.'tmp');
+		$vs_cache_base_dir = (defined('__CA_CACHE_FILEPATH__') ? __CA_CACHE_FILEPATH__ : __CA_TEMP_DIR__);
 		$vs_cache_dir = $vs_cache_base_dir.DIRECTORY_SEPARATOR.__CA_APP_NAME__.'Cache';
 
 		$va_list = caGetDirectoryContentsAsList($vs_cache_dir, true, false, false, false, ['limit' => caGetOption('limit', $options, 1000)]);	// max 1000 files to check 

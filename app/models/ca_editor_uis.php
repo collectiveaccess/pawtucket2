@@ -7,7 +7,7 @@
  * ----------------------------------------------------------------------
  *
  * Software by Whirl-i-Gig (http://www.whirl-i-gig.com)
- * Copyright 2008-2024 Whirl-i-Gig
+ * Copyright 2008-2026 Whirl-i-Gig
  *
  * For more information visit http://www.CollectiveAccess.org
  *
@@ -117,6 +117,13 @@ BaseModel::$s_ca_models_definitions['ca_editor_uis'] = array(
 				'DEFAULT' => '',
 				"MEDIA_PROCESSING_SETTING" => 'ca_icons',
 				'LABEL' => _t('Icon'), 'DESCRIPTION' => _t('Optional icon to identify the editor UI with')
+		),
+		'settings' => array(
+				'FIELD_TYPE' => FT_VARS, 'DISPLAY_TYPE' => DT_OMIT, 
+				'DISPLAY_WIDTH' => 88, 'DISPLAY_HEIGHT' => 15,
+				'IS_NULL' => false, 
+				'DEFAULT' => '',
+				'LABEL' => _t('Settings'), 'DESCRIPTION' => _t('Settings')
 		)
  	)
 );
@@ -438,7 +445,8 @@ class ca_editor_uis extends BundlableLabelableBaseModelWithAttributes {
 				$va_params[] = array_keys($va_groups);
 			}
 			
-			$va_roles = $t_user->getUserRoles();
+			$va_roles = array_merge(array_keys($t_user->getUserRoles()), array_keys($t_user->getGroupRoles()));
+			$role_limit_sql = null;
 			if (is_array($va_roles) && sizeof($va_roles)) {
 				$vs_access_sql .= " OR (ceus.screen_id IN 
 					(
@@ -448,7 +456,14 @@ class ca_editor_uis extends BundlableLabelableBaseModelWithAttributes {
 							role_id IN (?) AND (access > 0)
 					)
 				)";
-				$va_params[] = array_keys($va_roles);
+				$va_params[] = $va_roles;
+				
+				$role_limit_sql = "
+					AND
+					ceus.screen_id NOT IN (
+						SELECT screen_id FROM ca_editor_ui_screens_x_roles WHERE role_id IN (?)
+					)";
+				$va_params[] = $va_roles;
 			}
 			$vs_access_sql .= "
 				OR (
@@ -459,10 +474,7 @@ class ca_editor_uis extends BundlableLabelableBaseModelWithAttributes {
 					ceus.screen_id NOT IN (
 						SELECT screen_id FROM ca_editor_ui_screens_x_user_groups
 					)
-					AND
-					ceus.screen_id NOT IN (
-						SELECT screen_id FROM ca_editor_ui_screens_x_roles
-					)
+					{$role_limit_sql}
 				)
 			)";
 			$va_wheres[] = $vs_access_sql;
@@ -577,12 +589,13 @@ class ca_editor_uis extends BundlableLabelableBaseModelWithAttributes {
 			
 			// Check for role access
 			
-			if ((is_array($va_roles = $t_user->getUserRoles())) && sizeof($va_roles)) {
+			$va_roles = array_merge(array_keys($t_user->getUserRoles()), array_keys($t_user->getGroupRoles()));
+			if (is_array($va_roles) && sizeof($va_roles)) {
 				$qr_roles = $t_user->getDb()->query("
 					SELECT ui_id, role_id, access 
 					FROM ca_editor_uis_x_roles
 					WHERE
-						role_id IN (?) AND ui_id = ?", array(array_keys($va_roles), $vn_ui_id));
+						role_id IN (?) AND ui_id = ?", [$va_roles, $vn_ui_id]);
 						
 				if ($qr_roles->nextRow()) {
 					return (int)$qr_roles->get('access');
@@ -648,17 +661,21 @@ class ca_editor_uis extends BundlableLabelableBaseModelWithAttributes {
 			}		
 			
 			// Check for role access
-			
-			if ((is_array($va_roles = $t_user->getUserRoles())) && sizeof($va_roles)) {
+			$va_roles = array_merge(array_keys($t_user->getUserRoles()), array_keys($t_user->getGroupRoles()));
+			if (is_array($va_roles) && sizeof($va_roles)) {
 				$qr_roles = $t_user->getDb()->query("
 					SELECT screen_id, role_id, access 
 					FROM ca_editor_ui_screens_x_roles
 					WHERE
-						role_id IN (?) AND screen_id = ?", array(array_keys($va_roles), $vn_screen_id));
+						role_id IN (?) AND screen_id = ?", array($va_roles, $vn_screen_id));
 						
-				while ($qr_roles->nextRow()) {
-					$uacc = (int)$qr_roles->get('access');
-					if(($uacc > $acc) || is_null($acc)) { $acc = $uacc; }
+				if($qr_roles->numRows() > 0) {
+					while ($qr_roles->nextRow()) {
+						$uacc = (int)$qr_roles->get('access');
+						if(($uacc > $acc) || is_null($acc)) { $acc = $uacc; }
+					}
+				} else {
+					$acc = __CA_BUNDLE_ACCESS_EDIT__;
 				}
 			}	
 			if(!is_null($acc)) { return $acc; }	
@@ -757,7 +774,7 @@ class ca_editor_uis extends BundlableLabelableBaseModelWithAttributes {
 		
 		$va_bundles = [];
 		$qr_res = $o_db->query("
-			SELECT *
+			SELECT ceus.parent_id, ceus.ui_id, ceus.idno, ceus.color, ceus.icon, ceuibp.*
 			FROM ca_editor_ui_bundle_placements ceuibp
 			INNER JOIN ca_editor_ui_screens AS ceus ON ceus.screen_id = ceuibp.screen_id
 			WHERE
@@ -797,6 +814,27 @@ class ca_editor_uis extends BundlableLabelableBaseModelWithAttributes {
 	}
 	# ----------------------------------------
 	/**
+	 * Return all placements on all screens in the current UI
+	 *
+	 * @param mixed $type_id
+	 * @param array $options
+	 *
+	 * return array
+	 */
+	public function getPlacements(mixed $type_id=null, ?array $options=null) : ?array {
+		$screens = $this->getScreens($type_id, $options);
+		if(is_array($screens)) { 
+			$placements = [];
+			foreach($screens as $screen_id => $sinfo) {
+				$bv = $this->getScreenBundlePlacements($sinfo['screen_id'], $type_id, $options);
+				$placements = array_merge($placements, $bv);
+			}
+			return $placements;
+		}
+		return null;
+	}
+	# ----------------------------------------
+	/**
 	 * Returns screen name for the first screen in the currently loaded UI 
 	 * that contains the bundle named by $ps_bundle_name
 	 *
@@ -825,6 +863,39 @@ class ca_editor_uis extends BundlableLabelableBaseModelWithAttributes {
 			}
 		}
 		return false;
+	}
+	# ----------------------------------------
+	/**
+	 * Find first screen in any UI for specified table that contains specified bundle
+	 *
+	 * @param mixed $table Table name or number
+	 * @param string $bundle_name
+	 * @param RequestHTTP $request
+	 * @param array $options Options include:
+	 *		user_id = User_id to apply access control for. [Default is current user]
+	 *
+	 * @return ?array
+	 */
+	static public function findScreenWithBundle($table, string $bundle_name, ?RequestHTTP $request=null, ?array $options=null) : ?array {
+		$user_id = caGetOption('user_id', $options, $request ? $request->getUserID() : null);
+		$uis = ca_editor_uis::getUIList($table, $user_id);
+		foreach($uis as $ui_id => $ui_info) {
+			$t_ui = new ca_editor_uis($ui_id);
+			foreach($t_ui->getScreens($type_id, $options) as $screen) {
+				$screen_id = $screen['screen_id'];
+	
+				$placements = $t_ui->getScreenBundlePlacements('Screen'.$screen_id, null, $options);
+				
+				foreach($placements as $placement) {
+					if ($placement['bundle_name'] === $bundle_name) {
+						return ['ui' => $t_ui, 'ui_id' => $ui_id, 'screen_id' => $screen_id, 'placement' => $placement];
+					} elseif(str_replace("ca_attribute_", "", $placement['bundle_name']) === $bundle_name) {
+						return ['ui' => $t_ui, 'ui_id' => $ui_id, 'screen_id' => $screen_id, 'placement' => $placement];
+					}
+				}
+			}
+		}
+		return null;
 	}
 	# ----------------------------------------
 	/**

@@ -7,7 +7,7 @@
  * ----------------------------------------------------------------------
  *
  * Software by Whirl-i-Gig (http://www.whirl-i-gig.com)
- * Copyright 2008-2024 Whirl-i-Gig
+ * Copyright 2008-2026 Whirl-i-Gig
  *
  * For more information visit http://www.CollectiveAccess.org
  *
@@ -134,7 +134,7 @@ class BundlableLabelableBaseModelWithAttributes extends LabelableBaseModelWithAt
 		$this->initLabelDefinitions();
 		
 		if ($this->isHierarchical() && $this->opo_idno_plugin_instance) {
-			$this->opo_idno_plugin_instance->isChild($this->isChild());
+			$this->isChild();
 		}
 		return $vn_rc;
 	}
@@ -248,10 +248,23 @@ class BundlableLabelableBaseModelWithAttributes extends LabelableBaseModelWithAt
 				if ((bool)$this->get('access_inherit_from_parent') && (($vn_parent_id = $this->get('parent_id')) > 0)) {
 					$t_parent = Datamodel::getInstanceByTableNum($this->tableNum(), false);
 					if ($t_parent->load($vn_parent_id)) {
-						$this->set('access', $t_parent->set('access'));
+						$this->set('access', $t_parent->get('access'));
 					}
 				}
 			}
+		}
+		
+		if(caGetOption('hooks', $pa_options, true)) {
+			$this->opo_app_plugin_manager->hookBeforeInsertItem(
+				[
+					'id' => $this->getPrimaryKey(), 
+					'table_num' => $this->tableNum(), 
+					'table_name' => $table, 
+					'instance' => $this, 
+					'is_insert' => true, 
+					'for_duplication' => caGetOption('forDuplication', $pa_options, false)
+				]
+			);
 		}
 		
 		// stash attributes to add
@@ -278,9 +291,9 @@ class BundlableLabelableBaseModelWithAttributes extends LabelableBaseModelWithAt
 		// Set ACL for newly created record
 		if (caACLIsEnabled($this)) {
 			if($AUTH_CURRENT_USER_ID) { $this->setACLUsers([$AUTH_CURRENT_USER_ID => __CA_ACL_EDIT_DELETE_ACCESS__]); }
-			$this->setACLWorldAccess($this->getAppConfig()->get('default_item_access_level'));
+			$this->setACLWorldAccess($this->getAppConfig()->get('default_item_access_level') ?? __CA_ACL_NO_ACCESS__);
 		}
-		
+
 		if ($we_set_change_log_unit_id) { BaseModel::unsetChangeLogUnitID(); }
 	
 		$this->opo_app_plugin_manager->hookAfterBundleInsert(array('id' => $this->getPrimaryKey(), 'table_num' => $this->tableNum(), 'table_name' => $table, 'instance' => $this));
@@ -304,9 +317,22 @@ class BundlableLabelableBaseModelWithAttributes extends LabelableBaseModelWithAt
 					'table_name' => $table, 
 					'instance' => $this, 
 					'is_insert' => true, 
-					'for_duplication' => caGetOption('forDuplication', $pa_options, true)
+					'for_duplication' => caGetOption('forDuplication', $pa_options, false)
 				]
 			);
+		}
+			
+		// Set ACL for newly created record
+		if (caACLIsEnabled($this, ['anywhere' => true])) {
+			if($AUTH_CURRENT_USER_ID) { $this->setACLUsers([$AUTH_CURRENT_USER_ID => __CA_ACL_EDIT_DELETE_ACCESS__]); }
+			$this->setACLWorldAccess($this->getAppConfig()->get('default_item_access_level'));
+		}
+		
+		if(method_exists($this, 'setACLWorldAccess') && $this->hasField('access') && caACLIsEnabled($this, ['forPawtucket' => true])) {
+			$access_to_acl_map = caGetACLItemLevelMap();
+			$orig_access = $this->get('access');
+			$mapped_acl = $access_to_acl_map[$orig_access] ?? $this->getAppConfig()->get('default_item_access_level');
+			$this->setACLWorldAccess($mapped_acl); 
 		}
 		return $vn_rc;
 	}
@@ -315,7 +341,8 @@ class BundlableLabelableBaseModelWithAttributes extends LabelableBaseModelWithAt
 	 * Override update() to generate sortable version of user-defined identifier field
 	 *
 	 * @param array $pa_options Options include:
-	 *		bulkMode = don't abort transaction on error [Default is false]
+	 *		bulkMode = don't abort transaction on error. [Default is false]
+	 *		skipACLInheritance = Don't apply ACL inheritance rules after update. [Default is false]
 	 */ 
 	public function update($pa_options=null) {
 		global $AUTH_CURRENT_USER_ID;
@@ -327,6 +354,7 @@ class BundlableLabelableBaseModelWithAttributes extends LabelableBaseModelWithAt
 		}
 		
 		$bulk = caGetOption('bulkMode', $pa_options, false);
+		$skip_acl_inheritance = caGetOption('skipACLInheritance', $pa_options, false);
 
 		$this->opo_app_plugin_manager->hookBeforeBundleUpdate(array('id' => $this->getPrimaryKey(), 'table_num' => $this->tableNum(), 'table_name' => $this->tableName(), 'instance' => $this));
 
@@ -348,7 +376,6 @@ class BundlableLabelableBaseModelWithAttributes extends LabelableBaseModelWithAt
 
 					if (!isset($va_type_list[$this->getTypeID()])) {
 						$va_type_list = $this->getTypeList(array('directChildrenOnly' => false, 'returnHierarchyLevels' => true, 'item_id' => null));
-
 						$this->postError(2510, _t("<em>%1</em> is not a valid type for a child record of type <em>%2</em>", $va_type_list[$this->getTypeID()]['name_singular'], $va_type_list[$vn_parent_type_id]['name_singular']), "BundlableLabelableBaseModelWithAttributes->insert()", $this->tableName().'.'.$this->getTypeFieldName());
 								
 						if ($we_set_change_log_unit_id) { BaseModel::unsetChangeLogUnitID(); }
@@ -368,6 +395,7 @@ class BundlableLabelableBaseModelWithAttributes extends LabelableBaseModelWithAt
 
 		$va_errors = [];
 		if (!$this->_validateIncomingAdminIDNo(true, false)) { 
+			 if ($this->_CONFIG->get('require_valid_id_number_for_'.$this->tableName())) { return false; }
 			 $va_errors = $this->errors();
 			 // don't save number if it's invalid
 			 if ($vs_idno_field = $this->getProperty('ID_NUMBERING_ID_FIELD')) {
@@ -378,22 +406,12 @@ class BundlableLabelableBaseModelWithAttributes extends LabelableBaseModelWithAt
 		}
 		
 		// Process "access_inherit_from_parent" flag where supported
+		$update_access_inheritance = false;
+		$parent_changed = $this->changed('parent_id');
+		$access_changed = $this->changed('access');
 		if ((bool)$this->getAppConfig()->get($this->tableName().'_allow_access_inheritance') && $this->hasField('access_inherit_from_parent')) {
-			// Child record with inheritance set
-			if ((bool)$this->get('access_inherit_from_parent') && (($vn_parent_id = $this->get('parent_id')) > 0)) {
-				$t_parent = Datamodel::getInstanceByTableNum($this->tableNum(), false);
-				if ($t_parent->load($vn_parent_id)) {
-					$this->set('access', $t_parent->set('access'));
-				}
-			}
-			
-			// Parent record for which access is changing
-			if ($this->changed('access')) {
-				$this->getDb()->query("
-					UPDATE ".$this->tableName()." SET access = ? 
-					WHERE
-						parent_id = ? AND access_inherit_from_parent = 1
-				", array((int)$this->get('access'), $this->getPrimaryKey()));
+			if($access_changed || $parent_changed) {
+				$update_access_inheritance = true;
 			}
 		}
 	
@@ -415,9 +433,26 @@ class BundlableLabelableBaseModelWithAttributes extends LabelableBaseModelWithAt
 					'table_num' => $this->tableNum(), 
 					'table_name' => $this->tableName(), 
 					'instance' => $this, 'is_insert' => false, 
-					'for_duplication' => caGetOption('forDuplication', $pa_options, true)
+					'for_duplication' => caGetOption('forDuplication', $pa_options, false)
 				]
 			);
+		}
+		
+		if(!$skip_acl_inheritance) {
+			if(method_exists($this, 'setACLWorldAccess') && $this->hasField('access') && caACLIsEnabled($this, ['forPawtucket' => true])) {
+				$access_to_acl_map = caGetACLItemLevelMap();
+				$orig_access = $this->get('access');
+				$mapped_acl = $access_to_acl_map[$orig_access] ?? $this->getAppConfig()->get('default_item_access_level');
+				$this->setACLWorldAccess($mapped_acl);
+			}
+			
+			// Update inherited ACL values for item as location in hierarchy has changed
+			if($parent_changed && caACLIsEnabled($this, ['anywhere' => true])) {
+				ca_acl::forceACLInheritanceUpdateForRow($this);
+			}
+			if($update_access_inheritance) {
+				ca_acl::forceAccessInheritanceUpdate($this);
+			}
 		}
 		return $vn_rc;
 	}	
@@ -547,8 +582,7 @@ class BundlableLabelableBaseModelWithAttributes extends LabelableBaseModelWithAt
 				if($is_parent_format = $o_numbering_plugin->formatHas('PARENT', 0)) {
 					if (!$parent_id && ($this->tableName() == 'ca_objects') && $this->getAppConfig()->get('ca_objects_x_collections_hierarchy_enabled') && !$this->getAppConfig()->get('ca_objects_x_collections_hierarchy_disable_object_collection_idno_inheritance')) {
 						// Collection inheritance?
-						$obj_coll_rel_type = $this->getAppConfig()->get('ca_objects_x_collections_hierarchy_relationship_type');
-						$coll_ids = $this->getRelatedItems('ca_collections', ['restrictToRelationshipTypes' => [$obj_coll_rel_type], 'idsOnly' => true]);
+						$coll_ids = $this->getRelatedItems('ca_collections', ['restrictToRelationshipTypes' => caGetObjectCollectionHierarchyRelationshipTypes(), 'idsOnly' => true]);
 						
 						if(is_array($coll_ids) && sizeof($coll_ids)) {
 							$o_numbering_plugin->isChild(true, $p = ca_collections::getIdnoForID($coll_ids[0]));	
@@ -598,7 +632,24 @@ class BundlableLabelableBaseModelWithAttributes extends LabelableBaseModelWithAt
 		}
 		
 		if (isset($pa_options['user_id']) && $pa_options['user_id'] && $t_dupe->hasField('user_id')) { $t_dupe->set('user_id', $pa_options['user_id']); }
-		
+
+		// Only handle tables that actually have a 'set_code' field (eg. ca_sets)
+		if ($t_dupe->hasField('set_code')) {
+			$vs_code = trim((string)$this->get('set_code'));
+			if (!$vs_code) { $vs_code = 'set'; }
+
+			$vn_i = 1;
+			$t_lookup = Datamodel::getInstanceByTableName($table, true);
+
+			do {
+				$vs_new_code = $vs_code . '_' . $vn_i;
+				$vn_i++;
+				$t_lookup->clear(); // avoid stale state between loads
+			} while ($t_lookup->load(['set_code' => $vs_new_code]));
+
+			$t_dupe->set('set_code', $vs_new_code);
+		}
+
 		$t_dupe->insert(['forDuplication' => true]);
 		
 		if ($t_dupe->numErrors()) {
@@ -635,7 +686,9 @@ class BundlableLabelableBaseModelWithAttributes extends LabelableBaseModelWithAt
 			if (sizeof($va_duplicate_element_settings)) {
 				$va_attrs_to_duplicate = [];
 				foreach($va_duplicate_element_settings as $vs_bundle => $vn_duplication_setting) {
-					$va_attrs_to_duplicate[] = caConvertBundleNameToCode($vs_bundle, ['includeTablePrefix' => true]);
+					if($vn_duplication_setting > 0) {
+						$va_attrs_to_duplicate[] = caConvertBundleNameToCode($vs_bundle, ['includeTablePrefix' => true]);
+					}
 				}
 			}
 
@@ -758,7 +811,8 @@ class BundlableLabelableBaseModelWithAttributes extends LabelableBaseModelWithAt
 		
 		if ($this->opo_idno_plugin_instance) {
 			// If attempting to set parent_id, then flag record as child for id numbering purposes
-			$this->opo_idno_plugin_instance->isChild(((($vs_parent_id_fld = $this->getProperty('HIERARCHY_PARENT_ID_FLD')) && isset($pa_fields[$vs_parent_id_fld]) && ($pa_fields[$vs_parent_id_fld] > 0)) || ($this->isChild())) ? true : null);
+			$is_child = ((($vs_parent_id_fld = $this->getProperty('HIERARCHY_PARENT_ID_FLD')) && isset($pa_fields[$vs_parent_id_fld]) && ($pa_fields[$vs_parent_id_fld] > 0)) || ($this->isChild())) ? true : null;
+			$this->opo_idno_plugin_instance->isChild($is_child, $is_child ? parent::getIdnoForID($this->get($vs_parent_id_fld)) : null);
 		
 			if (in_array($this->getProperty('ID_NUMBERING_ID_FIELD'), $pa_fields)) {
 				if (!$this->_validateIncomingAdminIDNo(true, false)) { 
@@ -796,8 +850,10 @@ class BundlableLabelableBaseModelWithAttributes extends LabelableBaseModelWithAt
 	 */
 	public function get($ps_field, $pa_options=null) {
 		$vn_s = sizeof($va_tmp = explode('.', $ps_field));
-		if ((($vn_s == 1) && ($vs_field = $ps_field)) || (($vn_s == 2) && ($va_tmp[0] == $this->tableName()) && ($vs_field = $va_tmp[1]))) {
-			if ($this->hasField($vs_field) || (in_array(strtolower($vs_field), ['created', 'lastmodified']))) { return BaseModel::get($vs_field, $pa_options); }
+		if (!isset($pa_options['modifier']) && ((($vn_s == 1) && ($vs_field = $ps_field)) || (($vn_s == 2) && ($va_tmp[0] == $this->tableName()) && ($vs_field = $va_tmp[1])))) {
+			if ($this->hasField($vs_field) || (in_array(strtolower($vs_field), ['created', 'lastmodified']))) { 
+				return BaseModel::get($vs_field, $pa_options); 
+			}
 		}
 		if($this->_rowAsSearchResult) {
 			if (method_exists($this->_rowAsSearchResult, "filterPrimaryRepresentations")) {
@@ -879,25 +935,29 @@ class BundlableLabelableBaseModelWithAttributes extends LabelableBaseModelWithAt
 	 * Returns true if bundle is valid for this model
 	 * 
 	 * @access public
-	 * @param string $ps_bundle bundle name
-     * @param int $pn_type_id Optional record type
+	 * @param string $bundle bundle name
+     * @param int $type_id Optional record type
+     *
 	 * @return bool
 	 */ 
-	public function hasBundle ($ps_bundle, $pn_type_id=null) {
-		$va_bundle_bits = explode(".", $ps_bundle);
-		$vn_num_bits = sizeof($va_bundle_bits);
+	public function hasBundle($bundle, $type_id=null) {
+		$bundle_bits = explode(".", $bundle);
+		$num_bits = sizeof($bundle_bits);
+		
+		$bl = $this->getBundleList();
+		if(in_array($bundle, $bl, true)) { return true; }
 	
-		if (in_array($va_bundle_bits[1], array('hierarchy', 'parent', 'children', 'related'))) {
-			unset($va_bundle_bits[1]);
-			$va_bundle_bits = array_merge($va_bundle_bits);
-			$vn_num_bits = sizeof($va_bundle_bits);
-			$ps_bundle = join('.', $va_bundle_bits);
+		if (in_array($bundle_bits[1], array('hierarchy', 'parent', 'children', 'related'))) {
+			unset($bundle_bits[1]);
+			$bundle_bits = array_merge($bundle_bits);
+			$num_bits = sizeof($bundle_bits);
+			$bundle = join('.', $bundle_bits);
 		}
 		
-		if (($va_bundle_bits[0] != $this->tableName()) && ($t_rel = Datamodel::getInstanceByTableName($va_bundle_bits[0], true))) {
-			return ($vn_num_bits == 1) ? true : $t_rel->hasBundle($ps_bundle, $pn_type_id);
+		if (($bundle_bits[0] != $this->tableName()) && ($t_rel = Datamodel::getInstanceByTableName($bundle_bits[0], true))) {
+			return ($num_bits == 1) ? true : $t_rel->hasBundle($bundle, $type_id);
 		} 
-		return parent::hasBundle($ps_bundle, $pn_type_id);
+		return parent::hasBundle($bundle, $type_id);
 	}
 	# ------------------------------------------------------
 	/** 
@@ -1060,8 +1120,9 @@ class BundlableLabelableBaseModelWithAttributes extends LabelableBaseModelWithAt
 			
 			if (($o_idno = $this->getIDNoPlugInInstance()) && (method_exists($o_idno, 'getSortableValue'))) {	// try to use plug-in's sort key generator if defined
 				$this->isChild();
-				$this->set($vs_idno_sort_field, $o_idno->getSortableValue($this->get($vs_idno_field)));
-				
+				$idno_sort = $o_idno->getSortableValue($this->get($vs_idno_field));
+				if(mb_strlen($idno_sort) > 768) { $idno_sort = mb_substr($idno_sort, 0, 768); }	// max sortable width is 768 characters
+				$this->set($vs_idno_sort_field, $idno_sort);
 				if($this->hasField("{$vs_idno_sort_field}_num") && (method_exists($o_idno, 'getSortableNumericValue'))) {
 					if(($n = $o_idno->getSortableNumericValue($this->get($vs_idno_field))) < 0) { return; } 
 					$this->set("{$vs_idno_sort_field}_num", $n);
@@ -1228,7 +1289,7 @@ class BundlableLabelableBaseModelWithAttributes extends LabelableBaseModelWithAt
 		}
 		
 		// Check source restrictions
- 		if ((bool)$this->getAppConfig()->get('perform_source_access_checking')) {
+ 		if (caSourceAccessControlIsEnabled($this)) {
 			$vn_source_access = $t_user->getSourceAccessLevel($this->tableName(), $this->getSourceID());
 			if ($vn_source_access < __CA_BUNDLE_ACCESS_READONLY__) {
 				return false;
@@ -1247,7 +1308,7 @@ class BundlableLabelableBaseModelWithAttributes extends LabelableBaseModelWithAt
 			if ($t_user->getBundleAccessLevel($this->tableName(), $ps_bundle_name) < __CA_BUNDLE_ACCESS_READONLY__) { return false; }
 		}
 		
-		if ((defined("__CA_APP_TYPE__") && (__CA_APP_TYPE__ == "PAWTUCKET") && ($this->hasField('access')))) {
+		if (!caACLIsEnabled($this) && (defined("__CA_APP_TYPE__") && (__CA_APP_TYPE__ == "PAWTUCKET") && ($this->hasField('access')))) {
 			$va_access = caGetUserAccessValues($po_request);
 			if (is_array($va_access) && sizeof($va_access) && !in_array($this->get('access'), $va_access)) { return false; }
 		}
@@ -1280,7 +1341,7 @@ class BundlableLabelableBaseModelWithAttributes extends LabelableBaseModelWithAt
 		}
 		
 		// Check source restrictions
- 		if ((bool)$this->getAppConfig()->get('perform_source_access_checking')) {
+ 		if (caSourceAccessControlIsEnabled($this)) {
 			$vn_source_access = $t_user->getSourceAccessLevel($this->tableName(), $this->getSourceID());
 			if ($vn_source_access < __CA_BUNDLE_ACCESS_EDIT__) {
 				return false;
@@ -1305,6 +1366,11 @@ class BundlableLabelableBaseModelWithAttributes extends LabelableBaseModelWithAt
  		
 		if ($ps_bundle_name) {
 			if ($t_user->getBundleAccessLevel($this->tableName(), $ps_bundle_name) < __CA_BUNDLE_ACCESS_EDIT__) { return false; }
+		}
+		
+		if (!caACLIsEnabled($this) && (defined("__CA_APP_TYPE__") && (__CA_APP_TYPE__ == "PAWTUCKET") && ($this->hasField('access')))) {
+			$va_access = caGetUserAccessValues($po_request);
+			if (is_array($va_access) && sizeof($va_access) && !in_array($this->get('access'), $va_access)) { return false; }
 		}
  		
  		return true;
@@ -1334,6 +1400,11 @@ class BundlableLabelableBaseModelWithAttributes extends LabelableBaseModelWithAt
  		if($config->get("{$table}_disable_delete")) { return false; }
  		if($config->get("{$table}_".$this->getTypeCode()."_disable_delete")) { return false; }
  		
+ 		// Check actions
+ 		if (!$this->getPrimaryKey() || ($t_user->canDoAction("can_delete_{$table}") === false)) {
+ 			return false;
+ 		}
+ 		
  		// Check type restrictions
  		if ((bool)$config->get('perform_type_access_checking')) {
 			$vn_type_access = $t_user->getTypeAccessLevel($table, $this->getTypeID());
@@ -1343,7 +1414,7 @@ class BundlableLabelableBaseModelWithAttributes extends LabelableBaseModelWithAt
 		}
 		
 		// Check source restrictions
- 		if ((bool)$config->get('perform_source_access_checking')) {
+ 		if (caSourceAccessControlIsEnabled($this)) {
 			$vn_source_access = $t_user->getSourceAccessLevel($table, $this->getSourceID());
 			if ($vn_source_access < __CA_BUNDLE_ACCESS_EDIT__) {
 				return false;
@@ -1357,11 +1428,11 @@ class BundlableLabelableBaseModelWithAttributes extends LabelableBaseModelWithAt
 				return false;
 			}
 		}
-		
- 		// Check actions
- 		if (!$this->getPrimaryKey() || !$t_user->canDoAction("can_delete_{$table}")) {
- 			return false;
- 		}
+ 		
+		if (!caACLIsEnabled($this) && (defined("__CA_APP_TYPE__") && (__CA_APP_TYPE__ == "PAWTUCKET") && ($this->hasField('access')))) {
+			$va_access = caGetUserAccessValues($po_request);
+			if (is_array($va_access) && sizeof($va_access) && !in_array($this->get('access'), $va_access)) { return false; }
+		}
  		
  		return true;
  	}
@@ -1393,7 +1464,7 @@ class BundlableLabelableBaseModelWithAttributes extends LabelableBaseModelWithAt
 		}
 		
 		// Check if user has access to this source
-		if ((bool)$this->getAppConfig()->get('perform_source_access_checking')) {
+		if (caSourceAccessControlIsEnabled($this)) {
 			$vn_source_access = $pa_options['request']->user->getSourceAccessLevel($this->tableName(), $this->getSourceID());
 			if ($vn_source_access == __CA_BUNDLE_ACCESS_NONE__) {
 				return;
@@ -1510,252 +1581,259 @@ class BundlableLabelableBaseModelWithAttributes extends LabelableBaseModelWithAt
 	}
 	# ------------------------------------------------------
 	/**
-	 * @param string $ps_bundle_name
-	 * @param string $ps_placement_code
-	 * @param array $pa_bundle_settings
-	 * @param array $pa_options Supported options are:
+	 * @param string $bundle_name
+	 * @param string $placement_code
+	 * @param array $bundle_settings
+	 * @param array $options Supported options are:
 	 *		config = 
 	 *		viewPath = 
 	 *		graphicsPath = 
 	 *		request = 
 	 *		forcedValues = 
 	 */
-	public function getBundleFormHTML($ps_bundle_name, $ps_placement_code, $pa_bundle_settings, $pa_options=null, &$ps_bundle_label=null) {
+	public function getBundleFormHTML($bundle_name, $placement_code, $bundle_settings, $options=null, &$bundle_label=null) {
 		global $g_ui_locale, $g_ui_locale_id;
-		if (!is_array($pa_bundle_settings)) { $pa_bundle_settings = []; }
+		if (!is_array($bundle_settings)) { $bundle_settings = []; }
 		
-		$vs_documentation_link = null;
-		$vb_batch = (isset($pa_options['batch']) && $pa_options['batch']) ? true : false;
+		$documentation_link = null;
+		$batch = (isset($options['batch']) && $options['batch']) ? true : false;
 		
 		// Check if user has access to this bundle
-		if ($pa_options['request']->user->getBundleAccessLevel($this->tableName(), $ps_bundle_name) == __CA_BUNDLE_ACCESS_NONE__) {
+		if ($options['request']->user->getBundleAccessLevel($this->tableName(), $bundle_name) == __CA_BUNDLE_ACCESS_NONE__) {
 			return;
 		}
 		
-		$forced_values = caGetOption('forcedValues', $pa_options, null);
+		$forced_values = caGetOption('forcedValues', $options, null);
 		
-		$tmp = explode('.', $ps_bundle_name);
-		$bundle_code = (($this->tableName() === ($tmp[0] ?? null)) && isset($tmp[1])) ? $tmp[1] : $ps_bundle_name;
+		$tmp = explode('.', $bundle_name);
+		$bundle_code = (($this->tableName() === ($tmp[0] ?? null)) && isset($tmp[1])) ? $tmp[1] : $bundle_name;
 		
-		$vb_read_only_because_deaccessioned = ($this->hasField('is_deaccessioned') && (bool)$this->getAppConfig()->get('deaccession_dont_allow_editing') && (bool)$this->get('is_deaccessioned'));
-		if($vb_read_only_because_deaccessioned && ($ps_bundle_name != 'ca_objects_deaccession')) {
-			$pa_bundle_settings['readonly'] = true;
+		$read_only_because_deaccessioned = ($this->hasField('is_deaccessioned') && (bool)$this->getAppConfig()->get('deaccession_dont_allow_editing') && (bool)$this->get('is_deaccessioned'));
+		if($read_only_because_deaccessioned && ($bundle_name != 'ca_objects_deaccession')) {
+			$bundle_settings['readonly'] = true;
 		}
 		
 		// Check if user has access to this type
 		// The type id is not set for batch edits so skip this check for those.
-		if (!$vb_batch && (bool)$this->getAppConfig()->get('perform_type_access_checking')) {
-			$vn_type_access = $pa_options['request']->user->getTypeAccessLevel($this->tableName(), $this->getTypeID());
-			if ($vn_type_access == __CA_BUNDLE_ACCESS_NONE__) {
+		if (!$batch && (bool)$this->getAppConfig()->get('perform_type_access_checking')) {
+			$type_access = $options['request']->user->getTypeAccessLevel($this->tableName(), $this->getTypeID());
+			if ($type_access == __CA_BUNDLE_ACCESS_NONE__) {
 				return;
 			}
-			if ($vn_type_access == __CA_BUNDLE_ACCESS_READONLY__) {
-				$pa_bundle_settings['readonly'] = true;
+			if ($type_access == __CA_BUNDLE_ACCESS_READONLY__) {
+				$bundle_settings['readonly'] = true;
 			}
 		}
 		
 		// Check if user has access to this source
-		if ((bool)$this->getAppConfig()->get('perform_source_access_checking')) {
-			$vn_source_access = $pa_options['request']->user->getSourceAccessLevel($this->tableName(), $this->getSourceID());
-			if ($vn_source_access == __CA_BUNDLE_ACCESS_NONE__) {
+		if (caSourceAccessControlIsEnabled($this)) {
+			$source_access = $options['request']->user->getSourceAccessLevel($this->tableName(), $this->getSourceID());
+			if ($source_access == __CA_BUNDLE_ACCESS_NONE__) {
 				return;
 			}
-			if ($vn_source_access == __CA_BUNDLE_ACCESS_READONLY__) {
-				$pa_bundle_settings['readonly'] = true;
+			if ($source_access == __CA_BUNDLE_ACCESS_READONLY__) {
+				$bundle_settings['readonly'] = true;
 			}
 		}
 		
 		if (caACLIsEnabled($this) && $this->getPrimaryKey()) {
-			$vn_item_access = $this->checkACLAccessForUser($pa_options['request']->user);
-			if ($vn_item_access == __CA_ACL_NO_ACCESS__) {
+			$item_access = $this->checkACLAccessForUser($options['request']->user);
+			if ($item_access == __CA_ACL_NO_ACCESS__) {
 				return; 
 			}
-			if ($vn_item_access == __CA_ACL_READONLY_ACCESS__) {
-				$pa_bundle_settings['readonly'] = true;
+			if ($item_access == __CA_ACL_READONLY_ACCESS__) {
+				$bundle_settings['readonly'] = true;
 			}
 		}
 		
 		// convert intrinsics to bare field names if they include tablename (eg. ca_objects.idno => idno)
-		$va_tmp = explode('.', $ps_bundle_name);
-		if (($this->tableName() === ($va_tmp[0] ?? null)) && isset($va_tmp[1]) &&  $this->hasField($va_tmp[1])) {
-			$ps_bundle_name = $va_tmp[1];
+		$tmp = explode('.', $bundle_name);
+		if (($this->tableName() === ($tmp[0] ?? null)) && isset($tmp[1]) &&  $this->hasField($tmp[1])) {
+			$bundle_name = $tmp[1];
 		}
 		
-		$va_info = $this->getBundleInfo($ps_bundle_name);
-		if (!($vs_type = ($va_info['type'] ?? null))) { return null; }
+		$info = $this->getBundleInfo($bundle_name);
+		if (!($type = ($info['type'] ?? null))) { return null; }
 		
 		
-		if (isset($pa_options['config']) && is_object($pa_options['config'])) {
-			$o_config = $pa_options['config'];
+		if (isset($options['config']) && is_object($options['config'])) {
+			$o_config = $options['config'];
 		} else {
 			$o_config = $this->getAppConfig();
 		}
 		
-		if (!($vs_required_marker = $o_config->get('required_field_marker'))) {
-			$vs_required_marker = '['._t('REQUIRED').']';
+		if (!($required_marker = $o_config->get('required_field_marker'))) {
+			$required_marker = '['._t('REQUIRED').']';
 		}
 		
-		$vs_label = $vs_label_text = null;
+		$label = $label_text = null;
 		
 		
 		// Bundle names for attributes are element codes. They may be prefixed with 'ca_attribute_' in older installations.
 		// Since various functions take straight element codes we have to strip the prefix here
-		$ps_bundle_name_proc = caConvertBundleNameToCode($ps_bundle_name, ['includeTablePrefix' => true]);
-		$va_violations = null;
+		$bundle_name_proc = caConvertBundleNameToCode($bundle_name, ['includeTablePrefix' => true]);
+		$violations = null;
 		
 		if (
-			($va_dictionary_entry = ca_metadata_dictionary_entries::getEntry($dict_bundle_spec = $ps_bundle_name_proc, $this, $pa_bundle_settings))
+			($dictionary_entry = ca_metadata_dictionary_entries::getEntry($dict_bundle_spec = $bundle_name_proc, $this, $bundle_settings))
 			||
-			($va_dictionary_entry = ca_metadata_dictionary_entries::getEntry($dict_bundle_spec = $this->tableName().'.'.$ps_bundle_name_proc, $this, $pa_bundle_settings))
+			(
+				!Datamodel::tableExists($bundle_name_proc) 
+				&&
+				($dictionary_entry = ca_metadata_dictionary_entries::getEntry($dict_bundle_spec = $this->tableName().'.'.$bundle_name_proc, $this, $bundle_settings))
+			)
 		) {
 			# Grab definition out of dictionary entry settings: if it was created in a system with multiple locales the available definitions 
 			# will be key'ed by locale code or locale_id (argh). If it was created in an older system with only a single active locale it may
 			# be a simple string. In the future settings should be normalized such that any value that may be localized is an array key'ed by locale code,
 			# but since we're in the present we check for and handle all three current possibilities here.
-			if (!($pa_bundle_settings['definition'][$g_ui_locale] = caExtractSettingsValueByUserLocale('definition', $va_dictionary_entry['settings']))) {
-			    $pa_bundle_settings['definition'][$g_ui_locale] = $va_dictionary_entry['settings']['definition'];
+			if (!($bundle_settings['definition'][$g_ui_locale] = caExtractSettingsValueByUserLocale('definition', $dictionary_entry['settings']))) {
+			    $bundle_settings['definition'][$g_ui_locale] = $dictionary_entry['settings']['definition'];
 			}
-			if (caGetOption('mandatory', $va_dictionary_entry['settings'], false)) {
-				$def = caExtractSettingsValueByUserLocale('definition', $pa_bundle_settings);
-				$pa_bundle_settings['definition'][$g_ui_locale] = $this->getAppConfig()->get('required_field_marker').(is_array($def) ? $def[$g_ui_locale] : $def);
+			if (caGetOption('mandatory', $dictionary_entry['settings'], false)) {
+				$def = caExtractSettingsValueByUserLocale('definition', $bundle_settings);
+				$bundle_settings['definition'][$g_ui_locale] = $this->getAppConfig()->get('required_field_marker').(is_array($def) ? $def[$g_ui_locale] : $def);
 			}
-			
-			$va_violations = $this->getMetadataDictionaryRuleViolations($dict_bundle_spec, ['placement_id' => (int)str_replace("P", "", $ps_placement_code)]);
-			if (is_array($va_violations) && sizeof($va_violations)) {
-				$va_violation_text = [];
-				foreach($va_violations as $va_violation) {
-					$va_violation_text[] = "<li class='caMetadataDictionaryViolation'><span class='caMetadataDictionaryViolation".(ucfirst(strtolower($va_violation['level'])))."'>".$va_violation['levelDisplay'].'</span>: '.caExtractSettingsValueByUserLocale('violationMessage', $va_violation)."</li>";
+			$violations = $this->getMetadataDictionaryRuleViolations($dict_bundle_spec, ['placement_id' => (int)str_replace("P", "", $placement_code)]);
+		
+			if (is_array($violations) && sizeof($violations)) {
+				$violation_text = [];
+				foreach($violations as $violation) {
+					$violation_text[] = "<li class='caMetadataDictionaryViolation'><span class='caMetadataDictionaryViolation".(ucfirst(strtolower($violation['level'])))."'>".$violation['levelDisplay'].'</span>: '.caExtractSettingsValueByUserLocale('violationMessage', $violation)."</li>";
 				}
-				$pa_bundle_settings['definition'][$g_ui_locale] = "<div class='caMetadataDictionaryViolationsList'><div class='caMetadataDictionaryViolationsListHeading'>"._t('These problems require attention:')."</div><ol>".join("\n", $va_violation_text)."</ol></div>\n".$pa_bundle_settings['definition'][$g_ui_locale]."<br style='clear: both;'/>";
+				$bundle_settings['definition'][$g_ui_locale] = "<div class='caMetadataDictionaryViolationsList'><div class='caMetadataDictionaryViolationsListHeading'>"._t('These problems require attention:')."</div><ol>".join("\n", $violation_text)."</ol></div>\n".$bundle_settings['definition'][$g_ui_locale]."<br style='clear: both;'/>";
 			}
 		}
 		
 		// is label for this bundle forced in bundle settings?
-		$vs_label = $vs_label_text = caExtractSettingsValueByUserLocale('label', $pa_bundle_settings);
+		$label = $label_text = caExtractSettingsValueByUserLocale('label', $bundle_settings);
 		
 		// Set bundle level documentation URL
-		$vs_documentation_url =  trim((isset($pa_bundle_settings['documentation_url']) && $pa_bundle_settings['documentation_url']) ? $pa_bundle_settings['documentation_url']  : '');
+		$documentation_url =  trim((isset($bundle_settings['documentation_url']) && $bundle_settings['documentation_url']) ? $bundle_settings['documentation_url']  : '');
 		
-		$vs_element = '';
-		$va_errors = [];
-		switch($vs_type) {
+		$element = '';
+		$errors = [];
+		switch($type) {
 			# -------------------------------------------------
 			case 'preferred_label':
 			case 'nonpreferred_label':
-				if (is_array($va_error_objects = $pa_options['request']->getActionErrors($ps_bundle_name)) && sizeof($va_error_objects)) {
-					$vs_display_format = $o_config->get('bundle_element_error_display_format');
-					foreach($va_error_objects as $o_e) {
-						$va_errors[] = $o_e->getErrorDescription();
+				if (is_array($error_objects = $options['request']->getActionErrors($bundle_name)) && sizeof($error_objects)) {
+					$display_format = $o_config->get('bundle_element_error_display_format');
+					foreach($error_objects as $o_e) {
+						$errors[] = $o_e->getErrorDescription();
 					}
 				} else {
-					$vs_display_format = $o_config->get('bundle_element_display_format');
+					$display_format = $o_config->get('bundle_element_display_format');
 				}
 				
-				$pa_options['dontCache'] = true;	// we *don't* want to cache labels here
-				$vs_element = ($vs_type === 'preferred_label') ? $this->getPreferredLabelHTMLFormBundle($pa_options['request'], $pa_options['formName'], $ps_placement_code, $pa_bundle_settings, $pa_options) : $this->getNonPreferredLabelHTMLFormBundle($pa_options['request'], $pa_options['formName'], $ps_placement_code, $pa_bundle_settings, $pa_options);
+				$options['dontCache'] = true;	// we *don't* want to cache labels here
+				$element = ($type === 'preferred_label') ? $this->getPreferredLabelHTMLFormBundle($options['request'], $options['formName'], $placement_code, $bundle_settings, $options) : $this->getNonPreferredLabelHTMLFormBundle($options['request'], $options['formName'], $placement_code, $bundle_settings, $options);
 			
-				$vs_field_id = "ca_{$vs_type}_".$pa_options['formName']."_{$ps_placement_code}";
-				if (!$vs_label_text) {  $vs_label_text = $va_info['label']; } 
-				$vs_label = '<span class="formLabelText" id="'.$vs_field_id.'">'.$vs_label_text.'</span>'; 
+				$field_id = "ca_{$type}_".$options['formName']."_{$placement_code}";
+				if (!$label_text) {  $label_text = $info['label']; } 
+				$label = '<span class="formLabelText" id="'.$field_id.'">'.caNormalizeBundleLabel($label_text).'</span>'; 
 				
-				if (($vs_type == 'preferred_label') && $o_config->get('show_required_field_marker') && $o_config->get('require_preferred_label_for_'.$this->tableName())) {
-					$vs_label .= ' '.$vs_required_marker;
+				if (($type == 'preferred_label') && $o_config->get('show_required_field_marker') && $o_config->get('require_preferred_label_for_'.$this->tableName())) {
+					$label .= ' '.$required_marker;
 				}
 				
-				$vs_description = caExtractSettingValueByLocale($pa_bundle_settings, 'description', $g_ui_locale);
-				if (($vs_label) && ($vs_description)) { 
-					TooltipManager::add('#'.$vs_field_id, "<div class='tooltipHead'>{$vs_label_text}</div>{$vs_description}");
+				$description = caExtractSettingValueByLocale($bundle_settings, 'description', $g_ui_locale);
+				if (($label) && ($description)) { 
+					TooltipManager::add('#'.$field_id, "<div class='tooltipHead'>{$label_text}</div>{$description}");
 				}
 				
 				$bundle_code = $this->tableName().".{$bundle_code}";
 				break;
 			# -------------------------------------------------
 			case 'intrinsic':
-				if (!($pa_options['label'] = caExtractSettingValueByLocale($pa_bundle_settings, 'label', $g_ui_locale))) {
-					$pa_options['label'] = $this->getFieldInfo($ps_bundle_name, 'LABEL');
+				// Skip abandoned fields
+				if(in_array($bundle_name, ['sub_type_left_id', 'include_subtypes_left', 'sub_type_right_id', 'include_subtypes_right'], true)) { break; }
+				
+				if (!($options['label'] = caExtractSettingValueByLocale($bundle_settings, 'label', $g_ui_locale))) {
+					$options['label'] = $this->getFieldInfo($bundle_name, 'LABEL');
 				}
 				
-				$vs_view_path = (isset($pa_options['viewPath']) && $pa_options['viewPath']) ? $pa_options['viewPath'] : $pa_options['request']->getViewsDirectoryPath();
-				$o_view = new View($pa_options['request'], "{$vs_view_path}/bundles/");
+				$view_path = (isset($options['viewPath']) && $options['viewPath']) ? $options['viewPath'] : $options['request']->getViewsDirectoryPath();
+				$o_view = new View($options['request'], "{$view_path}/bundles/");
 			
-				$custom_view_exists = ($o_view->viewExists($s = $this->tableName()."_{$ps_bundle_name}.php"));
+				$custom_view_exists = ($o_view->viewExists($s = $this->tableName()."_{$bundle_name}.php"));
 					
-				$va_lookup_url_info = caJSONLookupServiceUrl($pa_options['request'], $this->tableName());
+				$lookup_url_info = caJSONLookupServiceUrl($options['request'], $this->tableName());
 				
-				if ($this->getFieldInfo($ps_bundle_name, 'IDENTITY')) {
-					$o_view->setVar('form_element', ($vn_id = (int)$this->get($ps_bundle_name)) ? $vn_id : "&lt;"._t('Not yet issued')."&gt;");
+				if ($this->getFieldInfo($bundle_name, 'IDENTITY')) {
+					$o_view->setVar('form_element', ($id = (int)$this->get($bundle_name)) ? $id : "&lt;"._t('Not yet issued')."&gt;");
 				} else {
-					$vb_read_only = (($pa_bundle_settings['readonly'] ?? false) || ($pa_options['request']->user->getBundleAccessLevel($this->tableName(), $ps_bundle_name) == __CA_BUNDLE_ACCESS_READONLY__)) ? true : false;
+					$read_only = (($bundle_settings['readonly'] ?? false) || ($options['request']->user->getBundleAccessLevel($this->tableName(), $bundle_name) == __CA_BUNDLE_ACCESS_READONLY__)) ? true : false;
 
-					$va_additional_field_options = [];
-					if($vn_width = caGetOption('width', $pa_bundle_settings)){
-						$va_additional_field_options['width'] = $vn_width;
+					$additional_field_options = [];
+					if($width = caGetOption('width', $bundle_settings)){
+						$additional_field_options['width'] = $width;
 					}
-					if($vn_height = caGetOption('height', $pa_bundle_settings)){
-						$va_additional_field_options['height'] = $vn_height;
+					if($height = caGetOption('height', $bundle_settings)){
+						$additional_field_options['height'] = $height;
 					}
 					
 					// Force intrinsic to value?
-					if(isset($forced_values[$ps_bundle_name]) && strlen($forced_values[$ps_bundle_name])) { 
-						$this->set($ps_bundle_name, $forced_values[$ps_bundle_name]);
+					if(isset($forced_values[$bundle_name]) && strlen($forced_values[$bundle_name])) { 
+						$this->set($bundle_name, $forced_values[$bundle_name]);
 					}
-					$o_view->setVar('form_element', $this->htmlFormElement($ps_bundle_name, ($this->getProperty('ID_NUMBERING_ID_FIELD') == $ps_bundle_name) ? $o_config->get('idno_element_display_format_without_label') : $o_config->get('bundle_element_display_format_without_label'), 
+					$o_view->setVar('form_element', $this->htmlFormElement($bundle_name, ($this->getProperty('ID_NUMBERING_ID_FIELD') == $bundle_name) ? $o_config->get('idno_element_display_format_without_label') : $o_config->get('bundle_element_display_format_without_label'), 
 						array_merge(
 							[	
-								'readonly' 					=> $vb_read_only,						
+								'readonly' 					=> $read_only,						
 								'error_icon' 				=> caNavIcon(__CA_NAV_ICON_ALERT__, 1),
 								'progress_indicator'		=> caNavIcon(__CA_NAV_ICON_SPINNER__, 1),
-								'lookup_url' 				=> ($va_lookup_url_info['intrinsic'] ?? null),
+								'lookup_url' 				=> ($lookup_url_info['intrinsic'] ?? null),
 								
-								'name'						=> $ps_placement_code.($pa_options['formName'] ?? '').$ps_bundle_name,
-								'usewysiwygeditor' 			=> ($pa_bundle_settings['usewysiwygeditor'] ?? false)
+								'name'						=> $placement_code.($options['formName'] ?? '').$bundle_name,
+								'usewysiwygeditor' 			=> ($bundle_settings['usewysiwygeditor'] ?? false)
 							],
-							$pa_options,
-							$va_additional_field_options
+							$options,
+							$additional_field_options
 						)
 					));
 					
 					if ($custom_view_exists) {
-						$o_view->setVar('form_element_raw', $this->htmlFormElement($ps_bundle_name, '^ELEMENT', 
+						$o_view->setVar('form_element_raw', $this->htmlFormElement($bundle_name, '^ELEMENT', 
 							array_merge(
 								array(	
-									'readonly' 					=> $vb_read_only,						
+									'readonly' 					=> $read_only,						
 									'error_icon' 				=> caNavIcon(__CA_NAV_ICON_ALERT__, 1),
 									'progress_indicator'		=> caNavIcon(__CA_NAV_ICON_SPINNER__, 1),
-									'lookup_url' 				=> ($va_lookup_url_info['intrinsic'] ?? null),
+									'lookup_url' 				=> ($lookup_url_info['intrinsic'] ?? null),
 								
-									'name'						=> $ps_placement_code.$pa_options['formName'].$ps_bundle_name,
-									'usewysiwygeditor' 			=> ($pa_bundle_settings['usewysiwygeditor'] ?? false)
+									'name'						=> $placement_code.$options['formName'].$bundle_name,
+									'usewysiwygeditor' 			=> ($bundle_settings['usewysiwygeditor'] ?? false)
 								),
-								$pa_options,
-								$va_additional_field_options
+								$options,
+								$additional_field_options
 							)
 						));
 					}
 				}
-				$o_view->setVar('errors', $pa_options['request']->getActionErrors($ps_bundle_name));
+				$o_view->setVar('errors', $options['request']->getActionErrors($bundle_name));
 				if (method_exists($this, "getDefaultMediaPreviewVersion")) {
-					$o_view->setVar('display_media', $this->getMediaTag($ps_bundle_name, $this->getDefaultMediaPreviewVersion($ps_bundle_name)));
+					$o_view->setVar('display_media', $this->getMediaTag($bundle_name, $this->getDefaultMediaPreviewVersion($bundle_name)));
 				}
 				
-				$vs_field_id = 'ca_intrinsic_'.($pa_options['formName'] ?? '').'_'.$ps_placement_code;
-				$vs_label = '<span class="formLabelText" id="'.$vs_field_id.'">'.$pa_options['label'].'</span>'; 
+				$field_id = 'ca_intrinsic_'.($options['formName'] ?? '').'_'.$placement_code;
+				$label = '<span class="formLabelText" id="'.$field_id.'">'.caNormalizeBundleLabel($options['label']).'</span>'; 
 				
 				if ($o_config->get('show_required_field_marker')) {
 					if (
-						($this->getFieldInfo($ps_bundle_name, 'FIELD_TYPE') == FT_TEXT) && is_array($va_bounds = $this->getFieldInfo($ps_bundle_name, 'BOUNDS_LENGTH')) && ($va_bounds[0] > 0)
+						($this->getFieldInfo($bundle_name, 'FIELD_TYPE') == FT_TEXT) && is_array($bounds = $this->getFieldInfo($bundle_name, 'BOUNDS_LENGTH')) && ($bounds[0] > 0)
 						||
 						(($this->getProperty('ID_NUMBERING_ID_FIELD') == $bundle_code) && (bool)$this->getAppConfig()->get('require_valid_id_number_for_'.$this->tableName()))
 					) {
-						$vs_label .= ' '.$vs_required_marker;
+						$label .= ' '.$required_marker;
 					} elseif (
-						in_array($this->getFieldInfo($ps_bundle_name, 'FIELD_TYPE'), array(FT_NUMBER, FT_HISTORIC_DATERANGE, FT_DATERANGE)) 
+						in_array($this->getFieldInfo($bundle_name, 'FIELD_TYPE'), array(FT_NUMBER, FT_HISTORIC_DATERANGE, FT_DATERANGE)) 
 						&& 
-						!$this->getFieldInfo($ps_bundle_name, 'IS_NULL')
+						!$this->getFieldInfo($bundle_name, 'IS_NULL')
 						&& 
-						!in_array($this->getFieldInfo($ps_bundle_name, 'DISPLAY_TYPE'), array(DT_SELECT, DT_CHECKBOXES, DT_RADIO_BUTTONS)) 
+						!in_array($this->getFieldInfo($bundle_name, 'DISPLAY_TYPE'), array(DT_SELECT, DT_CHECKBOXES, DT_RADIO_BUTTONS)) 
 					) {
-						$vs_label .= ' '.$vs_required_marker;
+						$label .= ' '.$required_marker;
 					}
 				}
 				
@@ -1764,96 +1842,101 @@ class BundlableLabelableBaseModelWithAttributes extends LabelableBaseModelWithAt
 					$this->set('access_inherit_from_parent', (bool)$this->getAppConfig()->get($this->tableName().'_access_inheritance_default') ? 1 : 0);
 				}
 				
-				$o_view->setVar('bundle_name', $ps_bundle_name);
+				$o_view->setVar('bundle_name', $bundle_name);
 				
-				$o_view->setVar('id_prefix', $pa_options['formName'] ?? null);
-				$o_view->setVar('placement_code', $ps_placement_code);
+				$o_view->setVar('id_prefix', $options['formName'] ?? null);
+				$o_view->setVar('placement_code', $placement_code);
 				
-				$o_view->setVar('settings', $pa_bundle_settings);
+				$o_view->setVar('settings', $bundle_settings);
 				$o_view->setVar('t_instance', $this);
-				$o_view->setVar('batch', (bool)(isset($pa_options['batch']) && $pa_options['batch']));
+				$o_view->setVar('batch', (bool)(isset($options['batch']) && $options['batch']));
 				
-				$vs_element = $custom_view_exists ? $o_view->render($s, true) : $o_view->render('intrinsic.php', true);
+				$element = $custom_view_exists ? $o_view->render($s, true) : $o_view->render('intrinsic.php', true);
 				
 				
-				if(!($vs_description =  caExtractSettingValueByLocale($pa_bundle_settings, 'description', $g_ui_locale))) {
-					$vs_description = $this->getFieldInfo($ps_bundle_name, 'DESCRIPTION');
+				if(!($description =  caExtractSettingValueByLocale($bundle_settings, 'description', $g_ui_locale))) {
+					$description = $this->getFieldInfo($bundle_name, 'DESCRIPTION');
 				}
 				
-				if (($pa_options['label']) && ($vs_description)) {
-					TooltipManager::add('#'.$vs_field_id, "<div class='tooltipHead'>".$pa_options['label']."</div>{$vs_description}");
+				if (($options['label']) && ($description)) {
+					TooltipManager::add('#'.$field_id, "<div class='tooltipHead'>".caNormalizeBundleLabel($options['label'])."</div>{$description}");
 				}
 				
-				if (isset($pa_bundle_settings['forACLAccessScreen']) && $pa_bundle_settings['forACLAccessScreen']) {
-					$vs_display_format = '^ELEMENT';
+				if (isset($bundle_settings['forACLAccessScreen']) && $bundle_settings['forACLAccessScreen']) {
+					$display_format = '^ELEMENT';
 				} else {
-					$vs_display_format = $o_config->get('bundle_element_display_format');
+					$display_format = $o_config->get('bundle_element_display_format');
 				}
 				break;
 			# -------------------------------------------------
 			case 'attribute':
 				// Bundle names for attributes are element codes. They may be prefixed with 'ca_attribute_' in older installations.
 				// Since getAttributeHTMLFormBundle() takes a straight element code we have to strip the prefix here
-				$vs_attr_element_code = caConvertBundleNameToCode($ps_bundle_name);
+				$attr_element_code = caConvertBundleNameToCode($bundle_name);
  		
-				$vs_display_format = $o_config->get('bundle_element_display_format');
+				$display_format = $o_config->get('bundle_element_display_format');
 				
-				$bundle_code = $this->tableName().".{$vs_attr_element_code}";
+				$bundle_code = $this->tableName().".{$attr_element_code}";
 				
-				if(!strlen($vs_element = $this->getAttributeHTMLFormBundle($pa_options['request'], $pa_options['formName'], $vs_attr_element_code, $ps_placement_code, $pa_bundle_settings, $pa_options))) {
+				if(ca_metadata_elements::isDeleted($attr_element_code)) { 
+					break;
+				}
+				
+				if(!strlen($element = $this->getAttributeHTMLFormBundle($options['request'], $options['formName'], $attr_element_code, $placement_code, $bundle_settings, $options))) {
 					// No bundle?
 					return null; 
 				}
-				$vs_field_id = 'ca_attribute_'.$pa_options['formName'].'_'.$vs_attr_element_code;
+				$field_id = 'ca_attribute_'.$options['formName'].'_'.$attr_element_code;
 				
-				if (!$vs_label_text) { $vs_label_text = $this->getAttributeLabel($vs_attr_element_code); }
+				if (!$label_text) { $label_text = $this->getAttributeLabel($attr_element_code); }
+				$label_text = caNormalizeBundleLabel($label_text);
 				
-				if ($vb_batch) {
-					$t_element = ca_metadata_elements::getInstance($vs_attr_element_code);
-					$va_type_restrictions = $t_element->getTypeRestrictionsForDisplay($this->tableNum());
-					if (sizeof($va_type_restrictions)) {
-						$vs_restriction_list = join("; ", $va_type_restrictions);
-						$vs_label = '<span class="formLabelText" id="'.$vs_field_id.'">'.$vs_label_text.'</span> <span class="formLabelSubtext" id="subtext_'.$vs_field_id.'">('.caTruncateStringWithEllipsis($vs_restriction_list, 75).')</span>'; 
-						TooltipManager::add("#subtext_{$vs_field_id}", "<div class='tooltipHead'>"._t("Restricted to types")."</div>".join("<br/>", $va_type_restrictions));
+				if ($batch) {
+					$t_element = ca_metadata_elements::getInstance($attr_element_code);
+					$type_restrictions = $t_element->getTypeRestrictionsForDisplay($this->tableNum());
+					if (sizeof($type_restrictions)) {
+						$restriction_list = join("; ", $type_restrictions);
+						$label = '<span class="formLabelText" id="'.$field_id.'">'.$label_text.'</span> <span class="formLabelSubtext" id="subtext_'.$field_id.'">('.caTruncateStringWithEllipsis($restriction_list, 75).')</span>'; 
+						TooltipManager::add("#subtext_{$field_id}", "<div class='tooltipHead'>"._t("Restricted to types")."</div>".join("<br/>", $type_restrictions));
 					} else {
-						$vs_label = '<span class="formLabelText" id="'.$vs_field_id.'">'.$vs_label_text.'</span>'; 
+						$label = '<span class="formLabelText" id="'.$field_id.'">'.$label_text.'</span>'; 
 					}
 				} else {
-					$vs_label = '<span class="formLabelText" id="'.$vs_field_id.'">'.$vs_label_text.'</span>'; 
+					$label = '<span class="formLabelText" id="'.$field_id.'">'.$label_text.'</span>'; 
 				}
 
 				// Fall back to element description if applicable
-				if(!($vs_description =  caExtractSettingValueByLocale($pa_bundle_settings, 'description', $g_ui_locale))) {
-					$vs_description = $this->getAttributeDescription($vs_attr_element_code);
+				if(!($description =  caExtractSettingValueByLocale($bundle_settings, 'description', $g_ui_locale))) {
+					$description = $this->getAttributeDescription($attr_element_code);
 				}
 
-                $vs_documentation_url =  trim((isset($pa_bundle_settings['documentation_url']) && $pa_bundle_settings['documentation_url']) ? $pa_bundle_settings['documentation_url']  : $vs_documentation_url = $this->getAttributeDocumentationUrl($vs_attr_element_code));
+                $documentation_url =  trim((isset($bundle_settings['documentation_url']) && $bundle_settings['documentation_url']) ? $bundle_settings['documentation_url']  : $documentation_url = $this->getAttributeDocumentationUrl($attr_element_code));
 
-				if ($t_element = ca_metadata_elements::getInstance($vs_attr_element_code)) {
+				if ($t_element = ca_metadata_elements::getInstance($attr_element_code)) {
 					if ($o_config->get('show_required_field_marker') && (($t_element->getSetting('minChars') > 0) || ((bool)$t_element->getSetting('mustNotBeBlank')) || ((bool)$t_element->getSetting('requireValue')))) { 
-						$vs_label .= ' '.$vs_required_marker;
+						$label .= ' '.$required_marker;
 					}
 				}
 				
-				if (($vs_label_text) && ($vs_description)) {
-					TooltipManager::add('#'.$vs_field_id, "<div class='tooltipHead'>{$vs_label_text}</div>{$vs_description}");
+				if (($label_text) && ($description)) {
+					TooltipManager::add('#'.$field_id, "<div class='tooltipHead'>{$label_text}</div>{$description}");
 				}
 		
 				break;
 			# -------------------------------------------------
 			case 'related_table':
-				if (is_array($va_error_objects = $pa_options['request']->getActionErrors($ps_bundle_name, 'general')) && sizeof($va_error_objects)) {
-					$vs_display_format = $o_config->get('bundle_element_error_display_format');
-					foreach($va_error_objects as $o_e) {
-						$va_errors[] = $o_e->getErrorDescription();
+				if (is_array($error_objects = $options['request']->getActionErrors($bundle_name, 'general')) && sizeof($error_objects)) {
+					$display_format = $o_config->get('bundle_element_error_display_format');
+					foreach($error_objects as $o_e) {
+						$errors[] = $o_e->getErrorDescription();
 					}
 				} else {
-					$vs_display_format = $o_config->get('bundle_element_display_format');
+					$display_format = $o_config->get('bundle_element_display_format');
 				}
 				
-				$bundle_code = $ps_bundle_name;
+				$bundle_code = $bundle_name;
 				
-				switch($ps_bundle_name) {
+				switch($bundle_name) {
 					# -------------------------------
 					case 'ca_object_representations':
 					case 'ca_entities':
@@ -1867,25 +1950,28 @@ class BundlableLabelableBaseModelWithAttributes extends LabelableBaseModelWithAt
 					case 'ca_movements':
 					case 'ca_tour_stops':
 					case 'ca_sets':
-						if (($this->_CONFIG->get($ps_bundle_name.'_disable')) && ($ps_bundle_name !== 'ca_object_representations')) { return ''; }		// don't display if master "disable" switch is set
-						$pa_options['start'] = 0; $pa_options['limit'] = caGetOption('numPerPage', $pa_bundle_settings, 10);
-						$vs_element = $this->getRelatedHTMLFormBundle($pa_options['request'], $pa_options['formName'], $ps_bundle_name, $ps_placement_code, $pa_bundle_settings, $pa_options);	
+						if (($this->_CONFIG->get($bundle_name.'_disable')) && ($bundle_name !== 'ca_object_representations')) { return ''; }		// don't display if master "disable" switch is set
+						$options['start'] = 0; $options['limit'] = caGetOption('numPerPage', $bundle_settings, 100);
+						$element = $this->getRelatedHTMLFormBundle($options['request'], $options['formName'], $bundle_name, $placement_code, $bundle_settings, $options);	
+						if($options['relatedListOnly'] ?? false) {
+							return $element;
+						}
 						break;
 					# -------------------------------
 					case 'ca_object_lots':
-						if ($this->_CONFIG->get($ps_bundle_name.'_disable')) { break; }		// don't display if master "disable" switch is set
+						if ($this->_CONFIG->get($bundle_name.'_disable')) { break; }		// don't display if master "disable" switch is set
 						
-						$pa_lot_options = array('batch' => $vb_batch);
-						if (($this->tableName() != 'ca_object_lots') && ($vn_lot_id = $pa_options['request']->getParameter('lot_id', pInteger))) {
-							$pa_lot_options['force'][] = $vn_lot_id;
+						$lot_options = array('batch' => $batch);
+						if (($this->tableName() != 'ca_object_lots') && ($lot_id = $options['request']->getParameter('lot_id', pInteger))) {
+							$lot_options['force'][] = $lot_id;
 						}
-						$vs_element = $this->getRelatedHTMLFormBundle($pa_options['request'], $pa_options['formName'], $ps_bundle_name, $ps_placement_code, $pa_bundle_settings, array_merge($pa_options, $pa_lot_options));	
+						$element = $this->getRelatedHTMLFormBundle($options['request'], $options['formName'], $bundle_name, $placement_code, $bundle_settings, array_merge($options, $lot_options));	
 						break;
 					# -------------------------------
 					case 'ca_representation_annotations':
-						$pa_options['fields'] = array('ca_representation_annotations.status', 'ca_representation_annotations.access', 'ca_representation_annotations.props', 'ca_representation_annotations.representation_id');
+						$options['fields'] = array('ca_representation_annotations.status', 'ca_representation_annotations.access', 'ca_representation_annotations.props', 'ca_representation_annotations.representation_id');
 						
-						$vs_element = $this->getRepresentationAnnotationHTMLFormBundle($pa_options['request'], $pa_options['formName'], $ps_placement_code, $pa_bundle_settings, $pa_options);	
+						$element = $this->getRepresentationAnnotationHTMLFormBundle($options['request'], $options['formName'], $placement_code, $bundle_settings, $options);	
 
 						break;
 					# -------------------------------
@@ -1902,127 +1988,132 @@ class BundlableLabelableBaseModelWithAttributes extends LabelableBaseModelWithAt
 					case 'ca_movements_related_list':
 					case 'ca_tour_stops_related_list':
 					case 'ca_object_lots_related_list':
-						$vs_table_name = preg_replace("/_related_list|_table$/", '', $ps_bundle_name);
-						if (($this->_CONFIG->get($vs_table_name. '_disable'))) { return ''; }		// don't display if master "disable" switch is set
-						$pa_options['start'] = 0;
-						$vs_element = $this->getRelatedListHTMLFormBundle($pa_options['request'], $ps_bundle_name, $pa_options['formName'], $ps_placement_code, $pa_bundle_settings, $pa_options);
+						$table_name = preg_replace("/_related_list|_table$/", '', $bundle_name);
+						if (($this->_CONFIG->get($table_name. '_disable'))) { return ''; }		// don't display if master "disable" switch is set
+						$options['start'] = 0;
+						$element = $this->getRelatedListHTMLFormBundle($options['request'], $bundle_name, $options['formName'], $placement_code, $bundle_settings, $options);
+						if($options['relatedListOnly'] ?? false) {
+							return $element;
+						}
 						break;
 					# -------------------------------
 					default:
-						$vs_element = "'{$ps_bundle_name}' is not a valid related-table bundle name";
+						$element = "'{$bundle_name}' is not a valid related-table bundle name";
 						break;
 					# -------------------------------
 				}
 				
-				if (!$vs_label_text) { $vs_label_text = $va_info['label']; }				
-				$vs_label = '<span class="formLabelText" id="'.$pa_options['formName'].'_'.$ps_placement_code.'">'.$vs_label_text.'</span>'; 
+				if (!$label_text) { $label_text = $info['label']; }	
+				$label_text = caNormalizeBundleLabel($label_text);
+							
+				$label = '<span class="formLabelText" id="'.$options['formName'].'_'.$placement_code.'">'.$label_text.'</span>'; 
 					
-				if ($o_config->get('show_required_field_marker') && (($pa_bundle_settings['minRelationshipsPerRow'] ?? 0) > 0)) {
-					$vs_label .= ' '.$vs_required_marker;
+				if ($o_config->get('show_required_field_marker') && (($bundle_settings['minRelationshipsPerRow'] ?? 0) > 0)) {
+					$label .= ' '.$required_marker;
 				}
-				$vs_description = caExtractSettingValueByLocale($pa_bundle_settings, 'description', $g_ui_locale);
+				$description = caExtractSettingValueByLocale($bundle_settings, 'description', $g_ui_locale);
 				
-				if (($vs_label_text) && ($vs_description)) {
-					TooltipManager::add('#'.$pa_options['formName'].'_'.$ps_placement_code, "<div class='tooltipHead'>{$vs_label}</div>{$vs_description}");
+				if (($label_text) && ($description)) {
+					TooltipManager::add('#'.$options['formName'].'_'.$placement_code, "<div class='tooltipHead'>{$label}</div>{$description}");
 				}
 				break;
 			# -------------------------------------------------
 			case 'special':
-				if (is_array($va_error_objects = $pa_options['request']->getActionErrors($ps_bundle_name, 'general')) && sizeof($va_error_objects)) {
-					$vs_display_format = $o_config->get('bundle_element_error_display_format');
-					foreach($va_error_objects as $o_e) {
-						$va_errors[] = $o_e->getErrorDescription();
+				if (is_array($error_objects = $options['request']->getActionErrors($bundle_name, 'general')) && sizeof($error_objects)) {
+					$display_format = $o_config->get('bundle_element_error_display_format');
+					foreach($error_objects as $o_e) {
+						$errors[] = $o_e->getErrorDescription();
 					}
 				} else {
-					$vs_display_format = $o_config->get('bundle_element_display_format');
+					$display_format = $o_config->get('bundle_element_display_format');
 				}
 				
-				$vb_read_only = ($pa_options['request']->user->getBundleAccessLevel($this->tableName(), $ps_bundle_name) == __CA_BUNDLE_ACCESS_READONLY__) ? true : false;
-				if (!($pa_bundle_settings['readonly'] ?? false)) { $pa_bundle_settings['readonly'] = (!isset($pa_bundle_settings['readonly']) || !$pa_bundle_settings['readonly']) ? $vb_read_only : true;	}
+				$read_only = ($options['request']->user->getBundleAccessLevel($this->tableName(), $bundle_name) == __CA_BUNDLE_ACCESS_READONLY__) ? true : false;
+				if (!($bundle_settings['readonly'] ?? false)) { $bundle_settings['readonly'] = (!isset($bundle_settings['readonly']) || !$bundle_settings['readonly']) ? $read_only : true;	}
 		
 				
-				switch($ps_bundle_name) {
+				switch($bundle_name) {
 					# -------------------------------
 					// 
 					case 'generic':
-						if ($vb_batch) { return null; } // not supported in batch mode
-						$vs_element = $this->getGenericFormBundle($pa_options['request'], $pa_options['formName'], $ps_placement_code, $pa_options, $pa_bundle_settings);
+						if ($batch) { return null; } // not supported in batch mode
+						$element = $this->getGenericFormBundle($options['request'], $options['formName'], $placement_code, $options, $bundle_settings);
 						break;
 					# -------------------------------
 					// This bundle is only available when editing objects of type ca_representation_annotations
 					case 'ca_representation_annotation_properties':
-						if ($vb_batch) { return null; } // not supported in batch mode
+						if ($batch) { return null; } // not supported in batch mode
 						if (!$this->useInEditor()) { return null; }
-						foreach($this->getPropertyList() as $vs_property) {
-							$vs_element .= $this->getPropertyHTMLFormBundle($pa_options['request'], $pa_options['formName'], $ps_placement_code, $vs_property, $pa_options);
+						foreach($this->getPropertyList() as $property) {
+							$element .= $this->getPropertyHTMLFormBundle($options['request'], $options['formName'], $placement_code, $property, $options);
 						}
 						break;
 					# -------------------------------
 					// This bundle is only available when editing objects of type ca_sets
 					case 'ca_set_items':
-						if ($vb_batch) { return null; } // not supported in batch mode
-						$vs_element .= $this->getSetItemHTMLFormBundle($pa_options['request'], $pa_options['formName'], $ps_placement_code, $pa_options, $pa_bundle_settings);
+						if ($batch) { return null; } // not supported in batch mode
+						$element .= $this->getSetItemHTMLFormBundle($options['request'], $options['formName'], $placement_code, $options, $bundle_settings);
 						break;
 					# -------------------------------
 					// This bundle is only available for types which support set membership
 					case 'ca_sets_checklist':
 						require_once(__CA_MODELS_DIR__."/ca_sets.php");	// need to include here to avoid dependency errors on parse/compile
 						$t_set = new ca_sets();
-						$vs_element .= $t_set->getItemSetMembershipHTMLFormBundle($pa_options['request'], $pa_options['formName'], $ps_placement_code, $this->tableNum(), $this->getPrimaryKey(), $pa_options['request']->getUserID(), $pa_bundle_settings, $pa_options);
+						$element .= $t_set->getItemSetMembershipHTMLFormBundle($options['request'], $options['formName'], $placement_code, $this->tableNum(), $this->getPrimaryKey(), $options['request']->getUserID(), $bundle_settings, $options);
 						break;
 					# -------------------------------
 					// This bundle is only available when editing objects of type ca_editor_uis
 					case 'ca_editor_ui_screens':
-						if ($vb_batch) { return null; } // not supported in batch mode
-						$vs_element .= $this->getScreenHTMLFormBundle($pa_options['request'], $pa_options['formName'], $ps_placement_code, $pa_options);
+						if ($batch) { return null; } // not supported in batch mode
+						$element .= $this->getScreenHTMLFormBundle($options['request'], $options['formName'], $placement_code, $options);
 						break;
 					# -------------------------------
 					// This bundle is only available when editing objects of type ca_editor_ui_screens
 					case 'ca_editor_ui_bundle_placements':
-						if ($vb_batch) { return null; } // not supported in batch mode
-						$vs_element .= $this->getPlacementsHTMLFormBundle($pa_options['request'], $pa_options['formName'], $ps_placement_code, $pa_options);
+						if ($batch) { return null; } // not supported in batch mode
+						$element .= $this->getPlacementsHTMLFormBundle($options['request'], $options['formName'], $placement_code, $options);
 						break;
 					# -------------------------------
 					// This bundle is only available when editing objects of type ca_tours
 					case 'ca_tour_stops_list':
-						if ($vb_batch) { return null; } // not supported in batch mode
-						$vs_element .= $this->getTourStopHTMLFormBundle($pa_options['request'], $pa_options['formName'], $ps_placement_code, $pa_options);
+						if ($batch) { return null; } // not supported in batch mode
+						$element .= $this->getTourStopHTMLFormBundle($options['request'], $options['formName'], $placement_code, $options);
 						break;
 					# -------------------------------
 					// Hierarchy navigation bar for hierarchical tables
 					case 'hierarchy_navigation':
-						if ($vb_batch) { return null; } // not supported in batch mode
+						if ($batch) { return null; } // not supported in batch mode
 						if ($this->isHierarchical()) {
-							$vs_element .= $this->getHierarchyNavigationHTMLFormBundle($pa_options['request'], $pa_options['formName'], $ps_placement_code, $pa_options, $pa_bundle_settings);
+							$element .= $this->getHierarchyNavigationHTMLFormBundle($options['request'], $options['formName'], $placement_code, $options, $bundle_settings);
 						}
 						break;
 					# -------------------------------
 					// Hierarchical item location control
 					case 'hierarchy_location':
 						if ($this->isHierarchical()) {
-							$vs_element .= $this->getHierarchyLocationHTMLFormBundle($pa_options['request'], $pa_options['formName'], $ps_placement_code, $pa_options, $pa_bundle_settings);
+							$element .= $this->getHierarchyLocationHTMLFormBundle($options['request'], $options['formName'], $placement_code, $options, $bundle_settings);
 						}
 						break;
 					# -------------------------------
 					// Tools for managing hierarchy
 					case 'hierarchy_tools':
 						if ($this->isHierarchical()) {
-							$vs_element .= $this->getHierarchyToolsHTMLFormBundle($pa_options['request'], $pa_options['formName'], $ps_placement_code, $pa_options, $pa_bundle_settings);
+							$element .= $this->getHierarchyToolsHTMLFormBundle($options['request'], $options['formName'], $placement_code, $options, $bundle_settings);
 						}
 						break;
 					# -------------------------------
 					// This bundle is only available when editing objects of type ca_search_forms
 					case 'ca_search_form_placements':
-						if ($vb_batch) { return null; } // not supported in batch mode
+						if ($batch) { return null; } // not supported in batch mode
 						//if (!$this->getPrimaryKey()) { return ''; }
-						$vs_element .= $this->getSearchFormHTMLFormBundle($pa_options['request'], $pa_options['formName'], $ps_placement_code, $pa_options);
+						$element .= $this->getSearchFormHTMLFormBundle($options['request'], $options['formName'], $placement_code, $options);
 						break;
 					# -------------------------------
 					// This bundle is only available when editing objects of type ca_bundle_displays
 					case 'ca_bundle_display_placements':
-						if ($vb_batch) { return null; } // not supported in batch mode
+						if ($batch) { return null; } // not supported in batch mode
 						//if (!$this->getPrimaryKey()) { return ''; }
-						$vs_element .= $this->getBundleDisplayHTMLFormBundle($pa_options['request'], $pa_options['formName'], $ps_placement_code, $pa_options);
+						$element .= $this->getBundleDisplayHTMLFormBundle($options['request'], $options['formName'], $placement_code, $options);
 						break;
 					# -------------------------------
 					// This bundle is only available when editing objects of type ca_bundle_displays
@@ -2030,134 +2121,148 @@ class BundlableLabelableBaseModelWithAttributes extends LabelableBaseModelWithAt
 					case 'ca_search_form_type_restrictions':
 					case 'ca_editor_ui_screen_type_restrictions':
 					case 'ca_editor_ui_type_restrictions':
-						$vs_element .= $this->getTypeRestrictionsHTMLFormBundle($pa_options['request'], $pa_options['formName'], $ps_placement_code, $pa_options);
+					case 'ca_relationship_type_restrictions':
+					case 'ca_set_type_restrictions':
+						$element .= $this->getTypeRestrictionsHTMLFormBundle($options['request'], $options['formName'], $placement_code, $options);
 						break;
 					# -------------------------------
 					// This bundle is only available when editing objects of type ca_bundle_displays
 					case 'ca_metadata_alert_rule_type_restrictions':
-						$vs_element .= $this->getTypeRestrictionsHTMLFormBundle($pa_options['request'], $pa_options['formName'], $ps_placement_code, $pa_options);
+						$element .= $this->getTypeRestrictionsHTMLFormBundle($options['request'], $options['formName'], $placement_code, $options);
 						break;
 					# -------------------------------
 					// 
 					case 'ca_users':
-						if (!$pa_options['request']->user->canDoAction('is_administrator') && ($pa_options['request']->getUserID() != $this->get('user_id'))) { return ''; }	// don't allow setting of per-user access if user is not owner
-						$vs_element .= $this->getUserHTMLFormBundle($pa_options['request'], $pa_options['formName'], $ps_placement_code, $this->tableNum(), $this->getPrimaryKey(), $pa_options['request']->getUserID(), $pa_options);
+						if (!$options['request']->user->canDoAction('is_administrator') && ($options['request']->getUserID() != $this->get('user_id'))) { return ''; }	// don't allow setting of per-user access if user is not owner
+						$element .= $this->getUserHTMLFormBundle($options['request'], $options['formName'], $placement_code, $this->tableNum(), $this->getPrimaryKey(), $options['request']->getUserID(), $options);
 						break;
 					# -------------------------------
 					// 
 					case 'ca_user_groups':
-						if (!$pa_options['request']->user->canDoAction('is_administrator') && ($pa_options['request']->getUserID() != $this->get('user_id'))) { return ''; }	// don't allow setting of group access if user is not owner
-						$vs_element .= $this->getUserGroupHTMLFormBundle($pa_options['request'], $pa_options['formName'], $ps_placement_code, $this->tableNum(), $this->getPrimaryKey(), $pa_options['request']->getUserID(), $pa_options);
+						if (!$options['request']->user->canDoAction('is_administrator') && ($options['request']->getUserID() != $this->get('user_id'))) { return ''; }	// don't allow setting of group access if user is not owner
+						$element .= $this->getUserGroupHTMLFormBundle($options['request'], $options['formName'], $placement_code, $this->tableNum(), $this->getPrimaryKey(), $options['request']->getUserID(), $options);
+						break;
+					# -------------------------------
+					// 
+					case 'anonymous_access':
+						if ($batch) { return null; } // not supported in batch mode
+						if (!($this instanceof ca_sets)) { return null; }
+
+						$element .= $this->getAnonymousAccessHTMLFormBundle($options['request'], $options['formName'], $placement_code, $this->tableNum(), $this->getPrimaryKey(), $options['request']->getUserID(), $options);
 						break;
 					# -------------------------------
 					// 
 					case 'ca_user_roles':
-						if (!$pa_options['request']->user->canDoAction('is_administrator') && ($pa_options['request']->getUserID() != $this->get('user_id'))) { return ''; }	// don't allow setting of group access if user is not owner
-						$vs_element .= $this->getUserRoleHTMLFormBundle($pa_options['request'], $pa_options['formName'], $ps_placement_code, $this->tableNum(), $this->getPrimaryKey(), $pa_options['request']->getUserID(), $pa_options);
+						if (!$options['request']->user->canDoAction('is_administrator') && ($options['request']->getUserID() != $this->get('user_id'))) { return ''; }	// don't allow setting of group access if user is not owner
+						
+						if(in_array($this->tableName(), ['ca_editor_uis', 'ca_editor_ui_screens'], true)) { 
+						    $options['defaultAccess'] = __CA_BUNDLE_ACCESS_EDIT__;
+						}
+						$element .= $this->getUserRoleHTMLFormBundle($options['request'], $options['formName'], $placement_code, $this->tableNum(), $this->getPrimaryKey(), $options['request']->getUserID(), $options);
 						break;
 					# -------------------------------
 					case 'settings':
-						if ($vb_batch) { return null; } // not supported in batch mode
-						$vs_element .= $this->getHTMLSettingFormBundle($pa_options['request'], $pa_options['formName'], $ps_placement_code, $this->tableNum(), $pa_options);
+						if ($batch) { return null; } // not supported in batch mode
+						$element .= $this->getHTMLSettingFormBundle($options['request'], $options['formName'], $placement_code, $this->tableNum(), $options);
 						break;
 					# -------------------------------
 					// This bundle is only available when editing objects of type ca_object_representations
 					case 'ca_object_representations_media_display':
 						AssetLoadManager::register('3dmodels');
-						if ($vb_batch) { return null; } // not supported in batch mode
-						$vs_element .= $this->getMediaDisplayHTMLFormBundle($pa_options['request'], $pa_options['formName'], $ps_placement_code, $pa_bundle_settings, $pa_options);
+						if ($batch) { return null; } // not supported in batch mode
+						$element .= $this->getMediaDisplayHTMLFormBundle($options['request'], $options['formName'], $placement_code, $bundle_settings, $options);
 						break;
 					# -------------------------------
 					// This bundle is only available when editing objects of type ca_object_representations
 					case 'ca_object_representation_captions':
-						if ($vb_batch) { return null; } // not supported in batch mode
+						if ($batch) { return null; } // not supported in batch mode
 						if (!$this->representationIsOfClass("video") && !$this->representationIsOfClass("audio")) { return ''; }
-						$vs_element .= $this->getCaptionHTMLFormBundle($pa_options['request'], $pa_options['formName'], $ps_placement_code, $pa_bundle_settings, $pa_options);
+						$element .= $this->getCaptionHTMLFormBundle($options['request'], $options['formName'], $placement_code, $bundle_settings, $options);
 						break;
 					# -------------------------------
 					// This bundle is only available when editing objects of type ca_object_representations
 					case 'ca_object_representation_sidecars':
 						AssetLoadManager::register('3dmodels');
-						if ($vb_batch) { return null; } // not supported in batch mode
-						$vs_element .= $this->getSidecarHTMLFormBundle($pa_options['request'], $pa_options['formName'], $ps_placement_code, $pa_bundle_settings, $pa_options);
+						if ($batch) { return null; } // not supported in batch mode
+						$element .= $this->getSidecarHTMLFormBundle($options['request'], $options['formName'], $placement_code, $bundle_settings, $options);
 						break;
 					# -------------------------------
 					// This bundle is only available for objects
 					case 'ca_objects_components_list':
-						if ($vb_batch) { return null; } // not supported in batch mode
-						if (!$pa_options['request']->user->canDoAction('can_edit_ca_objects')) { break; }
+						if ($batch) { return null; } // not supported in batch mode
+						if (!$options['request']->user->canDoAction('can_edit_ca_objects')) { break; }
 						if (!$this->canTakeComponents() && !$this->isComponent()) { return null; }
-						$vs_element .= $this->getComponentListHTMLFormBundle($pa_options['request'], $pa_options['formName'], $ps_placement_code, $pa_bundle_settings, $pa_options);
+						$element .= $this->getComponentListHTMLFormBundle($options['request'], $options['formName'], $placement_code, $bundle_settings, $options);
 						
 						break;
 					# -------------------------------s
 					case 'ca_objects_history':		// summary of object accession, movement, exhibition and deaccession
 					case 'ca_objects_location':		// storage location via ca_objects_x_storage_locations or ca_movements_x_objects
 					case 'history_tracking_chronology':
-						if (!$this->getPrimaryKey() && !$vb_batch) { return null; }	// not supported for new records
-						if (!$pa_options['request']->user->canDoAction('can_edit_ca_objects')) { break; }
+						if (!$this->getPrimaryKey() && !$batch) { return null; }	// not supported for new records
+						if (!$options['request']->user->canDoAction('can_edit_ca_objects')) { break; }
 					
-					    if (strlen($pb_show_child_history = $pa_options['request']->getParameter("showChildHistory", pInteger))) {
-					        Session::setVar("{$ps_bundle_name}_showChildHistory", (bool)$pb_show_child_history);
+					    if (strlen($pb_show_child_history = $options['request']->getParameter("showChildHistory", pInteger))) {
+					        Session::setVar("{$bundle_name}_showChildHistory", (bool)$pb_show_child_history);
 					    }
-						$vs_element .= $this->getHistoryTrackingChronologyHTMLFormBundle($pa_options['request'], $pa_options['formName'], $ps_placement_code, $pa_bundle_settings, array_merge($pa_options, ['bundleName' => $ps_bundle_name, 'showChildHistory' => Session::getVar("{$ps_bundle_name}_showChildHistory")]));
+						$element .= $this->getHistoryTrackingChronologyHTMLFormBundle($options['request'], $options['formName'], $placement_code, $bundle_settings, array_merge($options, ['bundleName' => $bundle_name, 'showChildHistory' => Session::getVar("{$bundle_name}_showChildHistory")]));
 						
 						break;
 					# -------------------------------
 					// This bundle is available for objects, object lots and collections
 					case 'ca_objects_deaccession':		// deaccession information
-						if (!$vb_batch && !$this->getPrimaryKey()) { return null; }	// not supported for new records
-						if (!$pa_options['request']->user->canDoAction('can_edit_ca_objects')) { break; }
+						if (!$batch && !$this->getPrimaryKey()) { return null; }	// not supported for new records
+						if (!$options['request']->user->canDoAction('can_edit_ca_objects')) { break; }
 					
-						$vs_element .= $this->getDeaccessionHTMLFormBundle($pa_options['request'], $pa_options['formName'], $ps_placement_code, $pa_bundle_settings, $pa_options);
+						$element .= $this->getDeaccessionHTMLFormBundle($options['request'], $options['formName'], $placement_code, $bundle_settings, $options);
 						
 						break;
 					# -------------------------------
 					// This bundle is only available for objects
 					case 'ca_object_checkouts':		// object checkout information
-						if ($vb_batch) { return null; } // not supported in batch mode
-						if (!$vb_batch && !$this->getPrimaryKey()) { return null; }	// not supported for new records
-						if (!$pa_options['request']->user->canDoAction('can_edit_ca_objects')) { break; }
+						if ($batch) { return null; } // not supported in batch mode
+						if (!$batch && !$this->getPrimaryKey()) { return null; }	// not supported for new records
+						if (!$options['request']->user->canDoAction('can_edit_ca_objects')) { break; }
 					
-						$vs_element .= $this->getObjectCheckoutsHTMLFormBundle($pa_options['request'], $pa_options['formName'], $ps_placement_code, $pa_bundle_settings, $pa_options);
+						$element .= $this->getObjectCheckoutsHTMLFormBundle($options['request'], $options['formName'], $placement_code, $bundle_settings, $options);
 						
 						break;
 					# -------------------------------
 					// This bundle is only available for relationships that include an object on one end
 					case 'ca_object_representation_chooser':
-						if ($vb_batch) { return null; } // not supported in batch mode
-						$vs_element .= $this->getRepresentationChooserHTMLFormBundle($pa_options['request'], $pa_options['formName'], $ps_placement_code, $pa_bundle_settings, $pa_options);
+						if ($batch) { return null; } // not supported in batch mode
+						$element .= $this->getRepresentationChooserHTMLFormBundle($options['request'], $options['formName'], $placement_code, $bundle_settings, $options);
 						break;
 					# -------------------------------
 					// This bundle is only available for storage locations
 					case 'ca_storage_locations_current_contents':		// objects in storage location via ca_objects_x_storage_locations or ca_movements_x_objects
 					case 'history_tracking_current_contents':
-						if ($vb_batch) { return null; } 				// not supported in batch mode
+						if ($batch) { return null; } 				// not supported in batch mode
 						if (!$this->getPrimaryKey()) { return null; }	// not supported for new records
-						if (!$pa_options['request']->user->canDoAction('can_edit_ca_storage_locations')) { break; }
+						if (!$options['request']->user->canDoAction('can_edit_ca_storage_locations')) { break; }
 					
-						$vs_element .= $this->getHistoryTrackingCurrentContentsHTMLFormBundle($pa_options['request'], $pa_options['formName'], $ps_placement_code, $pa_bundle_settings, $pa_options);
+						$element .= $this->getHistoryTrackingCurrentContentsHTMLFormBundle($options['request'], $options['formName'], $placement_code, $bundle_settings, $options);
 						
 						break;
 					# -------------------------------
 					// This bundle is only available for objects
 					case 'ca_object_circulation_status':		// circulation status for objects (part of the library module)
-						if ($vb_batch) { return null; } // not supported in batch mode
-						if (!$pa_options['request']->user->canDoAction('can_edit_ca_objects')) { break; }
+						if ($batch) { return null; } // not supported in batch mode
+						if (!$options['request']->user->canDoAction('can_edit_ca_objects')) { break; }
 
-						$vs_element .= $this->getObjectCirculationStatusHTMLFormBundle($pa_options['request'], $pa_options['formName'], $ps_placement_code, $pa_bundle_settings, $pa_options);
+						$element .= $this->getObjectCirculationStatusHTMLFormBundle($options['request'], $options['formName'], $placement_code, $bundle_settings, $options);
 
 						break;
 					# -------------------------------
 					// This bundle is only available for items that can be used as authority references (object, entities, occurrences, list items, etc.)
 					case 'authority_references_list':
-						$vs_element .= $this->getAuthorityReferenceListHTMLFormBundle($pa_options['request'], $pa_options['formName'], $ps_placement_code, $pa_bundle_settings, $pa_options);
+						$element .= $this->getAuthorityReferenceListHTMLFormBundle($options['request'], $options['formName'], $placement_code, $bundle_settings, $options);
 						break;
 					# -------------------------------
 					// This bundle is only available items for batch editing on representable models
 					case 'ca_object_representations_access_status':
-						if (($vb_batch) && (is_a($this, 'RepresentableBaseModel'))) {
-							$vs_element .= $this->getObjectRepresentationAccessStatusHTMLFormBundle($pa_options['request'], $pa_options['formName'], $ps_placement_code, $pa_bundle_settings, $pa_options);
+						if (($batch) && (is_a($this, 'RepresentableBaseModel'))) {
+							$element .= $this->getObjectRepresentationAccessStatusHTMLFormBundle($options['request'], $options['formName'], $placement_code, $bundle_settings, $options);
 						} else {
 							return null;
 						}
@@ -2165,100 +2270,102 @@ class BundlableLabelableBaseModelWithAttributes extends LabelableBaseModelWithAt
 					# -------------------------------
 					// This bundle is only available for md alert rules
 					case 'ca_metadata_alert_triggers':
-						if ($vb_batch) { return null; } // not supported in batch mode
+						if ($batch) { return null; } // not supported in batch mode
 						if (!($this instanceof ca_metadata_alert_rules)) { return null; }
 
-						$vs_element .= $this->getTriggerHTMLFormBundle($pa_options['request'], $pa_options['formName'], $ps_placement_code, $pa_bundle_settings, $pa_options);
+						$element .= $this->getTriggerHTMLFormBundle($options['request'], $options['formName'], $placement_code, $bundle_settings, $options);
 						break;
 					# -------------------------------
 					// This bundle is only available for ca_metadata_dictionary_entries
 					case 'ca_metadata_dictionary_rules':
-						if ($vb_batch) { return null; } // not supported in batch mode
+						if ($batch) { return null; } // not supported in batch mode
 						if (!($this instanceof ca_metadata_dictionary_entries)) { return null; }
 
-						$vs_element .= $this->getRulesHTMLFormBundle($pa_options['request'], $pa_options['formName'], $ps_placement_code, $pa_bundle_settings, $pa_options);
+						$element .= $this->getRulesHTMLFormBundle($options['request'], $options['formName'], $placement_code, $bundle_settings, $options);
 						break;
 					# -------------------------------
 					// This bundle is only available items for ca_site_pages
 					case 'ca_site_pages_content':
-						$vs_element .= $this->getPageContentHTMLFormBundle($pa_options['request'], $pa_options['formName'], $ps_placement_code, $pa_bundle_settings, $pa_options);
+						$element .= $this->getPageContentHTMLFormBundle($options['request'], $options['formName'], $placement_code, $bundle_settings, $options);
 						break;
 					# -------------------------------
 					// This bundle is only available items for ca_site_pages
 					case 'ca_site_page_media':
-						$vs_element .= $this->getPageMediaHTMLFormBundle($pa_options['request'], $pa_options['formName'], $ps_placement_code, $pa_bundle_settings, $pa_options);
+						$element .= $this->getPageMediaHTMLFormBundle($options['request'], $options['formName'], $placement_code, $bundle_settings, $options);
 						break;
 					# -------------------------------
 					//
 					case 'ca_item_tags':
-						$vs_element .= $this->getItemTagHTMLFormBundle($pa_options['request'], $pa_options['formName'], $ps_placement_code, $pa_options, $pa_bundle_settings);
+						$element .= $this->getItemTagHTMLFormBundle($options['request'], $options['formName'], $placement_code, $options, $bundle_settings);
 						break;
 					# -------------------------------
 					//
 					case 'ca_item_comments':
-						$vs_element .= $this->getItemCommentHTMLFormBundle($pa_options['request'], $pa_options['formName'], $ps_placement_code, $pa_options, $pa_bundle_settings);
+						$element .= $this->getItemCommentHTMLFormBundle($options['request'], $options['formName'], $placement_code, $options, $bundle_settings);
 						break;
 					# -------------------------------
 					// This bundle is only available items for ca_object_representations
 					case 'ca_representation_transcriptions':
-						$vs_element = $this->getTranscriptionHTMLFormBundle($pa_options['request'], $pa_options['formName'], $ps_placement_code, $pa_options, $pa_bundle_settings);
+						$element = $this->getTranscriptionHTMLFormBundle($options['request'], $options['formName'], $placement_code, $options, $bundle_settings);
 						break;
 					# -------------------------------
 					default:
-						$vs_element = "'{$ps_bundle_name}' is not a valid bundle name";
+						$element = "'{$bundle_name}' is not a valid bundle name";
 						break;
 					# -------------------------------
 				}
 				
 				
-				if (!$vs_label_text) { 
-					$vs_label_text = $va_info['label']; 
+				if (!$label_text) { 
+					$label_text = $info['label']; 
 				}
-				$vs_label = '<span class="formLabelText" id="'.$pa_options['formName'].'_'.$ps_placement_code.'">'.$vs_label_text.'</span>'; 
+				$label_text = caNormalizeBundleLabel($label_text);
 				
-				$vs_description = caExtractSettingValueByLocale($pa_bundle_settings, 'description', $g_ui_locale);
+				$label = '<span class="formLabelText" id="'.$options['formName'].'_'.$placement_code.'">'.$label_text.'</span>'; 
 				
-				if (($vs_label_text) && ($vs_description)) {
-					TooltipManager::add('#'.$pa_options['formName'].'_'.$ps_placement_code, "<div class='tooltipHead'>{$vs_label}</div>{$vs_description}");
+				$description = caExtractSettingValueByLocale($bundle_settings, 'description', $g_ui_locale);
+				
+				if (($label_text) && ($description)) {
+					TooltipManager::add('#'.$options['formName'].'_'.$placement_code, "<div class='tooltipHead'>{$label}</div>{$description}");
 				}
 				
 				break;
 			# -------------------------------------------------
 			default:
-				return "'{$ps_bundle_name}' is not a valid bundle name";
+				return "'{$bundle_name}' is not a valid bundle name";
 				break;
 			# -------------------------------------------------
 		}
 
-		if ($vs_documentation_url) {
+		if ($documentation_url) {
 			// catch doc URL without protocol aka starting with letters but not http/https
-			if(preg_match("!^[a-z]!",$vs_documentation_url) && !preg_match("!^http[s]?://!",$vs_documentation_url)) {
-				$vs_documentation_url = "http://".$vs_documentation_url;
+			if(preg_match("!^[a-z]!",$documentation_url) && !preg_match("!^http[s]?://!",$documentation_url)) {
+				$documentation_url = "http://".$documentation_url;
 			}
-			$vs_documentation_link = "<a class='bundleDocumentationLink' href='$vs_documentation_url' target='_blank' rel='noopener noreferrer'>".caNavIcon(__CA_NAV_ICON_INFO__, '15px')."</a>";
+			$documentation_link = "<a class='bundleDocumentationLink' href='$documentation_url' target='_blank' rel='noopener noreferrer'>".caNavIcon(__CA_NAV_ICON_INFO__, '15px')."</a>";
 		}
 		
 		
-		if (is_array($va_violations) && sizeof($va_violations)) {
-			$vs_label .= caNavIcon(__CA_NAV_ICON_ALERT__, "12px", ['style' => 'margin: 0 0 5px 5px;', 'onclick' => 'jQuery(this).parent().find(\'.caMetadataDictionaryDefinitionToggle\').click();  return false;']);
+		if (is_array($violations) && sizeof($violations)) {
+			$label .= caNavIcon(__CA_NAV_ICON_ALERT__, "12px", ['style' => 'margin: 0 0 5px 5px;', 'onclick' => 'jQuery(this).parent().find(\'.caMetadataDictionaryDefinitionToggle\').click();  return false;']);
 		} 
 		
-		$show_bundle_codes = $pa_options['request']->user->getPreference('show_bundle_codes_in_editor');
+		$show_bundle_codes = $options['request']->user->getPreference('show_bundle_codes_in_editor');
 		$bundle_code_control = ($show_bundle_codes !== 'hide') ? "<span class='developerBundleCode'>(<a href='#' class='developerBundleCode'>{$bundle_code}</a>)</span>" : "";
 
-		$vs_output = str_replace("^ELEMENT", $vs_element, $vs_display_format);
-		$vs_output = str_replace("^ERRORS", join('; ', $va_errors), $vs_output);
-		$vs_output = str_replace("^LABEL", $vs_label, $vs_output);
-		$vs_output = str_replace("^DOCUMENTATIONLINK", $vs_documentation_link, $vs_output);
-		$vs_output = str_replace("^BUNDLECODE", $bundle_code_control, $vs_output);
+		$output = str_replace("^ELEMENT", $element, $display_format);
+		$output = str_replace("^ERRORS", join('; ', $errors), $output);
+		$output = str_replace("^LABEL", $label, $output);
+		$output = str_replace("^DOCUMENTATIONLINK", $documentation_link, $output);
+		$output = str_replace("^BUNDLECODE", $bundle_code_control, $output);
 
-		$ps_bundle_label = $vs_label_text;
+		$bundle_label = $label_text;
 		
 		// TODO: document this
 		$prompt = '';
 		$violations_to_prompt = [];
-		if (is_array($va_violations)) {
-			foreach($va_violations as $v) {
+		if (is_array($violations)) {
+			foreach($violations as $v) {
 				if(is_array($v) && isset($v['showasprompt']) && (bool)$v['showasprompt'] && ($v['bundle_name'] == $dict_bundle_spec)) {
 					$violations_to_prompt[] = $v;
 				}
@@ -2266,11 +2373,11 @@ class BundlableLabelableBaseModelWithAttributes extends LabelableBaseModelWithAt
 		}
 		
 		if (is_array($violations_to_prompt) && sizeof($violations_to_prompt)) {
-			$prompt_id = $pa_options['bundle_id'].'_bundle';
+			$prompt_id = $options['bundle_id'].'_bundle';
 			$violations_text = array_map(function($v) { return caExtractSettingsValueByUserLocale('violationMessage', $v); }, $violations_to_prompt);
 			$prompt = "<script type='text/javascript'>caPromptManager.addPrompt('{$prompt_id}', '".addslashes(preg_replace("![\n\r\t ]+!", " ", join("<br/>", $violations_text)))."');</script>";
 		}
-		return (caGetOption('contentOnly', $pa_options, false) ? $vs_element : $vs_output).$prompt;
+		return (caGetOption('contentOnly', $options, false) ? $element : $output).$prompt;
 	}
 	# ------------------------------------------------------
 	/**
@@ -2315,89 +2422,92 @@ class BundlableLabelableBaseModelWithAttributes extends LabelableBaseModelWithAt
 	/**
 	  * Returns display label for element specified by standard "get" bundle code (eg. <table_name>.<bundle_name> format)
 	  *
-	  * @param string $ps_field
+	  * @param string $field
 	  * @param array $options Optipns include:
 	  *		includeSourceSuffix = Include "(from <table>)" suffix on returned labels. [Default is true]
 	  *
 	  * @return string
 	  */
-	public function getDisplayLabel($ps_field, $options=null) {
-		$va_tmp = explode('.', $ps_field);
-		if ((sizeof($va_tmp) == 2) && ($va_tmp[0] == $this->getLabelTableName()) && ($va_tmp[1] == $this->getLabelDisplayField())) {
-			$va_tmp[0] = $this->tableName();
-			$va_tmp[1] = 'preferred_labels';
-			$ps_field = join('.', $va_tmp);
+	public function getDisplayLabel($field, $options=null) {
+		$tmp = explode('.', $field);
+		if ((sizeof($tmp) == 2) && ($tmp[0] == $this->getLabelTableName()) && ($tmp[1] == $this->getLabelDisplayField())) {
+			$tmp[0] = $this->tableName();
+			$tmp[2] = $tmp[1];
+			$tmp[1] = 'preferred_labels';
+			$field = join('.', $tmp);
 		}
+		
+		$dlabel = null;
 
-		switch(sizeof($va_tmp)) {
+		switch(sizeof($tmp)) {
 			# -------------------------------------
 			case 1:		// table_name
-				if ($t_instance = Datamodel::getInstanceByTableName($va_tmp[0], true)) {
-					return _t("Related %1", $t_instance->getProperty('NAME_PLURAL'));
+				if ($t_instance = Datamodel::getInstanceByTableName($tmp[0], true)) {
+					$dlabel = _t("Related %1", $t_instance->getProperty('NAME_PLURAL'));
 				}
 				break;
 			# -------------------------------------
 			case 2:		// table_name.field_name
 			case 3:		// table_name.field_name.sub_element	
-				if (!($t_instance = Datamodel::getInstanceByTableName($va_tmp[0], true))) { break; }
-				$vs_prefix = $vs_suffix = $vs_suffix_string = '';
-				if (caGetOption('includeSourceSuffix', $options, false)) { $vs_suffix_string = ' ('._t('from %1', $t_instance->getProperty('NAME_PLURAL')).')'; }
-				if ($va_tmp[0] !== $this->tableName()) {
-					$vs_suffix = $vs_suffix_string;
+				if (!($t_instance = Datamodel::getInstanceByTableName($tmp[0], true))) { break; }
+				$prefix = $suffix = $suffix_string = '';
+				if (caGetOption('includeSourceSuffix', $options, false)) { $suffix_string = ' ('._t('from %1', $t_instance->getProperty('NAME_PLURAL')).')'; }
+				if ($tmp[0] !== $this->tableName()) {
+					$suffix = $suffix_string;
 				}
-				switch($va_tmp[1]) {
+				switch($tmp[1]) {
 					# --------------------
 					case '_generic_bundle_':
-						return _t('Generic bundle');
+						$dlabel = _t('Generic bundle');
 						break;
 					# --------------------
 					case 'related':
-						unset($va_tmp[1]);
-						$vs_label = $this->getDisplayLabel(join('.', $va_tmp), $options);
-						if ($va_tmp[0] != $this->tableName()) {
-							return $vs_label.$vs_suffix_string;
+						unset($tmp[1]);
+						$label = $this->getDisplayLabel(join('.', $tmp), $options);
+						if ($tmp[0] != $this->tableName()) {
+							$dlabel = $label.$suffix_string;
 						} 
-						return $vs_label;
+						$dlabel = $label;
 						break;
 					# --------------------
 					case 'preferred_labels':		
 						if (method_exists($t_instance, 'getLabelTableInstance') && ($t_label_instance = $t_instance->getLabelTableInstance())) {
-							if (!isset($va_tmp[2])) {
-								return caUcFirstUTF8Safe($t_label_instance->getProperty('NAME_PLURAL')).$vs_suffix;
+							if (!isset($tmp[2])) {
+								$dlabel = caUcFirstUTF8Safe($t_label_instance->getProperty('NAME_PLURAL')).$suffix;
 							} else {
-								return caUcFirstUTF8Safe($t_label_instance->getDisplayLabel($t_label_instance->tableName().'.'.$va_tmp[2], $options)).$vs_suffix;
+								$dlabel = caUcFirstUTF8Safe($t_label_instance->getDisplayLabel($t_label_instance->tableName().'.'.$tmp[2], $options)).$suffix;
 							}
 						}
 						break;
 					# --------------------
 					case 'nonpreferred_labels':
 						if (method_exists($t_instance, 'getLabelTableInstance') && ($t_label_instance = $t_instance->getLabelTableInstance())) {
-							if ($va_tmp[0] !== $this->tableName()) {
-								$vs_suffix = ' ('._t('alternates from %1', $t_instance->getProperty('NAME_PLURAL')).')';
+							if ($tmp[0] !== $this->tableName()) {
+								$suffix = ' ('._t('alternates from %1', $t_instance->getProperty('NAME_PLURAL')).')';
 							} else {
-								$vs_suffix = ' ('._t('alternates').')';
+								$suffix = ' ('._t('alternates').')';
 							}
-							if (!isset($va_tmp[2])) {
-								return caUcFirstUTF8Safe($t_label_instance->getProperty('NAME_PLURAL')).$vs_suffix;
+							if (!isset($tmp[2])) {
+								$dlabel = caUcFirstUTF8Safe($t_label_instance->getProperty('NAME_PLURAL')).$suffix;
 							} else {
-								return caUcFirstUTF8Safe($t_label_instance->getDisplayLabel($t_label_instance->tableName().'.'.$va_tmp[2], $options)).$vs_suffix;
+								$dlabel = caUcFirstUTF8Safe($t_label_instance->getDisplayLabel($t_label_instance->tableName().'.'.$tmp[2], $options)).$suffix;
 							}
 						}
 						break;
 					# --------------------
 					case 'media':		
-						if ($va_tmp[0] === 'ca_object_representations') {
-							if ($va_tmp[2] ?? null) {
-								return _t('Object media representation (%1)', $va_tmp[2]);
+						if ($tmp[0] === 'ca_object_representations') {
+							if ($tmp[2] ?? null) {
+								$dlabel = _t('Object media representation (%1)', $tmp[2]);
 							} else {
-								return _t('Object media representation (default)');
+								$dlabel = _t('Object media representation (default)');
 							}
 						}
 						break;
 					# --------------------
 					default:
-						if (($va_tmp[0] ?? null) !== $this->tableName()) {
-							return caUcFirstUTF8Safe($t_instance->getDisplayLabel($ps_field, $options)).$vs_suffix;
+						if (($tmp[0] ?? null) !== $this->tableName()) {
+							$dlabel = caUcFirstUTF8Safe($t_instance->getDisplayLabel($field, $options)).$suffix;
 						}
 						break;
 					# --------------------
@@ -2408,71 +2518,74 @@ class BundlableLabelableBaseModelWithAttributes extends LabelableBaseModelWithAt
 		}
 		
 		// maybe it's a special bundle name?
-		if (($va_tmp[0] === $this->tableName()) && isset($this->BUNDLES[$va_tmp[1]]) && $this->BUNDLES[$va_tmp[1]]['label']) {
-			return $this->BUNDLES[$va_tmp[1]]['label'];
+		if (!$dlabel && ($tmp[0] === $this->tableName()) && isset($this->BUNDLES[$tmp[1]]) && $this->BUNDLES[$tmp[1]]['label']) {
+			$dlabel = $this->BUNDLES[$tmp[1]]['label'];
 		}
 		
-		return parent::getDisplayLabel($ps_field, $options);
+		if(is_null($dlabel)) { 
+			$dlabel = parent::getDisplayLabel($field, $options);
+		}
+		return caNormalizeBundleLabel($dlabel);
 	}
 	# --------------------------------------------------------------------------------------------
 	/**
 	  * Returns display description for element specified by standard "get" bundle code (eg. <table_name>.<bundle_name> format)
 	  */
-	public function getDisplayDescription($ps_field, $options=null) {
-		$va_tmp = explode('.', $ps_field);
-		if ((sizeof($va_tmp) == 2) && ($va_tmp[0] == $this->getLabelTableName()) && ($va_tmp[1] == $this->getLabelDisplayField())) {
-			$va_tmp[0] = $this->tableName();
-			$va_tmp[1] = 'preferred_labels';
-			$ps_field = join('.', $va_tmp);
+	public function getDisplayDescription($field, $options=null) {
+		$tmp = explode('.', $field);
+		if ((sizeof($tmp) == 2) && ($tmp[0] == $this->getLabelTableName()) && ($tmp[1] == $this->getLabelDisplayField())) {
+			$tmp[0] = $this->tableName();
+			$tmp[1] = 'preferred_labels';
+			$field = join('.', $tmp);
 		}
 
-		switch(sizeof($va_tmp)) {
+		switch(sizeof($tmp)) {
 			# -------------------------------------
 			case 1:		// table_name
-				if ($t_instance = Datamodel::getInstanceByTableName($va_tmp[0], true)) {
+				if ($t_instance = Datamodel::getInstanceByTableName($tmp[0], true)) {
 					return _t("A list of related %1", $t_instance->getProperty('NAME_PLURAL'));
 				}
 				break;
 			# -------------------------------------
 			case 2:		// table_name.field_name
 			case 3:		// table_name.field_name.sub_element	
-				if (!($t_instance = Datamodel::getInstanceByTableName($va_tmp[0], true))) { return null; }
+				if (!($t_instance = Datamodel::getInstanceByTableName($tmp[0], true))) { return null; }
 				
-				$vs_suffix = '';
-				if ($va_tmp[0] !== $this->tableName()) {
-					$vs_suffix = ' '._t('from %1', $t_instance->getProperty('NAME_PLURAL'));
+				$suffix = '';
+				if ($tmp[0] !== $this->tableName()) {
+					$suffix = ' '._t('from %1', $t_instance->getProperty('NAME_PLURAL'));
 				}
-				switch($va_tmp[1]) {
+				switch($tmp[1]) {
 					# --------------------
 					case 'related':
-						unset($va_tmp[1]);
+						unset($tmp[1]);
 						return _t('A list of related %1', $t_instance->getProperty('NAME_PLURAL'));
 						break;
 					# --------------------
 					case 'preferred_labels':								
 						if (method_exists($t_instance, 'getLabelTableInstance') && ($t_label_instance = $t_instance->getLabelTableInstance())) {
-							if (!isset($va_tmp[2])) {
-								return _t('A list of %1 %2', $t_label_instance->getProperty('NAME_PLURAL'), $vs_suffix);
+							if (!isset($tmp[2])) {
+								return _t('A list of %1 %2', $t_label_instance->getProperty('NAME_PLURAL'), $suffix);
 							} else {
-								return _t('A list of %1 %2', $t_label_instance->getDisplayLabel($t_label_instance->tableName().'.'.$va_tmp[2], $options), $vs_suffix);
+								return _t('A list of %1 %2', $t_label_instance->getDisplayLabel($t_label_instance->tableName().'.'.$tmp[2], $options), $suffix);
 							}
 						}
 						break;
 					# --------------------
 					case 'nonpreferred_labels':						
 						if (method_exists($t_instance, 'getLabelTableInstance') && ($t_label_instance = $t_instance->getLabelTableInstance())) {
-							if (!($va_tmp[2] ?? null)) {
-								return _t('A list of alternate %1 %2', $t_label_instance->getProperty('NAME_PLURAL'), $vs_suffix);
+							if (!($tmp[2] ?? null)) {
+								return _t('A list of alternate %1 %2', $t_label_instance->getProperty('NAME_PLURAL'), $suffix);
 							} else {
-								return _t('A list of alternate %1 %2', $t_label_instance->getDisplayLabel($t_label_instance->tableName().'.'.$va_tmp[2], $options), $vs_suffix);
+								return _t('A list of alternate %1 %2', $t_label_instance->getDisplayLabel($t_label_instance->tableName().'.'.$tmp[2], $options), $suffix);
 							}
 						}
 						break;
 					# --------------------
 					case 'media':		
-						if ($va_tmp[0] === 'ca_object_representations') {
-							if ($va_tmp[2] ?? null) {
-								return _t('A list of related media representations using version "%1"', $va_tmp[2]);
+						if ($tmp[0] === 'ca_object_representations') {
+							if ($tmp[2] ?? null) {
+								return _t('A list of related media representations using version "%1"', $tmp[2]);
 							} else {
 								return _t('A list of related media representations using the default version');
 							}
@@ -2480,8 +2593,8 @@ class BundlableLabelableBaseModelWithAttributes extends LabelableBaseModelWithAt
 						break;
 					# --------------------
 					default:
-						if ($va_tmp[0] !== $this->tableName()) {
-							return _t('A list of %1 %2', $t_instance->getDisplayLabel($ps_field, $options), $vs_suffix);
+						if ($tmp[0] !== $this->tableName()) {
+							return _t('A list of %1 %2', $t_instance->getDisplayLabel($field, $options), $suffix);
 						}
 						break;
 					# --------------------
@@ -2491,7 +2604,7 @@ class BundlableLabelableBaseModelWithAttributes extends LabelableBaseModelWithAt
 			# -------------------------------------
 		}
 		
-		return parent::getDisplayDescription($ps_field, $options);
+		return parent::getDisplayDescription($field, $options);
 	}
 	# --------------------------------------------------------------------------------------------
 	/**
@@ -2891,15 +3004,19 @@ class BundlableLabelableBaseModelWithAttributes extends LabelableBaseModelWithAt
 				
 		$va_bundles_present = [];
 		if (is_array($va_bundles)) {
-			
+			$bl = $this->getBundleList();
 			$va_definition_bundle_names = [];
 			foreach($va_bundles as $va_bundle) {
 				if ($va_bundle['bundle_name'] === $vs_type_id_fld) { continue; }	// skip type_id
 				if ((!$vn_pk_id) && ($va_bundle['bundle_name'] === $vs_hier_parent_id_fld)) { continue; }
 				if (in_array($va_bundle['bundle_name'], $va_omit_bundles)) { continue; }
 				
+				if(is_array($this->getFieldInfo($va_bundle['bundle_name'])) && (strpos($va_bundle['bundle_name'], '.') === false))  { 
+					$va_bundle['bundle_name'] = $this->tableName().'.'.$va_bundle['bundle_name'];
+				}
 				$k = caConvertBundleNameToCode($va_bundle['bundle_name'], ['includeTablePrefix' => true]);
-				$va_definition_bundle_names[((!Datamodel::tableExists($va_bundle['bundle_name']) && !preg_match("!^{$vs_table_name}\.!", $va_bundle['bundle_name'])) ? "{$vs_table_name}." : "").$k] = 1;
+				
+				$va_definition_bundle_names[(!in_array($va_bundle['bundle_name'], $bl) && (!Datamodel::tableExists($va_bundle['bundle_name']) && !preg_match("!^{$vs_table_name}\.!", $va_bundle['bundle_name'])) ? "{$vs_table_name}." : "").$k] = 1;
 			}
 			ca_metadata_dictionary_entries::preloadDefinitions(array_keys($va_definition_bundle_names));
 		
@@ -2920,6 +3037,28 @@ class BundlableLabelableBaseModelWithAttributes extends LabelableBaseModelWithAt
 				}
 			}
 			
+			$readonly_when = $this->getAppConfig()->get("{$vs_table_name}_readonly_when");
+			if(is_array($readonly_when)) {
+				foreach($readonly_when as $k => $skipinfo) {
+					if($this->evaluateExpression($skipinfo['rule'])) {
+						$readonly_when[$k]['readonly'] = true;
+					} else {
+						unset($readonly_when[$k]);
+					}
+				}
+			}
+			
+			$force_readonly = [];
+			if(($vs_table_name === 'ca_object_representations') && is_array($readonly_when_fetched_from = $this->getAppConfig()->get('ca_object_representations_make_bundles_readonly_when_fetched_from'))) {
+				$fetched_by = $this->getMediaInfo('media', 'INPUT', 'FETCHED_BY');
+				if(is_array($readonly_when_fetched_from[$fetched_by] ?? null)) {
+					foreach($readonly_when_fetched_from[$fetched_by] as $r) {
+						$tmp = explode('.', $r);
+						$r = array_pop($tmp);
+						$force_readonly[$r] = true;
+					}
+				}
+			}
 			$vn_c = 0;
 			foreach($va_bundles as $va_bundle) {
 				if ($va_bundle['bundle_name'] === $vs_type_id_fld) { continue; }	// skip type_id
@@ -2963,6 +3102,21 @@ class BundlableLabelableBaseModelWithAttributes extends LabelableBaseModelWithAt
 					continue;
 				}
 				
+				if(is_array($readonly_when)) {
+					foreach($readonly_when as $k => $skipinfo) {
+						if(
+							!in_array("{$vs_table_name}.{$va_bundle['bundle_name']}", $skipinfo['skip'] ?? [])
+							&&
+							!in_array($va_bundle['bundle_name'], $skipinfo['skip'] ?? [])
+						) {
+							$va_bundle['settings']['readonly'] = true;	
+						}
+					}	
+				}
+				if(is_array($force_readonly) && ($force_readonly[$va_bundle['bundle_name']] ?? false)) {
+					$va_bundle['settings']['readonly'] = true;	
+				}
+				
 				// Apply policy relationship type restriction for related, if set
 				if(is_array($pinfo) && Datamodel::tableExists($va_bundle['bundle_name'])) {
 					if(($r = caGetOption('useRelated', $pinfo, null)) && ($rt = caGetOption('useRelatedRelationshipType', $pinfo, null))) {
@@ -2979,11 +3133,14 @@ class BundlableLabelableBaseModelWithAttributes extends LabelableBaseModelWithAt
 					$va_bundle_html[$va_bundle['placement_code']] = "<a name=\"{$pm_screen}_{$va_bundle['placement_id']}\"></a><span id=\"{$pm_screen}_{$va_bundle['placement_id']}_bundle\">{$vs_bundle_form_html}</span>";
 					$va_bundles_present[$va_bundle['bundle_name']] = true;
 					
+					$bi = $this->getBundleInfo($va_bundle['bundle_name']);
 					$pa_placements["{$pm_screen}_{$va_bundle['placement_id']}"] = array(
 						'name' => $vs_bundle_display_name ? $vs_bundle_display_name : $this->getDisplayLabel($vs_table_name.".".$va_bundle['bundle_name']),
 						'placement_id' => $va_bundle['placement_id'],
 						'bundle' => $va_bundle['bundle_name'],
-						'id' => 'P'.$va_bundle['placement_id'].caGetOption('formName', $pa_options, '')
+						'id' => 'P'.$va_bundle['placement_id'].caGetOption('formName', $pa_options, ''),
+						'type' => $bi['type'],
+						'repeating' => $bi['repeating']
 					);
 				}
 			}
@@ -3129,120 +3286,132 @@ class BundlableLabelableBaseModelWithAttributes extends LabelableBaseModelWithAt
 	/**
 	 *
 	 */
-	private function _getHierarchyLocationHTMLFormBundleInfo($po_request, $ps_form_name, $ps_placement_code, $pa_options=null, $pa_bundle_settings=null) {
-		$vs_view_path = (isset($pa_options['viewPath']) && $pa_options['viewPath']) ? $pa_options['viewPath'] : $po_request->getViewsDirectoryPath();
-		$o_view = new View($po_request, "{$vs_view_path}/bundles/");
+	private function _getHierarchyLocationHTMLFormBundleInfo(RequestHTTP $request,  string $form_name, string $placement_code, ?array $options=null, ?array $bundle_settings=null) : ?View {
+		$view_path = caGetOption('viewPath', $options, $request->getViewsDirectoryPath());
 		
-		$pb_batch = caGetOption('batch', $pa_options, false);
+		$o_view = new View($request, "{$view_path}/bundles/");
+		$object_collections_hierarchy_enabled = (bool)$this->getAppConfig()->get('ca_objects_x_collections_hierarchy_enabled');
 		
-		if(!is_array($pa_bundle_settings)) { $pa_bundle_settings = []; }
+		$batch = caGetOption('batch', $options, false);
+		if(!is_array($bundle_settings)) { $bundle_settings = []; }
 		
-		if (!($vs_label_table_name = $this->getLabelTableName())) { return ''; }
+		if (!($label_table_name = $this->getLabelTableName())) { return ''; }
 		
-		$o_view->setVar('id_prefix', $ps_form_name);
-		$o_view->setVar('placement_code', $ps_placement_code);
-		$o_view->setVar('t_subject', $this);
-		if (!($vn_id = $this->getPrimaryKey())) {
-			$vn_parent_id = $vn_id = $po_request->getParameter($this->HIERARCHY_PARENT_ID_FLD, pString);
+		if (!($id = $this->getPrimaryKey())) {
+			$parent_id = $id = $request->getParameter($this->HIERARCHY_PARENT_ID_FLD, pString);
 		} else {
-			$vn_parent_id = $this->get($this->HIERARCHY_PARENT_ID_FLD);
+			$parent_id = $this->get($this->HIERARCHY_PARENT_ID_FLD);
 		}
-		$vs_display_fld = $this->getLabelDisplayField();
+		$display_fld = $this->getLabelDisplayField();
 		
 		if ($this->supportsPreferredLabelFlag()) {
-			if (!($va_ancestor_list = $this->getHierarchyAncestors($vn_id, array(
-				'additionalTableToJoin' => $vs_label_table_name, 
+			if (!($ancestor_list = $this->getHierarchyAncestors($id, [
+				'additionalTableToJoin' => $label_table_name, 
 				'additionalTableJoinType' => 'LEFT',
-				'additionalTableSelectFields' => array($vs_display_fld, 'locale_id'),
-				'additionalTableWheres' => array('('.$vs_label_table_name.'.is_preferred = 1 OR '.$vs_label_table_name.'.is_preferred IS NULL)'),
+				'additionalTableSelectFields' => array($display_fld, 'locale_id'),
+				'additionalTableWheres' => ["({$label_table_name}.is_preferred = 1 OR {$label_table_name}.is_preferred IS NULL)"],
 				'includeSelf' => true
-			)))) {
-				$va_ancestor_list = [];
+			]))) {
+				$ancestor_list = [];
 			}
 		} else {
-			if (!($va_ancestor_list = $this->getHierarchyAncestors($vn_id, array(
-				'additionalTableToJoin' => $vs_label_table_name, 
+			if (!($ancestor_list = $this->getHierarchyAncestors($id, [
+				'additionalTableToJoin' => $label_table_name, 
 				'additionalTableJoinType' => 'LEFT',
-				'additionalTableSelectFields' => array($vs_display_fld, 'locale_id'),
+				'additionalTableSelectFields' => array($display_fld, 'locale_id'),
 				'includeSelf' => true
-			)))) {
-				$va_ancestor_list = [];
+			]))) {
+				$ancestor_list = [];
 			}
 		}
 		
+		$ancestors_by_locale = [];
+		$pk = $this->primaryKey();
+		$idno_field = $this->getProperty('ID_NUMBERING_ID_FIELD');
 		
-		$va_ancestors_by_locale = [];
-		$vs_pk = $this->primaryKey();
-		$vs_idno_field = $this->getProperty('ID_NUMBERING_ID_FIELD');
-		
-		$vs_hierarchy_type = $this->getProperty('HIERARCHY_TYPE');
-		foreach($va_ancestor_list as $vn_ancestor_id => $va_info) {
-			switch($vs_hierarchy_type) {
+		$hierarchy_type = $this->getProperty('HIERARCHY_TYPE');
+		foreach($ancestor_list as $ancestor_id => $info) {
+			switch($hierarchy_type) {
 				case __CA_HIER_TYPE_SIMPLE_MONO__:
-					if (!$va_info['NODE']['parent_id']) { continue(2); }
+					if (!$info['NODE']['parent_id']) { continue(2); }
 					break;
 				case __CA_HIER_TYPE_MULTI_MONO__:
-					if (!$va_info['NODE']['parent_id']) {
-						$vn_item_id = $va_info['NODE'][$vs_pk];
-						$va_ancestors_by_locale[$vn_item_id][$vn_locale_id] = array(
-							'item_id' => $vn_item_id,
-							'parent_id' => $va_info['NODE']['parent_id'],
-							'label' => $this->getHierarchyName($vn_item_id),
-							'idno' => $va_info['NODE'][$vs_idno_field],
+					if (!$info['NODE']['parent_id']) {
+						$item_id = $info['NODE'][$pk];
+						$ancestors_by_locale[$item_id][$locale_id] = [
+							'item_id' => $item_id,
+							'parent_id' => $info['NODE']['parent_id'],
+							'label' => $this->getHierarchyName($item_id),
+							'idno' => $info['NODE'][$idno_field],
 							'locale_id' => null,
 							'table' => $this->tableName()
 				
-						);
+						];
 						continue(2);
 					}
 					break;
 			}
-			if (!$va_info['NODE']['parent_id']) { continue; } // TODO: do we need an option to control visibility of root?
+			if (($hierarchy_type !== __CA_HIER_TYPE_ADHOC_MONO__) && !$info['NODE']['parent_id']) { continue; } // TODO: do we need an option to control visibility of root?
 			
-			$vn_locale_id = isset($va_info['NODE']['locale_id']) ? $va_info['NODE']['locale_id'] : null;
-			$va_ancestor = array(
-				'item_id' => $vn_item_id = $va_info['NODE'][$vs_pk],
-				'parent_id' => $va_info['NODE']['parent_id'] ?? null,
-				'label' => $va_info['NODE'][$vs_display_fld] ?? $va_info['NODE'][$vs_display_fld] ?? $va_info['NODE'][$vs_idno_field],
-				'idno' => $va_info['NODE'][$vs_idno_field] ?? null,
-				'locale_id' => $vn_locale_id,
+			$locale_id = isset($info['NODE']['locale_id']) ? $info['NODE']['locale_id'] : null;
+			$ancestor = [
+				'item_id' => $item_id = $info['NODE'][$pk],
+				'parent_id' => $info['NODE']['parent_id'] ?? null,
+				'label' => $info['NODE'][$display_fld] ?? $info['NODE'][$display_fld] ?? $info['NODE'][$idno_field],
+				'idno' => $info['NODE'][$idno_field] ?? null,
+				'locale_id' => $locale_id,
 				'table' => $this->tableName()
 				
-			);
-			$va_ancestors_by_locale[$vn_item_id][$vn_locale_id] = $va_ancestor;
+			];
+			$ancestors_by_locale[$item_id][$locale_id] = $ancestor;
 		}
 		
-		$va_ancestor_list = array_reverse(caExtractValuesByUserLocale($va_ancestors_by_locale), true);
+		$ancestor_list = array_reverse(caExtractValuesByUserLocale($ancestors_by_locale), true);
 
 		if (!$this->getPrimaryKey()) {
-			$va_ancestor_list[null] = array(
+			$ancestor_list[null] = [
 				$this->primaryKey() => '',
 				$this->getLabelDisplayField() => _t('New %1', $this->getProperty('NAME_SINGULAR'))
-			);
+			];
 		}
 		
-		$vs_object_collection_rel_type = $this->getAppConfig()->get('ca_objects_x_collections_hierarchy_relationship_type');
-		$vb_strict_type_hierarchy = $po_request->config->get($this->tableName().'_enforce_strict_type_hierarchy');
+		$object_collection_rel_types = caGetObjectCollectionHierarchyRelationshipTypes();
+		$vb_strict_type_hierarchy = $request->config->get($this->tableName().'_enforce_strict_type_hierarchy');
 	
 		$t_object = new ca_objects();
-		$t_rel = ca_relationship_types::findAsInstance(['table_num' => Datamodel::getTableNum('ca_objects_x_collections'), 'type_code' => $vs_object_collection_rel_type]);
-	
+		
+		$t_rel_type = null;
+		$rel_restrict_to_types = [];
+		if(is_array($object_collection_rel_types)) {
+			foreach($object_collection_rel_types as $object_collection_rel_type) {
+				if($t_rel_type = ca_relationship_types::findAsInstance(['table_num' => Datamodel::getTableNum('ca_objects_x_collections'), 'type_code' => $object_collection_rel_types])) {
+					$rel_type_res = $t_rel_type->getTypeRestrictions() ?? [];
+					
+					foreach($rel_type_res as $res) {
+						$t = $res['include_subtypes_left'] ? 
+							caMakeTypeIDList('ca_objects', [$res['sub_type_left_id']], array_merge($options, ['dont_include_subtypes_in_type_restriction' => true]))
+							: 
+							[$res['sub_type_left_id']];
+						$object_collection_rel_types = array_merge($object_collection_rel_types, $t);
+					}
+				}
+			}
+		}
+		
 		$o_view->setVar('objectTypeList', trim($t_object->getTypeListAsHTMLFormElement("{$ps_placement_code}{$ps_form_name}object_type_id", 
 			['id' => "{$ps_placement_code}{$ps_form_name}objectTypeList"], 
 			[	'childrenOfCurrentTypeOnly' => (bool)$vb_strict_type_hierarchy, 
 				'includeSelf' => !(bool)$vb_strict_type_hierarchy, 
 				'directChildrenOnly' => $vb_strict_type_hierarchy && ($vb_strict_type_hierarchy !== '~'),
-				'restrictToTypes' => $t_rel ? [$t_rel->get('ca_relationship_types.sub_type_left_id')] : null,
-				'dontIncludeSubtypesInTypeRestriction' => $t_rel ? !$t_rel->get('ca_relationship_types.include_subtypes_left') : null
+				'restrictToTypes' => $object_collection_rel_types,
+				'dontIncludeSubtypesInTypeRestriction' => true
 			])));
 					
 		
 		$o_view->setVar('object_collection_collection_ancestors', []); // collections to display as object parents when ca_objects_x_collections_hierarchy_enabled is enabled
 		if (($this->tableName() == 'ca_objects') && $this->getAppConfig()->get('ca_objects_x_collections_hierarchy_enabled')) {
-				
 			// Is object part of a collection?
-			
-			$va_object_ids = array_keys($va_ancestor_list);
+			$va_object_ids = array_keys($va_ancestor_list ?? []);
 			$vn_top_object_id = array_shift($va_object_ids);
 			if ($vn_top_object_id != $this->getPrimaryKey()) { 
 				$t_object = Datamodel::getInstanceByTableName("ca_objects", true);
@@ -3250,7 +3419,7 @@ class BundlableLabelableBaseModelWithAttributes extends LabelableBaseModelWithAt
 			} else { 
 				$t_object = $this;
 			}
-			if(is_array($va_collections = $t_object->getRelatedItems('ca_collections', array('restrictToRelationshipTypes' => array($vs_object_collection_rel_type))))) {
+			if(is_array($va_collections = $t_object->getRelatedItems('ca_collections', array('restrictToRelationshipTypes' => $object_collection_rel_types)))) {
 				$va_related_collections_by_level = [];
 				foreach($va_collections as $vs_key => $va_collection) {
 					$va_related_collections_by_level[$va_collection['collection_id']] = array(
@@ -3287,19 +3456,115 @@ class BundlableLabelableBaseModelWithAttributes extends LabelableBaseModelWithAt
 			}
 		}
 		
-		$vn_first_id = null;
-		if ($pb_batch && ($pn_set_id = caGetOption('set_id', $pa_options, null))) { 
+		if ($object_collections_hierarchy_enabled && sizeof($object_collection_rel_types ?? [])) {
+			$type_selector 	= trim($this->getTypeListAsHTMLFormElement(
+				"{$placement_code}type_id", 
+				['id' => "{$placement_code}{$form_name}typeList"], 
+				[
+					'childrenOfCurrentTypeOnly' => (bool)$strict_type_hierarchy, 
+					'includeSelf' => !(bool)$strict_type_hierarchy, 
+					'directChildrenOnly' => $strict_type_hierarchy && ($strict_type_hierarchy !== '~'),
+					'restrictToTypes' => $bundle_settings['restrict_to_types'] ?: null
+				]
+			));
+			
+			if(($this->tableName() == 'ca_collections') && $t_rel_type) {
+				$rel_type_res = $t_rel_type->getTypeRestrictions() ?? [];
+				$restrict_to_types = [];
+				foreach($rel_type_res as $res) {
+					$restrict_to_types[] = $res['sub_type_left_id'];
+				}
+				
+				$o_view->setVar('objectTypeList', trim($t_object->getTypeListAsHTMLFormElement("{$placement_code}{$form_name}object_type_id", 
+					['id' => "{$placement_code}{$form_name}objectTypeList"], 
+					[	'childrenOfCurrentTypeOnly' => (bool)$strict_type_hierarchy, 
+						'includeSelf' => !(bool)$strict_type_hierarchy, 
+						'directChildrenOnly' => $strict_type_hierarchy && ($strict_type_hierarchy !== '~'),
+						'restrictToTypes' => sizeof($restrict_to_types) ? $restrict_to_types : null,
+						'dontIncludeSubtypesInTypeRestriction' => $t_rel_type ? !$t_rel_type->get('ca_relationship_types.include_subtypes_left') : null
+					])));
+			}
+			if($this->tableName() == 'ca_objects') {
+				// Is object part of a collection?
+				$object_ids = array_keys($ancestor_list);
+				$top_object_id = array_shift($object_ids);
+				if ($top_object_id != $this->getPrimaryKey()) { 
+					$t_object = Datamodel::getInstanceByTableName("ca_objects", true);
+					$t_object->load($top_object_id); 
+				} else { 
+					$t_object = $this;
+				}
+				if(is_array($collections = $t_object->getRelatedItems('ca_collections', ['restrictToRelationshipTypes' => [$object_collection_rel_type]]))) {
+					$related_collections_by_level = [];
+					foreach($collections as $key => $collection) {
+						$related_collections_by_level[$collection['collection_id']] = [
+							'item_id' => $collection['collection_id'],
+							'parent_id' => $collection['parent_id'],
+							'label' => $collection['label'],
+							'idno' => $collection['idno'],
+							'table' => 'ca_collections'
+						];
+						$t_collection = new ca_collections();
+						if (!($collection_ancestor_list = $t_collection->getHierarchyAncestors($collection['collection_id'], [
+							'additionalTableToJoin' => 'ca_collection_labels', 
+							'additionalTableJoinType' => 'LEFT',
+							'additionalTableSelectFields' => array('name', 'locale_id'),
+							'additionalTableWheres' => array('(ca_collection_labels.is_preferred = 1 OR ca_collection_labels.is_preferred IS NULL)'),
+							'includeSelf' => false
+						]))) {
+							$collection_ancestor_list = [];
+						}
+						$i = 1;
+						foreach($collection_ancestor_list as $id => $collection_ancestor) {
+							$related_collections_by_level[$collection_ancestor['NODE']['collection_id']] = [
+								'item_id' => $collection_ancestor['NODE']['collection_id'],
+								'parent_id' => $collection_ancestor['NODE']['parent_id'],
+								'label' => $collection_ancestor['NODE']['name'],
+								'idno' => $collection_ancestor['NODE']['idno'],
+								'table' => 'ca_collections'
+							];
+							$i++;
+						}
+						break; // only process the first collection (for now)
+					}
+					$o_view->setVar('object_collection_collection_ancestors', array_reverse($related_collections_by_level, true));
+				}
+			}
+		} else {
+			$type_selector 	= trim($this->getTypeListAsHTMLFormElement(
+				"{$placement_code}type_id", 
+				['id' => "{$placement_code}{$form_name}typeList"], 
+				['restrictToTypes' => $bundle_settings['restrict_to_types'] ?: null]
+			));
+		}
+		$o_view->setVar('type_selector', $type_selector);
+		
+		$first_id = null;
+		if ($batch && ($pn_set_id = caGetOption('set_id', $options, null))) { 
 			$t_set = new ca_sets($pn_set_id); 
-			if (is_array($va_ids = $t_set->getItemRowIDs()) && sizeof($va_ids)) {
-				$vn_first_id = array_shift($va_ids);
+			if (is_array($ids = $t_set->getItemRowIDs()) && sizeof($ids)) {
+				$first_id = array_shift($ids);
 			}
 		}
+
+		$type_id = $request->getParameter('type_id', pInteger);
+		$id = ($batch && $first_id ? $first_id : $this->getPrimaryKey());
 		
-		$o_view->setVar('batch', $pb_batch);
-		$o_view->setVar('parent_id', $vn_parent_id);
-		$o_view->setVar('ancestors', $va_ancestor_list);
-		$o_view->setVar('id', $pb_batch && $vn_first_id ? $vn_first_id : $this->getPrimaryKey());
-		$o_view->setVar('settings', $pa_bundle_settings);
+		if(!$id && $type_id) {
+			$this->get('type_id', $type_id);
+		}
+		
+		$o_view->setVar('object_collections_hierarchy_enabled', $object_collections_hierarchy_enabled); 
+		$o_view->setVar('id_prefix', $form_name);
+		$o_view->setVar('placement_code', $placement_code);
+		$o_view->setVar('t_subject', $this);
+		$o_view->setVar('batch', $batch);
+		$o_view->setVar('parent_id', $parent_id);
+		$o_view->setVar('ancestors', $ancestor_list);
+		$o_view->setVar('id', $id);
+		$o_view->setVar('type_id', $type_id);
+		$o_view->setVar('t_type', $this->getTypeInstance());
+		$o_view->setVar('settings', $bundle_settings);
 		
 		return $o_view;
 	}
@@ -3439,6 +3704,8 @@ class BundlableLabelableBaseModelWithAttributes extends LabelableBaseModelWithAt
 		$vs_view_path = (isset($pa_options['viewPath']) && $pa_options['viewPath']) ? $pa_options['viewPath'] : $po_request->getViewsDirectoryPath();
 		$o_view = new View($po_request, "{$vs_view_path}/bundles/");
 		
+		$related_list_only = $pa_options['relatedListOnly'] ?? false;
+		
 		$t_item = Datamodel::getInstance($ps_related_table);
 		$vb_is_many_many = false;
 		$va_path = array_keys(Datamodel::getPath($this->tableName(), $ps_related_table));
@@ -3469,13 +3736,12 @@ class BundlableLabelableBaseModelWithAttributes extends LabelableBaseModelWithAt
 			}
 		}
 		$o_view->setVar('id_prefix', $ps_form_name);
-		$o_view->setVar('t_instance', $this);
+		$o_view->setVar('t_subject', $this);
 		$o_view->setVar('t_item', $t_item);
 		$o_view->setVar('t_item_rel', $t_item_rel);
 		$o_view->setVar('bundle_name', $ps_related_table);
 		
 		list('defaultSorts' => $default_sorts, 'typeSpecificSorts' => $type_specific_sorts, 'sortOptions' => $sort_options) = caGetDefaultEditorBundleSortConfiguration($this->tableName(), $ps_related_table, $pa_bundle_settings);
-
 		
 		// Look for sort settings in parameter options, bundle settings and then app.conf defaults
 		foreach([$pa_options, $pa_bundle_settings, $type_specific_sorts, $default_sorts] as $i => $opts) {
@@ -3523,6 +3789,9 @@ class BundlableLabelableBaseModelWithAttributes extends LabelableBaseModelWithAt
 		if ($pa_bundle_settings['disableQuickadd'] ?? false) { $vb_quickadd_enabled = false; }
 		$o_view->setVar('quickadd_enabled', $vb_quickadd_enabled);
 		
+		// quickadd - add relationship immediately on save of overlay?
+		$o_view->setVar('quickadd_create_relationship_on_save', $pa_bundle_settings['createRelationshipOnQuickaddSave'] ?? false);
+		
 		$o_view->setVar('add_label', caExtractSettingValueByLocale($pa_bundle_settings, 'add_label', $g_ui_locale));
 		
 		$t_label = null;
@@ -3534,9 +3803,11 @@ class BundlableLabelableBaseModelWithAttributes extends LabelableBaseModelWithAt
 			$o_view->setVar('relationship_types_by_sub_type', $t_item_rel->getRelationshipTypesBySubtype($this->tableName(), $this->get('type_id'),  array_merge($pa_options, $pa_bundle_settings)));
 		}
 
-		$o_view->setVar('t_subject', $this);
 		$va_initial_values = $this->getRelatedBundleFormValues($po_request, $ps_form_name, $ps_related_table, $ps_placement_code, $pa_bundle_settings, $pa_options);
-
+		if($related_list_only) {
+			return $va_initial_values;
+		}
+		
 		$c = (caGetOption('limit', $pa_options, caGetOption('numPerPage', $pa_bundle_settings, null)) > 0) ? $this->getRelatedItems($ps_related_table, array_merge($pa_bundle_settings,['returnAs' => 'count'])) : sizeof($va_initial_values);
 		$o_view->setVar('relationship_count', $c);
 		
@@ -3839,7 +4110,7 @@ class BundlableLabelableBaseModelWithAttributes extends LabelableBaseModelWithAt
 				if ($vs_parent_table == $this->tableName()) {
 					if ($vn_parent_id != $this->getPrimaryKey()) { return __CA_PARENT_CHANGED__; }
 				} else {
-					if ((bool)$this->getAppConfig()->get('ca_objects_x_collections_hierarchy_enabled') && ($vs_parent_table == 'ca_collections') && ($this->tableName() == 'ca_objects') && ($vs_coll_rel_type = $this->getAppConfig()->get('ca_objects_x_collections_hierarchy_relationship_type'))) {
+					if ((bool)$this->getAppConfig()->get('ca_objects_x_collections_hierarchy_enabled') && ($vs_parent_table == 'ca_collections') && ($this->tableName() == 'ca_objects') && is_array($coll_rel_types = caGetObjectCollectionHierarchyRelationshipTypes()) && sizeof($coll_rel_types)) {
 						return __CA_PARENT_COLLECTION_CHANGED__;
 					}
 				}
@@ -3876,7 +4147,8 @@ class BundlableLabelableBaseModelWithAttributes extends LabelableBaseModelWithAt
 	*		dryRun = Go through the motions of saving but don't actually write information to the database
 	*		batch = Process save in "batch" mode. Specifically this means honoring batch mode settings (add, replace, remove), skipping bundles that are not supported in batch mode and ignoring updates
 	*		existingRepresentationMap = an array of representation_ids key'ed on file path. If set saveBundlesForScreen() use link the specified representation to the row it is saving rather than processing the uploaded file. saveBundlesForScreen() will build the map as it goes, adding newly uploaded files. If you want it to process a file in a batch situation where it should be processed the first time and linked subsequently then pass an empty array here. saveBundlesForScreen() will use the empty array to build the map.
-	 * @return mixed
+	*		dontSetTypeIDFromRequest = don't set type_id from form when present. [Default is false]
+	* @return mixed
 	*/
 	public function saveBundlesForScreen($pm_screen, $po_request, &$pa_options) {
 	    global $g_ui_locale_id;
@@ -3888,7 +4160,7 @@ class BundlableLabelableBaseModelWithAttributes extends LabelableBaseModelWithAt
 		$vs_form_prefix = caGetOption('formName', $pa_options, $po_request->getParameter('_formName', pString));
 		
 		$vb_dryrun = caGetOption('dryRun', $pa_options, false);
-		$vb_batch = caGetOption('batch', $pa_options, false); 
+		$batch = caGetOption('batch', $pa_options, false); 
 		
 		if (!$this->inTransaction()) {
 			$this->setTransaction(new Transaction($this->getDb()));
@@ -3904,6 +4176,7 @@ class BundlableLabelableBaseModelWithAttributes extends LabelableBaseModelWithAt
 		$va_errors = [];
 		
 		$ifv = [];	// incoming form values
+		$npl = [];	// values on screen but not present in incoming form values
 			
 		$vb_read_only_because_deaccessioned = ($this->hasField('is_deaccessioned') && (bool)$this->getAppConfig()->get('deaccession_dont_allow_editing') && (bool)$this->get('is_deaccessioned'));
 
@@ -3949,9 +4222,9 @@ class BundlableLabelableBaseModelWithAttributes extends LabelableBaseModelWithAt
 				if(isset($seen_fields[$vs_f])) { continue; }
 				$seen_fields[$vs_f] = true;
 		
-				if ($vb_batch) { 
-					$vs_batch_mode = $po_request->getParameter("{$vs_placement_code}{$vs_form_prefix}_batch_mode", pString);
-					if($vs_batch_mode == '_disabled_') { continue; }
+				if ($batch) { 
+					$batch_mode = $po_request->getParameter("{$vs_placement_code}{$vs_form_prefix}_batch_mode", pString);
+					if($batch_mode == '_disabled_') { continue; }
 				}
 				if (isset($_FILES["{$vs_placement_code}{$vs_form_prefix}{$vs_f}"]) && $_FILES["{$vs_placement_code}{$vs_form_prefix}{$vs_f}"]) {
 					// media field
@@ -3967,25 +4240,31 @@ class BundlableLabelableBaseModelWithAttributes extends LabelableBaseModelWithAt
 							}
 							break;
 						case $vs_idno_field:
-							if(!(bool)$this->getAppConfig()->get($this->tableName().'_dont_allow_editing_of_codes_when_in_use') || !$this->getPrimaryKey()) {
-								if ($this->opo_idno_plugin_instance) {
-									$this->opo_idno_plugin_instance->setDb($this->getDb());
+							if ($this->opo_idno_plugin_instance) {
+								$this->opo_idno_plugin_instance->setDb($this->getDb());
+								
+								if((!(bool)$this->getAppConfig()->get($this->tableName().'_dont_allow_editing_of_codes_when_in_use') || !$this->getPrimaryKey()) && !caGetOption('dontSetTypeIDFromRequest', $pa_options, false)) {
 									if (isset($va_fields_by_type['intrinsic']['mandatory_type_id'])) {
 										$this->set('type_id', $_REQUEST['type_id']);
 									}
-									$this->set($vs_f, $vs_tmp = $this->opo_idno_plugin_instance->htmlFormValue($vs_idno_field));
-								} else {
-									$this->set($vs_f, $po_request->getParameter("{$vs_placement_code}{$vs_form_prefix}{$vs_f}", pString));
 								}
+								$this->set($vs_f, $vs_tmp = $this->opo_idno_plugin_instance->htmlFormValue($vs_idno_field));
+							} else {
+								$this->set($vs_f, $po_request->getParameter("{$vs_placement_code}{$vs_form_prefix}{$vs_f}", pString));
 							}
 							break;
 						default:
 							// Look for fully qualified intrinsic
-							if(!strlen($vs_v = $po_request->getParameter("{$vs_placement_code}{$vs_form_prefix}{$vs_f}", pString))) {
+							$vs_v = !is_null($po_request->parameterExists("{$vs_placement_code}{$vs_form_prefix}{$vs_f}")) ? $po_request->getParameter("{$vs_placement_code}{$vs_form_prefix}{$vs_f}", pString) : null;
+							
+							if(($vs_f === 'type_id') && caGetOption('dontSetTypeIDFromRequest', $pa_options, false)) { break; }
+							if(is_null($vs_v)) {
 								// fall back to simple field name intrinsic spec - still used for "mandatory" fields such as type_id and parent_id
-								$vs_v = $po_request->getParameter("{$vs_f}", pString);
+								$vs_v = $po_request->parameterExists("{$vs_f}") ? $po_request->getParameter("{$vs_f}", pString) : null;
 							}
-							$this->set($vs_f, $vs_v);
+							if(!is_null($vs_v)) { 
+								$this->set($vs_f, $vs_v);
+							}
 							break;
 					}
 				}
@@ -4043,9 +4322,9 @@ class BundlableLabelableBaseModelWithAttributes extends LabelableBaseModelWithAt
 				$va_attributes_to_delete = [];
 				$va_locales = [];
 				
-				$vs_batch_mode = $_REQUEST[$vs_placement_code.$vs_form_prefix.'_attribute_'.$vn_element_id.'_batch_mode'] ?? null;
+				$batch_mode = $_REQUEST[$vs_placement_code.$vs_form_prefix.'_attribute_'.$vn_element_id.'_batch_mode'] ?? null;
 				
-				if ($vb_batch && ($vs_batch_mode == '_delete_')) {		// Remove all attributes and continue
+				if ($batch && ($batch_mode == '_delete_')) {		// Remove all attributes and continue
 					$this->removeAttributes($vn_element_id, array('force' => true));
 					continue;
 				}
@@ -4053,13 +4332,21 @@ class BundlableLabelableBaseModelWithAttributes extends LabelableBaseModelWithAt
 				foreach($_REQUEST as $vs_key => $vs_val) {
 					// is it a newly created attribute?
 					if (preg_match('/'.$vs_placement_code.$vs_form_prefix.'_attribute_'.$vn_element_id.'_([\w\d\-_]+)_new_([\d]+)/', $vs_key, $va_matches)) { 
-						if ($vb_batch) {
-							switch($vs_batch_mode) {
+						if ($batch) {
+							switch($batch_mode) {
 								case '_disabled_':		// skip
 									continue(2);
 									break;
-								case '_add_':			// just try to add attribute as in normal non-batch save
-									// noop
+								case '_add_':
+									// Is there a single existing value that is blank? If so delete it.
+									// Otherwise just add attribute as in normal non-batch save.
+									$attrs = $this->getAttributesByElement($vn_element_id);
+									if(is_array($attrs) && (sizeof($attrs) === 1)) {
+										$attr_values = $attrs[0]->getValues();
+										if(is_array($attr_values) && (sizeof($attr_values) === 1) && $attr_values[0]->isEmpty()) {
+											$this->removeAttributes($vn_element_id, array('force' => true));
+										}
+									}
 									break;
 								case '_replace_':		// remove all existing attributes before trying to save
 									$this->removeAttributes($vn_element_id, array('force' => true));
@@ -4078,12 +4365,12 @@ class BundlableLabelableBaseModelWithAttributes extends LabelableBaseModelWithAt
 							$va_inserted_attributes_by_element[$vn_element_id][$vn_c]['value_source'] = $va_attributes_to_insert[$vn_c]['value_source'] = $value_source; 
 						}
 						$va_inserted_attributes_by_element[$vn_element_id][$vn_c][$va_matches[1]] = $va_attributes_to_insert[$vn_c][$va_matches[1]] = $vs_val;
-					} else {
+					} elseif(preg_match('/'.$vs_placement_code.$vs_form_prefix.'_attribute_'.$vn_element_id.'_([\d]+)_delete/', $vs_key, $va_matches)) {
 						// is it a delete key?
-						if (preg_match('/'.$vs_placement_code.$vs_form_prefix.'_attribute_'.$vn_element_id.'_([\d]+)_delete/', $vs_key, $va_matches)) {
-							$vn_attribute_id = intval($va_matches[1]);
-							$va_attributes_to_delete[$vn_attribute_id] = true;
-						}
+						$vn_attribute_id = intval($va_matches[1]);
+						$va_attributes_to_delete[$vn_attribute_id] = true;
+					} else {
+						$npl[$vn_element_id] = true;
 					}
 				}
 				
@@ -4096,6 +4383,7 @@ class BundlableLabelableBaseModelWithAttributes extends LabelableBaseModelWithAt
 					if (preg_match('/'.$vs_placement_code.$vs_form_prefix.'_attribute_'.$vn_element_id.'_locale_id_new_([\d]+)/', $vs_key, $va_locale_matches)) { 
 						$vn_locale_c = intval($va_locale_matches[1]);
 						$va_locales[$vn_locale_c] = $vs_val;
+						unset($npl[$vn_element_id]);
 						continue; 
 					}
 					// is it a newly created attribute?
@@ -4107,9 +4395,10 @@ class BundlableLabelableBaseModelWithAttributes extends LabelableBaseModelWithAt
 						$va_inserted_attributes_by_element[$vn_element_id][$vn_c]['locale_id'] = $va_attributes_to_insert[$vn_c]['locale_id'] = $va_locales[$vn_c]; 
 						$va_val['_uploaded_file'] = true;
 						$va_inserted_attributes_by_element[$vn_element_id][$vn_c][$va_matches[1]] = $va_attributes_to_insert[$vn_c][$va_matches[1]] = $va_val;
+						unset($npl[$vn_element_id]);
 					}
 				}
-if (!$vb_batch) {				
+if (!$batch) {				
 				// do deletes
 				$this->clearErrors();
 				foreach($va_attributes_to_delete as $vn_attribute_id => $vb_tmp) {
@@ -4117,7 +4406,7 @@ if (!$vb_batch) {
 				}
 }				
 				
-if (!$vb_batch) {					
+if (!$batch) {					
 				// check for attributes to update
 				if (is_array($va_attrs = $this->getAttributesByElement($vn_element_id))) {
 					$t_element = new ca_metadata_elements();
@@ -4144,7 +4433,7 @@ if (!$vb_batch) {
 						}
 						
 						//
-						// Check to see if there are any values in the element set that are not in the  attribute we're editing
+						// Check to see if there are any values in the element set that are not in the attribute we're editing
 						// If additional sub-elements were added to the set after the attribute we're updating was created
 						// those sub-elements will not have corresponding values returned by $o_attr->getValues() above.
 						// Because we use the element_ids in those values to pull request parameters, if an element_id is missing
@@ -4171,16 +4460,28 @@ if (!$vb_batch) {
 									continue;
 								}
 							} 
-							$va_attr_update[$sub_element_id] = $vs_attr_val;
+							
+							if($po_request->getParameter("{$vs_k}_clear", pInteger)) {
+								// is it a media clear key?
+								$va_attr_update[$sub_element_id] = [
+									'tmp_name' => '__CLEAR__',
+									'_uploaded_file' => true,
+									'size' => 0
+								];
+							} else {
+								$va_attr_update[$sub_element_id] = $vs_attr_val;
+							}
 							$isset = true;
 						}
 						if (!$isset) { continue; }
 						
 						$this->clearErrors();
-						if(!$this->editAttribute($vn_attribute_id, $vn_element_set_id, $va_attr_update, null, ['batch' => $vb_batch])) {
+						if(!$this->editAttribute($vn_attribute_id, $vn_element_set_id, $va_attr_update, null, ['batch' => $batch])) {
 							$po_request->addActionErrors($this->errors);
 						}
-						 $ifv[$vs_element_set_code][] = ($va_attr_update + ['attribute_id' => $vn_attribute_id]);
+						unset($npl[$vn_element_set_id]);
+						$ifv[$vs_element_set_code][] = ($va_attr_update + ['attribute_id' => $vn_attribute_id]);
+						
 					}
 				}
 			}
@@ -4188,110 +4489,29 @@ if (!$vb_batch) {
 			// do inserts
 			foreach($va_attributes_to_insert as $va_attribute_to_insert) {
 				$this->clearErrors();
-				if(!$this->addAttribute($va_attribute_to_insert, $vn_element_id, null, ['batch' => $vb_batch])) {
+				unset($npl[$vn_element_id]);
+				if(!$this->addAttribute($va_attribute_to_insert, $vn_element_id, null, ['batch' => $batch])) {
 					$po_request->addActionErrors($this->errors);
 				}
+			}
+		}
+		
+		// Check counts on elements not otherwise added, edited or deleted
+		// Provides for display of min/max errors on elements with no associated values
+		foreach(array_keys($npl) as $element_id) {
+			$this->clearErrors();
+			if(!$this->checkAttributeRepeatCounts($element_id)) {
+				$po_request->addActionErrors($this->errors);
 			}
 		}
 }
 
 	$pa_options['ifv'] = $ifv;	// return incoming form values via options to caller
 		
-	if (is_array($va_fields_by_type['special'] ?? null)) {
-		foreach($va_fields_by_type['special'] as $vs_placement_code => $vs_bundle) {
-			if ($vs_bundle !== 'hierarchy_location') { continue; }
-			
-			if ($vb_batch && ($po_request->getParameter($vs_placement_code.$vs_form_prefix.'_batch_mode', pString) !== '_replace_')) { continue; }
-			
-			$parent_tmp = explode("-", $po_request->getParameter(["{$vs_placement_code}{$vs_form_prefix}_new_parent_id", "{$vs_placement_code}_new_parent_id"], pString));
-			$multiple_move_selection = array_filter(explode(";", $po_request->getParameter("{$vs_placement_code}{$vs_form_prefix}_move_selection", pString)), function($v) {
-				if(is_numeric($v) || preg_match("!^(ca_objects|ca_collections)!", $v)){ return true; }
-				return false;
-			});
-		
-			// Hierarchy browser sets new_parent_id param to "X" if user wants to extract item from hierarchy
-			$vn_parent_id = (($vn_parent_id = array_pop($parent_tmp)) == 'X') ? -1 : (int)$vn_parent_id;
-			$target_table = $this->tableName();
-			$parent_table = (sizeof($parent_tmp) > 0) ? array_pop($parent_tmp) : $target_table;
-			
-			if(!is_array($multiple_move_selection) || !sizeof($multiple_move_selection)) {
-				$multiple_move_selection = [$this->getPrimaryKey()];
-			}
-			
-			if ($this->getPrimaryKey() && $this->HIERARCHY_PARENT_ID_FLD && ($vn_parent_id > 0) && ($vn_parent_id !== $this->get($this->HIERARCHY_PARENT_ID_FLD))) {
-				if(sizeof($multiple_move_selection) > 0) {
-					foreach($multiple_move_selection as $t_id) {
-						$target_tmp = explode('-', $t_id);
-						if(sizeof($target_tmp) > 1) {
-							list($tt, $target_id) = $target_tmp;
-						} else {
-							$tt = $target_table;
-							$target_id = $t_id;
-						}
-						
-						if ($parent_table == $tt) {	
-							if($t = $table::findAsInstance([$this->primaryKey() => $target_id])) {
-								if($t->getPrimaryKey() ==  $this->getPrimaryKey()) { 
-									$this->set($this->HIERARCHY_PARENT_ID_FLD, $vn_parent_id); 
-									continue; 
-								}
-								if(!$t->isSaveable($po_request)) { continue; }
-								
-								$t->setTransaction($this->getTransaction());
-								
-								$t->set($this->HIERARCHY_PARENT_ID_FLD, $vn_parent_id); 
-								if(!$t->update()) {
-									$this->postError(2510, _t('Could not move item [%1]: %2', $t->getPrimaryKey(), join("; ", $this->getErrors())), "BundlableLabelableBaseModelWithAttributes->saveBundlesForScreen()");
-									$po_request->addActionErrors($this->errors());
-								}
-							}
-						} elseif(
-							(bool)$this->getAppConfig()->get('ca_objects_x_collections_hierarchy_enabled') &&
-							($parent_table == 'ca_collections') && ($tt == 'ca_objects') &&
-							($coll_rel_type = $this->getAppConfig()->get('ca_objects_x_collections_hierarchy_relationship_type'))
-						) { 
-							
-							if($t = ca_objects::findAsInstance(['object_id' => $target_id])) {
-								$t->removeRelationships('ca_collections', $coll_rel_type);
-								$t->set($t->HIERARCHY_PARENT_ID_FLD, null);
-								$t->set($t->HIERARCHY_ID_FLD, $t->getPrimaryKey());
-								if(!$t->update()) {
-									$this->postError(2510, _t('Could not move object under collection: %1', join("; ", $this->getErrors())), "BundlableLabelableBaseModelWithAttributes->saveBundlesForScreen()");
-									$po_request->addActionErrors($this->errors());
-								}
-								if (!($t->addRelationship('ca_collections', $vn_parent_id, $coll_rel_type))) {
-									$this->postError(2510, _t('Could not move object under collection: %1', join("; ", $this->getErrors())), "BundlableLabelableBaseModelWithAttributes->saveBundlesForScreen()");
-									$po_request->addActionErrors($this->errors());
-								}
-							}						
-						}
-					}
-				} 
-			} else {
-				// Move record to root of adhoc hierarchy (Eg. Take object out of hierarchy and make top-level)
-				if (
-					$this->getPrimaryKey() && 
-					$this->HIERARCHY_PARENT_ID_FLD && 
-					($this->HIERARCHY_TYPE == __CA_HIER_TYPE_ADHOC_MONO__) && 
-					isset($_REQUEST["{$vs_placement_code}{$vs_form_prefix}_new_parent_id"]) && 
-					($vn_parent_id <= 0)
-				) {
-					$this->set($this->HIERARCHY_PARENT_ID_FLD, null);
-					$this->set($this->HIERARCHY_ID_FLD, $this->getPrimaryKey());
-				
-					// Support for collection-object cross-table hierarchies
-					if ((bool)$this->getAppConfig()->get('ca_objects_x_collections_hierarchy_enabled') && ($target_table == 'ca_objects') && ($vs_coll_rel_type = $this->getAppConfig()->get('ca_objects_x_collections_hierarchy_relationship_type')) && ($vn_parent_id == -1)) {	// -1 = extract from hierarchy
-						$this->removeRelationships('ca_collections', $vs_coll_rel_type);
-					}
-				}
-			}
-			break;
-		}
-	}
-		
+
 		//
 		// Call processBundlesBeforeBaseModelSave() method in sub-class, if it is defined. The method is passed
-		// a list of bundles, the form prefix, the current request and the options passed to saveBundlesForScreen() –
+		// a list of bundles, the form prefix, the current request and the options passed to saveBundlesForScreen() -
 		// everything needed to perform custom processing using the incoming form content that is being saved.
 		// 
 		// A processBundlesBeforeBaseModelSave() method is rarely needed, but can be handy when you need to do something model-specific
@@ -4355,6 +4575,107 @@ if (!$vb_batch) {
 		
 		$this->clearErrors();
 		
+	if (is_array($va_fields_by_type['special'] ?? null)) {
+		foreach($va_fields_by_type['special'] as $vs_placement_code => $vs_bundle) {
+			if ($vs_bundle !== 'hierarchy_location') { continue; }
+			
+			if ($batch && ($po_request->getParameter($vs_placement_code.$vs_form_prefix.'_batch_mode', pString) !== '_replace_')) { continue; }
+			
+			// Skip if not in request - may be filtered off of form
+			if(
+				!$po_request->parameterExists("{$vs_placement_code}{$vs_form_prefix}_new_parent_id")
+				&&
+				!$po_request->parameterExists("{$vs_placement_code}_new_parent_id")
+				&&
+				!$po_request->parameterExists("{$vs_placement_code}{$vs_form_prefix}_move_selection")
+			) {
+				continue;
+			}
+			
+			$parent_tmp = explode("-", $po_request->getParameter(["{$vs_placement_code}{$vs_form_prefix}_new_parent_id", "{$vs_placement_code}_new_parent_id"], pString));
+			
+			$multiple_move_selection = array_filter(explode(";", $po_request->getParameter("{$vs_placement_code}{$vs_form_prefix}_move_selection", pString)), function($v) {
+				if(is_numeric($v) || preg_match("!^(ca_objects|ca_collections)!", $v)){ return true; }
+				return false;
+			});
+		
+			// Hierarchy browser sets new_parent_id param to "X" if user wants to extract item from hierarchy
+			$vn_parent_id = (($vn_parent_id = array_pop($parent_tmp)) == 'X') ? -1 : (int)$vn_parent_id;
+			$target_table = $this->tableName();
+			$parent_table = (sizeof($parent_tmp) > 0) ? array_pop($parent_tmp) : $target_table;
+			
+			if(!is_array($multiple_move_selection) || !sizeof($multiple_move_selection)) {
+				$multiple_move_selection = [$this->getPrimaryKey()];
+			}
+			if ($this->getPrimaryKey() && $this->HIERARCHY_PARENT_ID_FLD && ($vn_parent_id > 0) && ($vn_parent_id !== $this->get($this->HIERARCHY_PARENT_ID_FLD))) {
+				if(sizeof($multiple_move_selection) > 0) {
+					foreach($multiple_move_selection as $t_id) {
+						$target_tmp = explode('-', $t_id);
+						if(sizeof($target_tmp) > 1) {
+							list($tt, $target_id) = $target_tmp;
+						} else {
+							$tt = $target_table;
+							$target_id = $t_id;
+						}
+						if ($parent_table == $tt) {	
+							$t = ($this->getPrimaryKey() == $target_id) ? $this : $table::findAsInstance([$this->primaryKey() => $target_id]);
+							if($t) {
+								if(!$t->isSaveable($po_request)) { continue; }
+								
+								$t->setTransaction($this->getTransaction());
+								
+								$t->set($this->HIERARCHY_PARENT_ID_FLD, $vn_parent_id); 
+								if(!$t->update()) {
+									$this->postError(2510, _t('Could not move item [%1]: %2', $t->getPrimaryKey(), join("; ", $t->getErrors())), "BundlableLabelableBaseModelWithAttributes->saveBundlesForScreen()");
+									$po_request->addActionErrors($this->errors());
+								}
+							}
+						} elseif(
+							(bool)$this->getAppConfig()->get('ca_objects_x_collections_hierarchy_enabled') &&
+							($parent_table == 'ca_collections') && ($tt == 'ca_objects') &&
+							($coll_rel_type = $this->getAppConfig()->get('ca_objects_x_collections_hierarchy_relationship_type'))
+						) { 
+							if($t = ca_objects::findAsInstance(['object_id' => $target_id])) {
+								$t->removeRelationships('ca_collections', $coll_rel_type);
+								$t->set($t->HIERARCHY_PARENT_ID_FLD, null);
+								$t->set($t->HIERARCHY_ID_FLD, $t->getPrimaryKey());
+								if(!$t->update()) {
+									$this->postError(2510, _t('Could not move object under collection: %1', join("; ", $t->getErrors())), "BundlableLabelableBaseModelWithAttributes->saveBundlesForScreen()");
+									$po_request->addActionErrors($this->errors());
+								}
+								if (!($t->addRelationship('ca_collections', $vn_parent_id, $coll_rel_type))) {
+									$this->postError(2510, _t('Could not move object under collection: %1', join("; ", $t->getErrors())), "BundlableLabelableBaseModelWithAttributes->saveBundlesForScreen()");
+									$po_request->addActionErrors($this->errors());
+								}
+							}						
+						}
+					}
+				} 
+			} else {
+				// Move record to root of adhoc hierarchy (Eg. Take object out of hierarchy and make top-level)
+				if (
+					$this->getPrimaryKey() && 
+					$this->HIERARCHY_PARENT_ID_FLD && 
+					($this->HIERARCHY_TYPE == __CA_HIER_TYPE_ADHOC_MONO__) && 
+					isset($_REQUEST["{$vs_placement_code}{$vs_form_prefix}_new_parent_id"]) && 
+					($vn_parent_id <= 0)
+				) {
+					$this->set($this->HIERARCHY_PARENT_ID_FLD, null);
+					$this->set($this->HIERARCHY_ID_FLD, $this->getPrimaryKey());
+					$this->update();
+				
+					// Support for collection-object cross-table hierarchies
+					if ((bool)$this->getAppConfig()->get('ca_objects_x_collections_hierarchy_enabled') && ($target_table == 'ca_objects') && ($vs_coll_rel_type = $this->getAppConfig()->get('ca_objects_x_collections_hierarchy_relationship_type')) && ($vn_parent_id == -1)) {	// -1 = extract from hierarchy
+						$this->removeRelationships('ca_collections', $vs_coll_rel_type);
+					}
+				} elseif(!$this->getPrimaryKey() && ($vn_parent_id > 0)) {
+					$this->set($this->HIERARCHY_PARENT_ID_FLD, $vn_parent_id);
+				}
+			}
+			break;
+		}
+	}
+		
 		// Save reserved elements -  those with a saveElement method
 		if (isset($reserved_elements) && is_array($reserved_elements)) {
 			foreach($reserved_elements as $res_element) {
@@ -4374,7 +4695,7 @@ if ($this->getProperty('LABEL_TABLE_NAME')) {
 		    
 			foreach($va_fields_by_type['preferred_label'] as $vs_placement_code => $vs_f) {
 
-if (!$vb_batch) {	
+if (!$batch) {	
 				// check for existing labels to update (or delete)
 				$va_preferred_labels = $this->getPreferredLabels(null, false);
 				foreach($va_preferred_labels as $vn_item_id => $va_labels_by_locale) {
@@ -4395,10 +4716,11 @@ if (!$vb_batch) {
 									}
 									$effective_date = $po_request->getParameter($vs_placement_code.$vs_form_prefix.'_Pref'.'effective_date_'.$va_label['label_id'], pString);
 									$label_access = $po_request->getParameter($vs_placement_code.$vs_form_prefix.'_Pref'.'access_'.$va_label['label_id'], pInteger);
+									$label_notes = $po_request->getParameter($vs_placement_code.$vs_form_prefix.'_Pref'.'notes_'.$va_label['label_id'], pString);
 									$label_checked = $po_request->getParameter($vs_placement_code.$vs_form_prefix.'_Pref'.'checked_'.$va_label['label_id'], pInteger);
 									$source_info = $po_request->getParameter($vs_placement_code.$vs_form_prefix.'_Pref'.'source_info_'.$va_label['label_id'], pString);
 							
-									$this->editLabel($va_label['label_id'], $va_label_values, $vn_label_locale_id, $vn_label_type_id, true, ['queueIndexing' => true, 'effectiveDate' => $effective_date, 'access' => $label_access, 'checked' => $label_checked, 'sourceInfo' => $source_info]);
+									$this->editLabel($va_label['label_id'], $va_label_values, $vn_label_locale_id, $vn_label_type_id, true, ['queueIndexing' => true, 'effectiveDate' => $effective_date, 'access' => $label_access, 'notes' => $label_notes, 'checked' => $label_checked, 'sourceInfo' => $source_info]);
 									if ($this->numErrors()) {
 										foreach($this->errors() as $o_e) {
 											switch($o_e->getErrorNumber()) {
@@ -4435,9 +4757,9 @@ if (!$vb_batch) {
 				foreach($_REQUEST as $vs_key => $vs_value ) {
 					if (!preg_match('/'.$vs_placement_code.$vs_form_prefix.'_Pref'.'locale_id_new_([\d]+)/', $vs_key, $va_matches)) { continue; }
 					
-					if ($vb_batch) {
-						$vs_batch_mode = $po_request->getParameter($vs_placement_code.$vs_form_prefix.'_Pref_batch_mode', pString);
-						switch($vs_batch_mode) {
+					if ($batch) {
+						$batch_mode = $po_request->getParameter($vs_placement_code.$vs_form_prefix.'_Pref_batch_mode', pString);
+						switch($batch_mode) {
 							case '_disabled_':		// skip
 								continue(2);
 								break;
@@ -4457,7 +4779,7 @@ if (!$vb_batch) {
 						if(is_array($va_label_values = $this->getLabelUIValuesFromRequest($po_request, $vs_placement_code.$vs_form_prefix, 'new_'.$vn_c, true))) {
 
 							// make sure we don't add multiple pref labels for one locale in batch mode
-							if($vb_batch && ($vs_batch_mode == '_add_')) {
+							if($batch && ($batch_mode == '_add_')) {
 
 								// first remove [BLANK] labels for this locale if there are any, as we are about to add a new one
 								$va_labels_for_this_locale = $this->getPreferredLabels(array($vn_new_label_locale_id));
@@ -4499,10 +4821,11 @@ if (!$vb_batch) {
 							$vn_label_type_id = $po_request->getParameter($vs_placement_code.$vs_form_prefix.'_Pref'.'type_id_new_'.$vn_c, pInteger);
 							$effective_date = $po_request->getParameter($vs_placement_code.$vs_form_prefix.'_Pref'.'effective_date_new_'.$vn_c, pString);
 							$label_access = $po_request->getParameter($vs_placement_code.$vs_form_prefix.'_Pref'.'access_new_'.$vn_c, pInteger);
+							$label_notes = $po_request->getParameter($vs_placement_code.$vs_form_prefix.'_Pref'.'notes_new_'.$vn_c, pString);
 							$label_checked = $po_request->getParameter($vs_placement_code.$vs_form_prefix.'_Pref'.'checked_new_'.$vn_c, pInteger);
 							$source_info = $po_request->getParameter($vs_placement_code.$vs_form_prefix.'_Pref'.'source_info_new_'.$vn_c, pString);
 							
-							$this->addLabel($va_label_values, $vn_new_label_locale_id, $vn_label_type_id, true, ['queueIndexing' => true, 'effectiveDate' => $effective_date, 'access' => $label_access, 'checked' => $label_checked, 'sourceInfo' => $source_info]);
+							$this->addLabel($va_label_values, $vn_new_label_locale_id, $vn_label_type_id, true, ['queueIndexing' => true, 'effectiveDate' => $effective_date, 'access' => $label_access, 'notes' => $label_notes, 'checked' => $label_checked, 'sourceInfo' => $source_info]);
 							if ($this->numErrors()) {
 								$po_request->addActionErrors($this->errors(), $vs_f);
 								$vb_error_inserting_pref_label = true;
@@ -4537,7 +4860,7 @@ if (!$vb_batch) {
 	
 		// save non-preferred labels
 		if ($this->getProperty('LABEL_TABLE_NAME') && isset($va_fields_by_type['nonpreferred_label']) && is_array($va_fields_by_type['nonpreferred_label'])) {
-if (!$vb_batch) {	
+if (!$batch) {	
 			foreach($va_fields_by_type['nonpreferred_label'] as $vs_placement_code => $vs_f) {
 				// check for existing labels to update (or delete)
 				$va_nonpreferred_labels = $this->getNonPreferredLabels(null, false);
@@ -4550,10 +4873,11 @@ if (!$vb_batch) {
 									
 									$effective_date = $po_request->getParameter($vs_placement_code.$vs_form_prefix.'_NPref'.'effective_date_'.$va_label['label_id'], pString);
 									$label_access = $po_request->getParameter($vs_placement_code.$vs_form_prefix.'_NPref'.'access_'.$va_label['label_id'], pInteger);
+									$label_notes = $po_request->getParameter($vs_placement_code.$vs_form_prefix.'_NPref'.'notes_'.$va_label['label_id'], pString);
 									$label_checked = $po_request->getParameter($vs_placement_code.$vs_form_prefix.'_NPref'.'checked_'.$va_label['label_id'], pInteger);
 									$source_info = $po_request->getParameter($vs_placement_code.$vs_form_prefix.'_NPref'.'source_info_'.$va_label['label_id'], pString);
 
-									$this->editLabel($va_label['label_id'], $va_label_values, $vn_label_locale_id, $vn_label_type_id, false, ['queueIndexing' => true, 'effectiveDate' => $effective_date, 'access' => $label_access, 'checked' => $label_checked, 'sourceInfo' => $source_info]);
+									$this->editLabel($va_label['label_id'], $va_label_values, $vn_label_locale_id, $vn_label_type_id, false, ['queueIndexing' => true, 'effectiveDate' => $effective_date, 'access' => $label_access, 'notes' => $label_notes, 'checked' => $label_checked, 'sourceInfo' => $source_info]);
 									if ($this->numErrors()) {
 										foreach($this->errors() as $o_e) {
 											switch($o_e->getErrorNumber()) {
@@ -4589,10 +4913,10 @@ if (!$vb_batch) {
 }		
 			// check for new labels to add
 			foreach($va_fields_by_type['nonpreferred_label'] as $vs_placement_code => $vs_f) {
-				if ($vb_batch) {
-					$vs_batch_mode = $po_request->getParameter($vs_placement_code.$vs_form_prefix.'_NPref_batch_mode', pString);
+				if ($batch) {
+					$batch_mode = $po_request->getParameter($vs_placement_code.$vs_form_prefix.'_NPref_batch_mode', pString);
 			
-					switch($vs_batch_mode) {
+					switch($batch_mode) {
 						case '_disabled_':		// skip
 							continue(2);
 							break;
@@ -4617,10 +4941,11 @@ if (!$vb_batch) {
 							$vn_new_label_type_id = $po_request->getParameter($vs_placement_code.$vs_form_prefix.'_NPref'.'type_id_new_'.$vn_c, pInteger);
 							$effective_date = $po_request->getParameter($vs_placement_code.$vs_form_prefix.'_NPref'.'effective_date_new_'.$vn_c, pString);
 							$label_access = $po_request->getParameter($vs_placement_code.$vs_form_prefix.'_NPref'.'access_new_'.$vn_c, pInteger);
+							$label_notes = $po_request->getParameter($vs_placement_code.$vs_form_prefix.'_NPref'.'notes_new_'.$vn_c, pString);
 							$label_checked = $po_request->getParameter($vs_placement_code.$vs_form_prefix.'_NPref'.'checked_new_'.$vn_c, pInteger);
 							$source_info = $po_request->getParameter($vs_placement_code.$vs_form_prefix.'_NPref'.'source_info_new_'.$vn_c, pString);
 							
-							$this->addLabel($va_label_values, $vn_new_label_locale_id, $vn_new_label_type_id, false, ['queueIndexing' => true, 'effectiveDate' => $effective_date, 'access' => $label_access, 'checked' => $label_checked, 'sourceInfo' => $source_info]);
+							$this->addLabel($va_label_values, $vn_new_label_locale_id, $vn_new_label_type_id, false, ['queueIndexing' => true, 'effectiveDate' => $effective_date, 'access' => $label_access, 'notes' => $label_notes, 'checked' => $label_checked, 'sourceInfo' => $source_info]);
 						
 							if ($this->numErrors()) {
 								$po_request->addActionErrors($this->errors(), $vs_f);
@@ -4667,7 +4992,7 @@ if (!$vb_batch) {
 						
 						$va_reps = $this->getRepresentations();
 						
-						if (!$vb_batch && is_array($va_reps)) {
+						if (!$batch && is_array($va_reps)) {
 							if (($va_bundle_settings['uiStyle'] ?? null) === 'CLASSIC') {
 								$bundles_to_save = ['rep_label', 'idno', 'type_id', 'access', 'status', 'is_transcribable'];
 							} else {
@@ -4761,11 +5086,11 @@ if (!$vb_batch) {
 							}
 						}
 
-						if ($vb_batch) {
-							$vs_batch_mode = $_REQUEST[$vs_prefix_stub.'batch_mode'];
+						if ($batch) {
+							$batch_mode = $_REQUEST[$vs_prefix_stub.'batch_mode'];
 	
-							if ($vs_batch_mode == '_disabled_') { break;}
-							if (($vs_batch_mode == '_replace_') && sizeof($va_reps)) { 
+							if ($batch_mode == '_disabled_') { break;}
+							if (($batch_mode == '_replace_') && sizeof($va_reps)) { 
 							    foreach($va_reps as $va_rep) {
 									$pn_access = $po_request->getParameter("{$vs_prefix_stub}access_new_0_enabled", pInteger) ? $po_request->getParameter("{$vs_prefix_stub}access_new_0", pInteger) : null;
 									$pn_status = $po_request->getParameter("{$vs_prefix_stub}status_new_0_enabled", pInteger) ? $po_request->getParameter("{$vs_prefix_stub}status_new_0", pInteger) : null;
@@ -4775,7 +5100,7 @@ if (!$vb_batch) {
 									$this->editRepresentation($va_rep['representation_id'], null, $g_ui_locale_id, $pn_status, $pn_access, null, ['is_transcribable' => $pn_is_transcribable], ['label' => $ps_rep_label, 'type_id' => $pn_type_id]);
 							    }
 							}
-							if ($vs_batch_mode == '_delete_') { $this->removeAllRepresentations(); break; }
+							if ($batch_mode == '_delete_') { $this->removeAllRepresentations(); break; }
 						} else {
 					
                             // check for new representations to add 
@@ -4784,7 +5109,6 @@ if (!$vb_batch) {
                             $va_file_list = array_map(function($v) { $v['is_form_upload'] = 1; return $v; }, $_FILES);
                             foreach($_REQUEST as $vs_key => $vs_value) {
                                 if (preg_match('/^'.$vs_prefix_stub.'media_url_new_([\d]+)$/', $vs_key, $va_matches)) {
-                                	if(!isURL($vs_value, ['strict' => true, 'schemes' => ['http', 'https']])) { continue; }
                                     $va_file_list[$vs_key] = array(
                                         'url' => $vs_value,
                                         'index' => (int)$va_matches[1]
@@ -4815,31 +5139,40 @@ if (!$vb_batch) {
 									}
 								} elseif($po_request->getAppConfig()->get('allow_representations_without_media') && preg_match('/^'.$vs_prefix_stub.'no_media_new_([\d]+)$/', $vs_key, $va_matches)) {
 									$index = (int)$va_matches[1];
-									$va_file_list['empty'] = ['index' => $index];
+									$va_file_list["empty_{$index}"] = ['_empty_' => true, 'index' => $index];
 								}
-                            }
-                            
-                            if(isset($va_file_list['empty'])) {
-                            	$index = $va_file_list['empty']['index'];
-								$va_file_list = array_filter($va_file_list, function($v) use ($index) { return (($v['index'] !== $index) || (sizeof($v) === 1)); });
                             }
                             
                             // Sort files such that they are inserted in file name order
                         	$va_file_list = caSortArrayByKeyInValue($va_file_list, ['tmp_name'], 'ASC', ['mode' => SORT_NATURAL]);
-                            
+
                             foreach($va_file_list as $vs_key => $va_values) {
                             	$is_form_upload = caGetOption('is_form_upload', $va_values, false, ['castTo' => 'boolean']);
                             	$va_values['tmp_name'] = stripslashes($va_values['tmp_name']);
                                 $this->clearErrors();
+                                
+        
+                                if($vb_allow_fetching_of_urls && preg_match('/^'.$vs_prefix_stub.'media_url_new_([\d]+)$/', $vs_key, $va_matches)) {
+                                	if(($s = $po_request->getParameter($vs_key, pString)) && !isUrl($s)){
+                                		// Attempt to translate non-URL value to URL using media_url plugin search facility (if available)
+                                		$media_url = new CA\MediaUrl();
+										if(is_array($res = $media_url->search($s)) && sizeof($res)) {
+											$po_request->setParameter($vs_key, $res[0]['url']);
+											$va_values['url'] = $res[0]['url'];
+										} else {
+											continue; 
+										}
+                                	}
+                                }
                             
 								if (
-									($vs_key !== 'empty') &&
+									(!($va_values['_empty_'] ?? false)) &&
 									!preg_match('/^'.$vs_prefix_stub.'media_new_([\d]+)$/', $vs_key, $va_matches) && 
 									!preg_match('/^'.$vs_prefix_stub.'mediarefsnew_([\d]+)_([\d]+)$/', $vs_key, $va_matches) && 
 									(($vb_allow_fetching_of_urls && !preg_match('/^'.$vs_prefix_stub.'media_url_new_([\d]+)$/', $vs_key, $va_matches)) || !$vb_allow_fetching_of_urls) && 
 									(($vb_allow_existing_rep && !preg_match('/^'.$vs_prefix_stub.'autocompletenew_([\d]+)$/', $vs_key, $va_matches))||!$vb_allow_existing_rep) ) {  
 										continue; 
-								} elseif($vs_key === 'empty') {
+								} elseif($va_values['_empty_'] ?? false) {
 									$va_matches = [null, $va_values['index']];
 								}
 								
@@ -4884,7 +5217,7 @@ if (!$vb_batch) {
                                     	$vs_path = $vs_original_name = null;
                                     }
                                     
-                                    if (($vs_key !== 'empty') && !$vs_path) { continue; }
+                                    if (!($va_values['_empty_'] ?? false) && !$vs_path) { continue; }
                             
                                     $vn_rep_type_id = $po_request->getParameter([$vs_prefix_stub.'rep_type_id_new_'.$va_matches[1], $vs_prefix_stub.'type_id_new_'.$va_matches[1]], pInteger);
                                     
@@ -4942,9 +5275,13 @@ if (!$vb_batch) {
 											}
 											if ($t_rep = $this->addRepresentation($f, $vn_rep_type_id, $vals['locale_id'] ?? null, $vals['status'] ?? null, $vals['access'] ?? null, null, array_merge($vals, ['name' => $vals['rep_label'] ?? null]), ['original_filename' => $vs_original_name, 'returnRepresentation' => true, 'centerX' => $vn_center_x, 'centerY' => $vn_center_y, 'type_id' => $vn_type_id, 'mapping_id' => $vn_object_representation_mapping_id])) {	// $vn_type_id = *relationship* type_id (as opposed to representation type)
 												@unlink($f);
+											} else {
+												foreach($this->errors as $e) {
+													$po_request->addActionErrors(array(new ApplicationError(1100, _t('Could not add media: %1', $e->getErrorDescription()), "BundlableLabelableBaseModelWithAttributes->saveBundlesForScreen()", 'ca_object_representations', false,false)), $vs_bundle, 'general');
+												}
 											}
 										}
-									} elseif($vs_key === 'empty') {
+									} elseif($va_values['_empty_'] ?? false) {
 										$t_rep = $this->addRepresentation(null, $vn_rep_type_id, $vals['locale_id'], $vals['status'], $vals['access'], null, array_merge($vals, ['name' => $vals['rep_label']]), array('original_filename' => $vs_original_name, 'returnRepresentation' => true, 'centerX' => $vn_center_x, 'centerY' => $vn_center_y, 'type_id' => $vn_type_id, 'mapping_id' => $vn_object_representation_mapping_id));	// $vn_type_id = *relationship* type_id (as opposed to representation type)
 									}
                                     
@@ -4986,7 +5323,7 @@ if (!$vb_batch) {
 					case 'ca_loans':
 					case 'ca_movements':
 					case 'ca_tour_stops':
-						if(!$this->_processRelated($po_request, $vs_f, $vs_form_prefix, $vs_placement_code, array('batch' => $vb_batch, 'settings' => $va_bundle_settings))) {
+						if(!$this->_processRelated($po_request, $vs_f, $vs_form_prefix, $vs_placement_code, array('batch' => $batch, 'settings' => $va_bundle_settings))) {
 							BaseModel::unsetChangeLogUnitID();
 							if ($vb_we_set_transaction) {
 								$this->removeTransaction(false);
@@ -5007,7 +5344,7 @@ if (!$vb_batch) {
 						break;
 					# -------------------------------------
 					case 'ca_representation_annotations':
-						if ($vb_batch) { break; } // not supported in batch mode
+						if ($batch) { break; } // not supported in batch mode
 						$this->_processRepresentationAnnotations($po_request, $vs_form_prefix, $vs_placement_code);
 						break;
 					# -------------------------------------
@@ -5034,7 +5371,7 @@ if (!$vb_batch) {
 					# -------------------------------------
 					// This bundle is only available when editing objects of type ca_representation_annotations
 					case 'ca_representation_annotation_properties':
-						if ($vb_batch) { break; } // not supported in batch mode
+						if ($batch) { break; } // not supported in batch mode
 						if (!$this->useInEditor()) { break; }
 						foreach($this->getPropertyList() as $vs_property) {
 							$this->setPropertyValue($vs_property, $po_request->getParameter("{$vs_placement_code}{$vs_form_prefix}{$vs_property}", pString));
@@ -5052,7 +5389,7 @@ if (!$vb_batch) {
 						require_once(__CA_MODELS_DIR__.'/ca_set_items.php');
 	
 						$t_set = new ca_sets();
-if (!$vb_batch) {
+if (!$batch) {
 						$va_sets = caExtractValuesByUserLocale($t_set->getSetsForItem($this->tableNum(), $this->getPrimaryKey(), array('user_id' => $po_request->getUserID()))); 
 
 						foreach($va_sets as $vn_set_id => $va_set_info) {
@@ -5068,12 +5405,12 @@ if (!$vb_batch) {
 							}
 						}
 }
-						if ($vb_batch) {
-							$vs_batch_mode = $_REQUEST["{$vs_placement_code}{$vs_form_prefix}_batch_mode"];
+						if ($batch) {
+							$batch_mode = $_REQUEST["{$vs_placement_code}{$vs_form_prefix}_batch_mode"];
 	
-							if ($vs_batch_mode == '_disabled_') { break;}
-							if ($vs_batch_mode == '_replace_') { $t_set->removeItemFromAllSets($this->tableNum(), $this->getPrimaryKey());}
-							if ($vs_batch_mode == '_delete_') { $t_set->removeItemFromAllSets($this->tableNum(), $this->getPrimaryKey()); break; }
+							if ($batch_mode == '_disabled_') { break;}
+							if ($batch_mode == '_replace_') { $t_set->removeItemFromAllSets($this->tableNum(), $this->getPrimaryKey());}
+							if ($batch_mode == '_delete_') { $t_set->removeItemFromAllSets($this->tableNum(), $this->getPrimaryKey()); break; }
 						}	
 										
 						foreach($_REQUEST as $vs_key => $vs_value) {
@@ -5091,7 +5428,7 @@ if (!$vb_batch) {
 					# -------------------------------------
 					// This bundle is only available for types which support set membership
 					case 'ca_set_items':
-						if ($vb_batch) { break; } // not supported in batch mode
+						if ($batch) { break; } // not supported in batch mode
 						// check for existing labels to delete (no updating supported)
 						require_once(__CA_MODELS_DIR__.'/ca_sets.php');
 						require_once(__CA_MODELS_DIR__.'/ca_set_items.php');
@@ -5103,7 +5440,7 @@ if (!$vb_batch) {
 					# -------------------------------------
 					// This bundle is only available for ca_search_forms 
 					case 'ca_search_form_elements':
-						if ($vb_batch) { break; } // not supported in batch mode
+						if ($batch) { break; } // not supported in batch mode
 						// save settings
 						$va_settings = $this->getAvailableSettings();
 						foreach($va_settings as $vs_setting => $va_setting_info) {
@@ -5117,31 +5454,31 @@ if (!$vb_batch) {
 					# -------------------------------------
 					// This bundle is only available for ca_bundle_displays 
 					case 'ca_bundle_display_placements':
-						if ($vb_batch) { break; } // not supported in batch mode
+						if ($batch) { break; } // not supported in batch mode
 						$this->savePlacementsFromHTMLForm($po_request, $vs_form_prefix, $vs_placement_code);
 						break;
 					# -------------------------------------
 					// This bundle is only available for ca_bundle_displays 
 					case 'ca_bundle_display_type_restrictions':
-						if ($vb_batch) { break; } // not supported in batch mode
+						if ($batch) { break; } // not supported in batch mode
 						$this->saveTypeRestrictionsFromHTMLForm($po_request, $vs_form_prefix, $vs_placement_code);
 						break;
 					# -------------------------------------
 					// This bundle is only available for ca_bundle_displays
 					case 'ca_metadata_alert_rule_type_restrictions':
-						if ($vb_batch) { break; } // not supported in batch mode
+						if ($batch) { break; } // not supported in batch mode
 						$this->saveTypeRestrictionsFromHTMLForm($po_request, $vs_form_prefix, $vs_placement_code);
 						break;
 					# -------------------------------------
 					// This bundle is only available for ca_search_forms 
 					case 'ca_search_form_placements':
-						if ($vb_batch) { break; } // not supported in batch mode
+						if ($batch) { break; } // not supported in batch mode
 						$this->savePlacementsFromHTMLForm($po_request, $vs_form_prefix, $vs_placement_code);
 						break;
 					# -------------------------------------
 					// This bundle is only available for ca_editor_ui
 					case 'ca_editor_ui_screens':
-						if ($vb_batch) { break; } // not supported in batch mode
+						if ($batch) { break; } // not supported in batch mode
 						global $g_ui_locale_id;
 						require_once(__CA_MODELS_DIR__.'/ca_editor_ui_screens.php');
 						$va_screen_ids = explode(';', $po_request->getParameter("{$vs_placement_code}{$vs_form_prefix}_ScreenBundleList", pString));
@@ -5172,7 +5509,7 @@ if (!$vb_batch) {
 					# -------------------------------------
 					// This bundle is only available for ca_editor_ui_screens
 					case 'ca_editor_ui_bundle_placements':
-						if ($vb_batch) { break; } // not supported in batch mode
+						if ($batch) { break; } // not supported in batch mode
 						$this->savePlacementsFromHTMLForm($po_request, $vs_form_prefix, $vs_placement_code);
 						break;
 					# -------------------------------------
@@ -5180,13 +5517,14 @@ if (!$vb_batch) {
 					case 'ca_bundle_display_type_restrictions':
 					case 'ca_editor_ui_screen_type_restrictions':
 					case 'ca_search_form_type_restrictions':
-						if ($vb_batch) { break; } // not supported in batch mode
+					case 'ca_relationship_type_restrictions':
+						if ($batch) { break; } // not supported in batch mode
 						$this->saveTypeRestrictionsFromHTMLForm($po_request, $vs_form_prefix, $vs_placement_code);
 						break;
 					# -------------------------------------
 					// This bundle is only available for ca_tours
 					case 'ca_tour_stops_list':
-						if ($vb_batch) { break; } // not supported in batch mode
+						if ($batch) { break; } // not supported in batch mode
 						global $g_ui_locale_id;
 						require_once(__CA_MODELS_DIR__.'/ca_tour_stops.php');
 						$va_stop_ids = explode(';', $po_request->getParameter("{$vs_placement_code}{$vs_form_prefix}_StopBundleList", pString));
@@ -5214,7 +5552,7 @@ if (!$vb_batch) {
 						break;
 					# -------------------------------------
 					case 'ca_user_groups':
-						if ($vb_batch) { break; } // not supported in batch mode
+						if ($batch) { break; } // not supported in batch mode
 						if (!$po_request->user->canDoAction('is_administrator') && ($po_request->getUserID() != $this->get('user_id'))) { break; }	// don't save if user is not owner
 						require_once(__CA_MODELS_DIR__.'/ca_user_groups.php');
 	
@@ -5236,11 +5574,11 @@ if (!$vb_batch) {
 						break;
 					# -------------------------------------
 					case 'ca_users':
-						if ($vb_batch) { break; } // not supported in batch mode
+						if ($batch) { break; } // not supported in batch mode
 						if (!$po_request->user->canDoAction('is_administrator') && ($po_request->getUserID() != $this->get('user_id'))) { break; }	// don't save if user is not owner
 						require_once(__CA_MODELS_DIR__.'/ca_users.php');
 	
-						$va_users_to_set = $va_user_effective_dates = [];
+						$va_users_to_set = $va_user_effective_dates = $download_versions = [];
 						foreach($_REQUEST as $vs_key => $vs_val) { 
 							if (preg_match("!^{$vs_placement_code}{$vs_form_prefix}_id(.*)$!", $vs_key, $va_matches)) {
 								$vs_effective_date = $po_request->getParameter("{$vs_placement_code}{$vs_form_prefix}_effective_date_".$va_matches[1], pString);
@@ -5250,15 +5588,39 @@ if (!$vb_batch) {
 									$va_users_to_set[$vn_user_id] = $vn_access;
 									$va_user_effective_dates[$vn_user_id] = $vs_effective_date;
 								}
+								$download_versions[$vn_user_id]['download_versions'] = $po_request->getParameter("{$vs_placement_code}{$vs_form_prefix}_download_version".$va_matches[1], pArray);
 							}
 						}
+						$this->setUsers($va_users_to_set, $va_user_effective_dates, $download_versions);
 						
-						$this->setUsers($va_users_to_set, $va_user_effective_dates);
+						break;
+					# -------------------------------------
+					case 'anonymous_access':
+						if ($batch) { break; } // not supported in batch mode
+						if (!($this instanceof ca_sets)) { return null; }
+	
+						$links_to_set = [];
+						foreach($_REQUEST as $key => $val) { 
+							if (preg_match("!^{$vs_placement_code}{$vs_form_prefix}_relation_id(.*)$!", $key, $matches)) {
+								$id = $val;
+								$effective_date = $po_request->getParameter("{$vs_placement_code}{$vs_form_prefix}_effective_date_".$matches[1], pString);
+								$name = $po_request->getParameter("{$vs_placement_code}{$vs_form_prefix}_name".$matches[1], pString);
+								$downloads = $po_request->getParameter("{$vs_placement_code}{$vs_form_prefix}_download_version".$matches[1], pArray);
+							
+								$links_to_set[] = [
+									'id' => $id,
+									'name' => $name,
+									'effective_date' => $effective_date,
+									'downloads' => $downloads
+								];
+							}
+						}
+						$this->setAnonymousAccessTokens($links_to_set);
 						
 						break;
 					# -------------------------------------
 					case 'ca_user_roles':
-						if ($vb_batch) { break; } // not supported in batch mode
+						if ($batch) { break; } // not supported in batch mode
 						if (!$po_request->user->canDoAction('is_administrator') && ($po_request->getUserID() != $this->get('user_id'))) { break; }	// don't save if user is not owner
 						require_once(__CA_MODELS_DIR__.'/ca_user_roles.php');
 	
@@ -5267,7 +5629,7 @@ if (!$vb_batch) {
 							if (preg_match("!^{$vs_placement_code}{$vs_form_prefix}_access_([\d]+)$!", $vs_key, $va_matches)) {
 								$vn_role_id = $va_matches[1];
 								$vn_access = $po_request->getParameter($vs_key, pInteger);
-								if ($vn_access > 0) {
+								if (($vn_access > 0) || (in_array($this->tableName(), ['ca_editor_uis', 'ca_editor_ui_screens']))) {
 									$va_roles_to_set[$vn_role_id] = $vn_access;
 								} else {
 									$va_roles_to_remove[$vn_role_id] = true;
@@ -5281,13 +5643,13 @@ if (!$vb_batch) {
 						break;
 					# -------------------------------------
 					case 'settings':
-						if ($vb_batch) { break; } // not supported in batch mode
+						if ($batch) { break; } // not supported in batch mode
 						$this->setSettingsFromHTMLForm($po_request, array('id' => $vs_form_prefix.'_', 'placement_code' => $vs_placement_code));
 						break;
 					# -------------------------------
 					// This bundle is only available when editing objects of type ca_object_representations
 					case 'ca_object_representations_media_display':
-						if ($vb_batch) { break; } // not supported in batch mode
+						if ($batch) { break; } // not supported in batch mode
 						$va_versions_to_process = null;
 						
 						if ($vb_use_options = (bool)$po_request->getParameter("{$vs_placement_code}{$vs_form_prefix}_derivative_options_selector", pInteger)) {
@@ -5359,7 +5721,7 @@ if (!$vb_batch) {
 					# -------------------------------
 					// This bundle is only available when editing objects of type ca_object_representations
 					case 'ca_object_representation_captions':
-						if ($vb_batch) { break; } // not supported in batch mode
+						if ($batch) { break; } // not supported in batch mode
 				
 						foreach($_REQUEST as $vs_key => $vs_val) { 
 							// any to delete?
@@ -5377,7 +5739,7 @@ if (!$vb_batch) {
 					# -------------------------------
 					// This bundle is only available when editing objects of type ca_object_representations
 					case 'ca_object_representation_sidecars':
-						if ($vb_batch) { break; } // not supported in batch mode
+						if ($batch) { break; } // not supported in batch mode
 			
 						foreach($_REQUEST as $vs_key => $vs_val) { 
 							// any to delete?
@@ -5397,7 +5759,7 @@ if (!$vb_batch) {
 					# -------------------------------
 					// This bundle is only available for relationships that include an object on one end
 					case 'ca_object_representation_chooser':
-						if ($vb_batch) { break; } // not supported in batch mode
+						if ($batch) { break; } // not supported in batch mode
 						if (!is_array($va_rep_ids = $po_request->getParameter("{$vs_placement_code}{$vs_form_prefix}", pArray))) { $va_rep_ids = []; }
 								
 						if ($vs_element_code = caGetOption(array('elementCode', 'element_code'), $va_bundle_settings, null)) {
@@ -5429,7 +5791,8 @@ if (!$vb_batch) {
 					case 'ca_objects_history':
 					case 'ca_objects_location':
 					case 'history_tracking_chronology':
-						if (!$po_request->user->canDoAction('can_edit_ca_objects')) { break; }
+						if(in_array($vs_f, ['ca_objects_history', 'ca_objects_location'], true) && ($table !== 'ca_objects')) { break; }
+						if(!$po_request->user->canDoAction("can_edit_{$table}")) { break; }
 								
 					    if (strlen($pb_show_child_history = $po_request->getParameter("showChildHistory", pInteger))) {
 					        Session::setVar("{$vs_f}_showChildHistory", (bool)$pb_show_child_history);
@@ -5440,6 +5803,26 @@ if (!$vb_batch) {
 					    $change_has_been_made = false;
 					    
 						$processed_bundle_settings = $this->_processHistoryBundleSettings($va_bundle_settings);
+						
+						if($batch) {
+							$batch_mode = $po_request->getParameter("{$vs_placement_code}{$vs_form_prefix}_batch_mode", pString);
+							if($batch_mode == '_disabled_') { break; }
+							
+							if(in_array($batch_mode, ['_replace_', '_delete_'], true)) { 
+								if(is_array($history = $this->getHistory(['policy' => $policy]))) {
+									foreach($history as $hentry) {
+										if(!is_array($hentry)) { continue; }
+										foreach($hentry as $hitem) {
+											if($relation_id = ($hitem['relation_id'] ?? null)) {
+												$this->removeRelationship($hitem['type'], $relation_id);
+												if($batch_mode === '_replace_') { break(2); }
+											}
+										}
+									}
+								}
+								if($batch_mode === '_delete_') { break; } 
+							}
+						}
 					    
 					    if (!caGetOption('hide_value_delete', $va_bundle_settings, false)) {
 							// handle deletes
@@ -5505,6 +5888,36 @@ if (!$vb_batch) {
 								
 										$change_has_been_made = true;
 										SearchResult::clearResultCacheForRow('ca_storage_locations', $vn_location_id);
+										if ($t_item_rel) { SearchResult::clearResultCacheForRow($t_item_rel->tableName(), $t_item_rel->getPrimaryKey()); }
+									}
+								}
+							}
+						}
+						if (!caGetOption('hide_update_place_controls', $va_bundle_settings, false)) {
+							$vn_place_id = $vn_place_id = $po_request->getParameter("{$vs_placement_code}{$vs_form_prefix}_ca_places_idnew_0", pInteger);
+							if ($vn_place_id) {
+								$t_loc = Datamodel::getInstance('ca_places', true);
+								
+								if ($this->inTransaction()) { $t_loc->setTransaction($this->getTransaction()); }
+								if ($t_loc->load($vn_place_id)) {
+									if ($policy) {
+										$policy_info = $table::getHistoryTrackingCurrentValuePolicyElement($policy, 'ca_places', $t_loc->getTypeCode());
+										$vn_relationship_type_id = caGetOption('trackingRelationshipType', $policy_info, null);
+									}
+									
+									if ($vn_relationship_type_id) {
+										// is effective date set?
+										$vs_effective_date = $po_request->getParameter("{$vs_placement_code}{$vs_form_prefix}_ca_places__effective_datenew_0", pString);
+						
+										$t_item_rel = $this->addRelationship('ca_places', $vn_place_id, $vn_relationship_type_id, $vs_effective_date);
+										if ($this->numErrors()) {
+											$po_request->addActionErrors($this->errors(), $vs_f, 'general');
+										} else {
+											ca_places::setHistoryTrackingChronologyInterstitialElementsFromHTMLForm($po_request, $vs_placement_code, $vs_form_prefix.'_ca_places', $t_item_rel, $vn_place_id, $processed_bundle_settings);							
+										}									
+								
+										$change_has_been_made = true;
+										SearchResult::clearResultCacheForRow('ca_places', $vn_place_id);
 										if ($t_item_rel) { SearchResult::clearResultCacheForRow($t_item_rel->tableName(), $t_item_rel->getPrimaryKey()); }
 									}
 								}
@@ -5638,15 +6051,15 @@ if (!$vb_batch) {
 					# -------------------------------
 					// This bundle is only available for objects
 					case 'ca_objects_deaccession':		// object deaccession information
-						if (!$vb_batch && !$this->getPrimaryKey()) { break; }	// not supported for new records
+						if (!$batch && !$this->getPrimaryKey()) { break; }	// not supported for new records
 						if (!$po_request->user->canDoAction('can_edit_ca_objects')) { break; }
 						
-						if($vb_batch) {
-							$vs_batch_mode = $po_request->getParameter("{$vs_placement_code}{$vs_form_prefix}_batch_mode", pString);
+						if($batch) {
+							$batch_mode = $po_request->getParameter("{$vs_placement_code}{$vs_form_prefix}_batch_mode", pString);
 							
-							if($vs_batch_mode == '_disabled_') { break; }
+							if($batch_mode == '_disabled_') { break; }
 							
-							if($vs_batch_mode == '_delete_') { 
+							if($batch_mode == '_delete_') { 
 								$this->set('is_deaccessioned', 0);
 								$this->update();
 								break; 
@@ -5668,8 +6081,8 @@ if (!$vb_batch) {
 					# -------------------------------
 					// This bundle is only available for objects
 					case 'ca_object_checkouts':		// object checkout information
-						if ($vb_batch) { break; } // not supported in batch mode
-						if (!$vb_batch && !$this->getPrimaryKey()) { break; }	// not supported for new records
+						if ($batch) { break; } // not supported in batch mode
+						if (!$batch && !$this->getPrimaryKey()) { break; }	// not supported for new records
 						if (!$po_request->user->canDoAction('can_edit_ca_objects')) { break; }
 					
 						// Save checkout/return note edits
@@ -5712,14 +6125,14 @@ if (!$vb_batch) {
 						break;
 					# -------------------------------
 					case 'ca_object_circulation_status':
-						if ($vb_batch) { break; } // not supported in batch mode
+						if ($batch) { break; } // not supported in batch mode
 						if (!$po_request->user->canDoAction('can_edit_ca_objects')) { break; }
 						$this->set('circulation_status_id', $po_request->getParameter("{$vs_placement_code}{$vs_form_prefix}ca_object_circulation_status", pInteger));
 						break;
 					# -------------------------------
 					// This bundle is only available items for batch editing on representable models
 					case 'ca_object_representations_access_status':		
-						if (($vb_batch) && (is_a($this, 'RepresentableBaseModel')) && ($vs_batch_mode = $_REQUEST[$vs_prefix_stub.'batch_mode']) && ($vs_batch_mode === '_replace_')) {
+						if (($batch) && (is_a($this, 'RepresentableBaseModel')) && ($batch_mode = $_REQUEST[$vs_prefix_stub.'batch_mode']) && ($batch_mode === '_replace_')) {
 							$vn_access = $po_request->getParameter("{$vs_placement_code}{$vs_form_prefix}_access", pString);
 							$vn_status = $po_request->getParameter("{$vs_placement_code}{$vs_form_prefix}_status", pString);
 							
@@ -5744,7 +6157,7 @@ if (!$vb_batch) {
 					# -------------------------------
 					// This bundle is only available for ca_metadata_alert_rules
 					case 'ca_metadata_alert_triggers':
-						if ($vb_batch) { break; } // not supported in batch mode
+						if ($batch) { break; } // not supported in batch mode
 						if (!($this instanceof ca_metadata_alert_rules)) { break; }
 						if (!$po_request->user->canDoAction('can_use_metadata_alerts')) { break; }
 						$this->saveTriggerHTMLFormBundle($po_request, $vs_form_prefix, $vs_placement_code);
@@ -5752,7 +6165,7 @@ if (!$vb_batch) {
 					# -------------------------------
 					// This bundle is only available for ca_metadata_dictionary_entries
 					case 'ca_metadata_dictionary_rules':
-						if ($vb_batch) { break; } // not supported in batch mode
+						if ($batch) { break; } // not supported in batch mode
 						if (!($this instanceof ca_metadata_dictionary_entries)) { break; }
 						if (!$po_request->user->canDoAction('can_configure_data_dictionary')) { break; }
 
@@ -5776,7 +6189,7 @@ if (!$vb_batch) {
 					# -------------------------------
 					// This bundle is only available items for ca_site_pages
 					case 'ca_site_page_media':
-					    if ($vb_batch) { break; }   // no batch mode
+					    if ($batch) { break; }   // no batch mode
 						// check for existing representations to update (or delete)
 						
 						$vs_prefix_stub = $vs_placement_code.$vs_form_prefix.'_';
@@ -5897,17 +6310,17 @@ if (!$vb_batch) {
 					# -------------------------------
 					//
 					case 'ca_item_tags':
-						if ($vb_batch) { 
-							$vs_batch_mode = $po_request->getParameter("{$vs_placement_code}{$vs_form_prefix}_batch_mode", pString);
+						if ($batch) { 
+							$batch_mode = $po_request->getParameter("{$vs_placement_code}{$vs_form_prefix}_batch_mode", pString);
 							
-							if($vs_batch_mode == '_disabled_') { break; }
+							if($batch_mode == '_disabled_') { break; }
 							
-							if (in_array($vs_batch_mode, ['_replace_', '_delete_'])) {
+							if (in_array($batch_mode, ['_replace_', '_delete_'])) {
 								$this->removeAllTags();
 							}
 						}
 						
-						if (!$vb_batch || ($vb_batch && in_array($vs_batch_mode, ['_add_', '_replace_']))) {
+						if (!$batch || ($batch && in_array($batch_mode, ['_add_', '_replace_']))) {
 							foreach($_REQUEST as $vs_key => $vs_val) {
 								if (is_array($vs_val)) { continue; }
 								if (!($vs_val = trim($vs_val))) { continue; }
@@ -5926,7 +6339,7 @@ if (!$vb_batch) {
 							}
 						}
 						
-						if (!$vb_batch && is_array($ids_sorted = $va_rel_sort_order = explode(';',$po_request->getParameter("{$vs_placement_code}{$vs_form_prefix}BundleList", pString)))) {
+						if (!$batch && is_array($ids_sorted = $va_rel_sort_order = explode(';',$po_request->getParameter("{$vs_placement_code}{$vs_form_prefix}BundleList", pString)))) {
 							$tags = $this->getTags();
 							$tag_ids = array_map(function($v) { return $v['relation_id']; }, $tags);
 							$current_tag_ranks = array_map(function($v) { return $v['rank']; }, $tags);
@@ -5940,17 +6353,17 @@ if (!$vb_batch) {
 					# -------------------------------
 					//
 					case 'ca_item_comments':
-						if ($vb_batch) { 
-							$vs_batch_mode = $po_request->getParameter("{$vs_placement_code}{$vs_form_prefix}_batch_mode", pString);
+						if ($batch) { 
+							$batch_mode = $po_request->getParameter("{$vs_placement_code}{$vs_form_prefix}_batch_mode", pString);
 							
-							if($vs_batch_mode == '_disabled_') { break; }
+							if($batch_mode == '_disabled_') { break; }
 							
-							if (in_array($vs_batch_mode, ['_replace_', '_delete_'])) {
+							if (in_array($batch_mode, ['_replace_', '_delete_'])) {
 								$this->removeAllComments();
 							}
 						}
 						
-						if (!$vb_batch || ($vb_batch && in_array($vs_batch_mode, ['_add_', '_replace_']))) {
+						if (!$batch || ($batch && in_array($batch_mode, ['_add_', '_replace_']))) {
 							foreach($_REQUEST as $vs_key => $vs_val) {
 								if (is_array($vs_val)) { continue; }
 								if (!($vs_val = trim($vs_val))) { continue; }
@@ -5965,17 +6378,17 @@ if (!$vb_batch) {
 					# -------------------------------
 					// This bundle is only available items for ca_object_representations
 					case 'ca_representation_transcriptions':
-						if ($vb_batch) { 
-							$vs_batch_mode = $po_request->getParameter("{$vs_placement_code}{$vs_form_prefix}_batch_mode", pString);
+						if ($batch) { 
+							$batch_mode = $po_request->getParameter("{$vs_placement_code}{$vs_form_prefix}_batch_mode", pString);
 							
-							if($vs_batch_mode == '_disabled_') { break; }
+							if($batch_mode == '_disabled_') { break; }
 							
-							if (in_array($vs_batch_mode, ['_replace_', '_delete_'])) {
+							if (in_array($batch_mode, ['_replace_', '_delete_'])) {
 								$this->removeAllTranscriptions();
 							}
 						}
 						
-						if (!$vb_batch || ($vb_batch && in_array($vs_batch_mode, ['_add_', '_replace_']))) {
+						if (!$batch || ($batch && in_array($batch_mode, ['_add_', '_replace_']))) {
 							foreach($_REQUEST as $vs_key => $vs_val) {
 								if (is_array($vs_val)) { continue; }
 								if (!($vs_val = trim($vs_val))) { continue; }
@@ -5995,9 +6408,10 @@ if (!$vb_batch) {
 	
 		BaseModel::unsetChangeLogUnitID();
 		$va_bundle_names = [];
+		$bl = $this->getBundleList();
 		foreach($va_bundles as $va_bundle) {
 			$vs_bundle_name = caConvertBundleNameToCode($va_bundle['bundle_name'], ['includeTablePrefix' => true]);
-			if (!Datamodel::getInstanceByTableName($vs_bundle_name, true) && !preg_match("!^".$this->tableName()."\.!", $vs_bundle_name)) {
+			if (!in_array($vs_bundle_name, $bl, true) && !Datamodel::getInstanceByTableName($vs_bundle_name, true) && !preg_match("!^".$this->tableName()."\.!", $vs_bundle_name)) {
 				$vs_bundle_name = $this->tableName().'.'.$vs_bundle_name;
 			}
 			
@@ -6039,7 +6453,7 @@ if (!$vb_batch) {
  	 */
  	private function _processRelated($po_request, $ps_bundle_name, $ps_form_prefix, $ps_placement_code, $pa_options=null) {
  		$pa_settings = caGetOption('settings', $pa_options, []);
- 		$vb_batch = caGetOption('batch', $pa_options, false);
+ 		$batch = caGetOption('batch', $pa_options, false);
  		
  		if ($bundle_type_restrictions = caGetOption('bundleTypeRestrictions', $pa_settings, null)) {
  			if(!is_array($bundle_type_restrictions)) { $bundle_type_restrictions = [$bundle_type_restrictions]; }
@@ -6052,11 +6466,13 @@ if (!$vb_batch) {
 		
  		$va_rel_ids_sorted = $va_rel_sort_order = explode(';',$po_request->getParameter("{$ps_placement_code}{$ps_form_prefix}BundleList", pString));
 		sort($va_rel_ids_sorted, SORT_NUMERIC);
+		$disable_sorts = caGetOption('disableSorts', $pa_settings, false);
 						
  		$va_rel_items = $this->getRelatedItems($ps_bundle_name, $pa_settings);
+ 		$rel_pk = Datamodel::primaryKey($ps_bundle_name);
  		
  		$va_rels_to_add = $va_rels_to_delete = [];
- if(!$vb_batch) {	
+ if(!$batch) {	
 		foreach($va_rel_items as $va_rel_item) {
 			$vs_key = $va_rel_item['_key'];
 			
@@ -6064,7 +6480,6 @@ if (!$vb_batch) {
 			if ((($vn_rank_index = array_search($va_rel_item['relation_id'] ?? null, $va_rel_sort_order)) !== false) && (!isset($pa_settings['disableSorts']) || !$pa_settings['disableSorts'])) {
 				$vn_rank = $va_rel_ids_sorted[$vn_rank_index];
 			}
-			
 			$this->clearErrors();
 			$vn_id = $po_request->getParameter("{$ps_placement_code}{$ps_form_prefix}_id".$va_rel_item[$vs_key], pString);
 			if ($vn_id) {
@@ -6076,30 +6491,30 @@ if (!$vb_batch) {
 				}
 				
 				//$vs_effective_daterange = $po_request->getParameter("{$ps_placement_code}{$ps_form_prefix}_effective_date".$va_rel_item[$vs_key], pString);
-				$this->editRelationship($ps_bundle_name, $va_rel_item[$vs_key], $vn_id, $vn_type_id, null, null, $vs_direction, $vn_rank);	
-					
+				$this->editRelationship($ps_bundle_name, $va_rel_item[$vs_key], $vn_id, $vn_type_id, null, null, $vs_direction, $disable_sorts ? null : $vn_rank, ['allowDuplicates' => true]);	
 				if ($this->numErrors()) {
 					$po_request->addActionErrors($this->errors(), $ps_bundle_name);
 				}
-			} else {
+			} elseif (($po_request->getParameter("{$ps_placement_code}{$ps_form_prefix}_".$va_rel_item[$vs_key].'_delete', pInteger)) > 0) {
 				// is it a delete key?
 				$this->clearErrors();
-				if (($po_request->getParameter("{$ps_placement_code}{$ps_form_prefix}_".$va_rel_item[$vs_key].'_delete', pInteger)) > 0) {
-					$va_rels_to_delete[] = array('bundle' => $ps_bundle_name, 'relation_id' => $va_rel_item[$vs_key]);
-				}
+				
+				$va_rels_to_delete[] = array('bundle' => $ps_bundle_name, 'relation_id' => $va_rel_item[$vs_key]);
+			} elseif(!$disable_sorts) {
+				$this->editRelationship($ps_bundle_name, $va_rel_item[$vs_key], $va_rel_item[$rel_pk], $va_rel_item['relationship_type_code'], null, null, $va_rel_item['direction'], $vn_rank, ['allowDuplicates' => true]);		
 			}
 		}
 }
  		
  		// process batch remove
- 		if ($vb_batch) {
-			$vs_batch_mode = $_REQUEST["{$ps_placement_code}{$ps_form_prefix}_batch_mode"];
- 			if ($vs_batch_mode == '_disabled_') { return true; }
-			if ($vs_batch_mode == '_delete_') {				// remove all relationships and return
+ 		if ($batch) {
+			$batch_mode = $_REQUEST["{$ps_placement_code}{$ps_form_prefix}_batch_mode"];
+ 			if ($batch_mode == '_disabled_') { return true; }
+			if ($batch_mode == '_delete_') {				// remove all relationships and return
 				$this->removeRelationships($ps_bundle_name, caGetOption('restrict_to_relationship_types', $pa_settings, null), ['restrictToTypes' => caGetOption('restrict_to_types', $pa_settings, null)]);
 				return true;
 			}
-			if ($vs_batch_mode == '_replace_') {			// remove all existing relationships and then add new ones
+			if ($batch_mode == '_replace_') {			// remove all existing relationships and then add new ones
 				$this->removeRelationships($ps_bundle_name, caGetOption('restrict_to_relationship_types', $pa_settings, null), ['restrictToTypes' => caGetOption('restrict_to_types', $pa_settings, null)]);
 				$va_rel_items = [];
 			}
@@ -6232,7 +6647,7 @@ if (!$vb_batch) {
  	 *			showDeleted = Return related items that have been deleted. [Default is false]
  	 *			primaryIDs = array of primary keys in related table to exclude from returned list of items. Array is keyed on table name for compatibility with the parameter as used in the caProcessTemplateForIDs() helper [Default is null - nothing is excluded].
  	 *			restrictToBundleValues = Restrict returned items to those with specified bundle values. Specify an associative array with keys set to bundle names and key values set to arrays of values to filter on (eg. [bundle_name1 => [value1, value2, ...]]). [Default is null]
- 	 *			where = Restrict returned items to specified field values. The fields must be intrinsic and in the related table. This option can be useful when you want to efficiently fetch specific rows from a related table. Note that multiple fields/values are logically AND'ed together – all must match for a row to be returned - and that only equivalence is supported. [Default is null]			
+ 	 *			where = Restrict returned items to specified field values. The fields must be intrinsic and in the related table. This option can be useful when you want to efficiently fetch specific rows from a related table. Note that multiple fields/values are logically AND'ed together - all must match for a row to be returned - and that only equivalence is supported. [Default is null]			
  	 *			criteria = Restrict returned items using SQL criteria appended directly onto the query. Criteria is used as-is and must be compatible with the generated SQL query. [Default is null]
  	 *			showCurrentOnly = Returns the relationship with the latest effective date for the row_id that is not greater than the current date. This option is only supported for standard many-many self and non-self relations and is ignored for all other kinds of relationships. [Default is false]
  	 *			currentOnly = Synonym for showCurrentOnly
@@ -6305,6 +6720,13 @@ if (!$vb_batch) {
 		}
 		if (($options['excludeRelationshipTypes'] = caGetOption(array('excludeRelationshipTypes', 'exclude_relationship_types', 'excludeRelationshipType', 'exclude_relationship_type'), $options, null)) && !is_array($options['excludeRelationshipTypes'])) {
 			$options['excludeRelationshipTypes'] = preg_split("![;,]{1}!", $options['excludeRelationshipTypes']);
+		}
+		if (($options['restrictToSources'] = caGetOption('restrictToSources', $options, null)) && !is_array($options['restrictToSources'])) {
+			$options['restrictToSources'] = preg_split("![;,]{1}!", $options['restrictToSources']);
+		}
+		
+		if(caACLIsEnabled($this, ['forPawtucket' => true])) { 
+			$pa_options['checkAccess'] = null; 
 		}
 		
 		if (!isset($options['dontIncludeSubtypesInTypeRestriction']) && (isset($options['dont_include_subtypes_in_type_restriction']) && $options['dont_include_subtypes_in_type_restriction'])) { $options['dontIncludeSubtypesInTypeRestriction'] = $options['dont_include_subtypes_in_type_restriction']; }
@@ -7013,13 +7435,26 @@ if (!$vb_batch) {
 						}   
 					}
                     
-                    if(is_array($options['restrictToTypes']) && sizeof($options['restrictToTypes'])) {
+                    if(
+                    	(is_array($options['restrictToTypes']) && sizeof($options['restrictToTypes']))
+                    	||
+                    	(is_array($options['restrictToSources']) && sizeof($options['restrictToSources']))
+                    ) {
                         foreach($va_rels as $vs_rel_pk => $va_rel_info) {
                             if (!in_array($va_rel_info['one_table'], [$this->tableName()])) {
-                                $va_type_ids = caMakeTypeIDList($va_rel_info['one_table'], $options['restrictToTypes']);
+                                $va_type_ids = (is_array($options['restrictToTypes']) && sizeof($options['restrictToTypes'])) ? caMakeTypeIDList($va_rel_info['one_table'], $options['restrictToTypes']) : null;
+                                $source_ids = (is_array($options['restrictToSources']) && sizeof($options['restrictToSources'])) ? caMakeSourceIDList($va_rel_info['one_table'], $options['restrictToSources']) : null;
                     
+                    			$set = false;
                                 if (is_array($va_type_ids) && sizeof($va_type_ids)) { 
                                     $va_wheres[] = "(r.type_id IN (".join(",", $va_type_ids)."))";
+                                    $set = true;
+                                }
+                                if(is_array($source_ids) && sizeof($source_ids)) {
+                                	$va_wheres[] = "(r.source_id IN (".join(",", $source_ids)."))";
+                                    $set = true;
+                                }
+                                if($set) {
                                     $va_joins[] = "INNER JOIN {$va_rel_info['one_table']} AS r ON r.{$va_rel_info['one_table_field']} = {$vs_related_table_name}.".($vs_rel_pk ?? $t_rel_item->primaryKey()).$deleted_filter;
                                 }
                                 break;
@@ -7104,8 +7539,10 @@ if (!$vb_batch) {
 				}
 			}
 			
+			$count_fld = $t_item_rel ? 'DISTINCT '.$t_item_rel->primaryKey(true) : '*';
+			
 			$vs_sql = "
-				SELECT ".(($ps_return_as === 'count') ? 'count(*) c' : "DISTINCT ".join(', ', $va_selects))."
+				SELECT ".(($ps_return_as === 'count') ? "count({$count_fld}) c" : "DISTINCT ".join(', ', $va_selects))."
 				FROM {$vs_subject_table_name}
 				".join("\n", array_merge($va_joins, $va_joins_post_add))."
 				WHERE
@@ -7414,8 +7851,8 @@ if (!$vb_batch) {
 			
 			$parent_idno_is_set = false;
 			if (($this->tableName() == 'ca_objects') && $this->getAppConfig()->get('ca_objects_x_collections_hierarchy_enabled') && !$this->getAppConfig()->get('ca_objects_x_collections_hierarchy_disable_object_collection_idno_inheritance') && $pa_options['request']) {
-				if(!($vn_collection_id = $pa_options['request']->getParameter('collection_id', pInteger)) && ($obj_coll_rel_type = $this->getAppConfig()->get('ca_objects_x_collections_hierarchy_relationship_type'))) {
-					if(is_array($coll_ids = $this->get('ca_collections.collection_id', ['restrictToRelationshipTypes' => $obj_coll_rel_type, 'returnAsArray' => true]))) {
+				if(!($vn_collection_id = $pa_options['request']->getParameter('collection_id', pInteger)) && ($obj_coll_rel_types = caGetObjectCollectionHierarchyRelationshipTypes())) {
+					if(is_array($coll_ids = $this->get('ca_collections.collection_id', ['restrictToRelationshipTypes' => $obj_coll_rel_types, 'returnAsArray' => true]))) {
 						$vn_collection_id = array_shift($coll_ids);
 					}
 				}
@@ -7612,6 +8049,7 @@ $pa_options["display_form_field_tips"] = true;
 	 *		primaryTable = When search result is for a relationship, the related table to consider as context. Paths to related tables will be generated as if they were relative to the primary. Mostly useful when sorting on related records from a relationship, to ensure that the path to the sort record is. [Default is null]
 	 *		start = Zero-based index to begin returned items at. [Default is 0]
  	 *		limit = Maximum number of items to return. [Default is null; no limit]
+ 	 *		dontFilterByACL = do not filter results using item-level access control, if when enabled. [Default is false]
 	 * @return SearchResult A search result of for the specified table
 	 */
 	public function makeSearchResult($pm_rel_table_name_or_num, $pa_ids, $pa_options=null) {
@@ -7620,24 +8058,34 @@ $pa_options["display_form_field_tips"] = true;
 		if (!isset($pa_options['instance']) || !($t_instance = $pa_options['instance'])) {
 			if (!($t_instance = Datamodel::getInstance($pm_rel_table_name_or_num, true))) { return null; }
 		}
+		
+		$start = caGetOption('start', $pa_options, 0);
+		$limit = caGetOption('limit', $pa_options, null);
+		unset($pa_options['start']);
+		unset($pa_options['limit']);
+		
 		$va_ids = [];
 		foreach($pa_ids as $vn_k => $vn_id) {
 			if (is_numeric($vn_id)) { 
 				$va_ids[$vn_k] = $vn_id;
 			}
 		}
+		
+		if(!caGetOption('dontfilterByACL', $pa_options, false) && caACLIsEnabled($pm_rel_table_name_or_num)) {
+			global $AUTH_CURRENT_USER_ID;
+			$s = new ObjectSearch();
+			$va_ids = $s->filterHitsByACL($va_ids, $t_instance->tableNum(), $AUTH_CURRENT_USER_ID, __CA_ACL_READONLY_ACCESS__);
+		}
+		
 		// sort?
 		if ($pa_sort = caGetOption('sort', $pa_options, null)) {
 			if (!is_array($pa_sort)) { $pa_sort = [$pa_sort]; }
 			
 			$vo_sort = new BaseFindEngine($this->getDb());
 			$va_ids = $vo_sort->sortHits($va_ids, $t_instance->tableName(), join(';', $pa_sort), caGetOption('sortDirection', $pa_options, 'asc'), $pa_options);
-		} else {
-			$start = caGetOption('start', $pa_options, 0);
-			$limit = caGetOption('limit', $pa_options, null);
-			if(($start > 0) || ($limit > 0)) {
-				$va_ids = array_slice($va_ids, $start, $limit);
-			}
+		} 
+		if(($start > 0) || ($limit > 0)) {
+			$va_ids = array_slice($va_ids, $start, $limit);
 		}
 		
 		if (!($vs_search_result_class = $t_instance->getProperty('SEARCH_RESULT_CLASSNAME'))) { return null; }
@@ -7689,21 +8137,303 @@ $pa_options["display_form_field_tips"] = true;
 	 * 
 	 */
 	public function getACLUserHTMLFormBundle($po_request, $ps_form_name, $pa_options=null) {
-		require_once(__CA_MODELS_DIR__.'/ca_acl.php');
-		
 		$vs_view_path = (isset($pa_options['viewPath']) && $pa_options['viewPath']) ? $pa_options['viewPath'] : $po_request->getViewsDirectoryPath();
 		$o_view = new View($po_request, "{$vs_view_path}/bundles/");
 		
 		$t_user = new ca_users();
+		$config = $t_user->getAppConfig();
 		
 		$o_view->setVar('t_instance', $this);
 		$o_view->setVar('table_num', $this->tableNum());
 		$o_view->setVar('id_prefix', $ps_form_name);		
 		$o_view->setVar('request', $po_request);	
 		$o_view->setVar('t_user', $t_user);
-		$o_view->setVar('initialValues', $this->getACLUsers(array('returnAsInitialValuesForBundle' => true)));
+		$o_view->setVar('initialValues', $this->getACLUsers(['returnAsInitialValuesForBundle' => true]));
+		
+		$o_view->setVar('allow_rep_access_inheritance', $allow_rep_access_inheritance = $config->get('ca_object_representations_allow_access_inheritance'));	
+		$o_view->setVar('show_rep_access_inheritance_controls', $allow_rep_access_inheritance && in_array($this->tableName(), ['ca_collections', 'ca_objects']));
+		
+		$o_view->setVar('pawtucket_only_acl_separate_inheritance_controls', ($config->get('pawtucket_only_acl_separate_inheritance_controls') || $config->get("{tablename}_pawtucket_only_acl_separate_inheritance_controls")));
+		
+		$o_view->setVar('show_public_access_controls', ($config->get('acl_show_public_access_controls') || $config->get("{$tablename}_acl_show_public_access_controls")));
+		$o_view->setVar('show_public_access_counts', ($config->get('acl_show_public_access_counts') || $config->get("{$tablename}_acl_show_public_access_counts")));
+		
+		$o_view->setVar('acl_enabled', caACLIsEnabled($this));
+		$o_view->setVar('pawtucket_only_acl_enabled', caACLIsEnabled($this, ['forPawtucket' => true]));
 		
 		return $o_view->render('ca_acl_users.php');
+	}
+	# --------------------------------------------------------------------------------------------		
+	/**
+	 * 
+	 */
+	public function getACLBatchUserHTMLFormBundle(RequestHTTP $request, string $form_name, array $users, ?array $options=null) {
+		$vs_view_path = (isset($options['viewPath']) && $options['viewPath']) ? $options['viewPath'] : $request->getViewsDirectoryPath();
+		$o_view = new View($request, "{$vs_view_path}/bundles/");
+		
+		$t_user = new ca_users();
+		$config = $t_user->getAppConfig();
+		
+		$o_view->setVar('t_instance', $this);
+		$o_view->setVar('table_num', $this->tableNum());
+		$o_view->setVar('id_prefix', $form_name);		
+		$o_view->setVar('request', $request);	
+		$o_view->setVar('t_user', $t_user);
+		$o_view->setVar('initialValues', $users);
+		
+		$o_view->setVar('allow_rep_access_inheritance', $allow_rep_access_inheritance = $config->get('ca_object_representations_allow_access_inheritance'));	
+		$o_view->setVar('show_rep_access_inheritance_controls', $allow_rep_access_inheritance && in_array($this->tableName(), ['ca_collections', 'ca_objects']));
+		
+		$o_view->setVar('pawtucket_only_acl_separate_inheritance_controls', ($config->get('pawtucket_only_acl_separate_inheritance_controls') || $config->get("{tablename}_pawtucket_only_acl_separate_inheritance_controls")));
+		$o_view->setVar('show_public_access_controls', ($config->get('acl_show_public_access_controls') || $config->get("{$tablename}_acl_show_public_access_controls")));
+		$o_view->setVar('show_public_access_counts', ($config->get('acl_show_public_access_counts') || $config->get("{$tablename}_acl_show_public_access_counts")));
+		
+		$o_view->setVar('acl_enabled', caACLIsEnabled($this));
+		$o_view->setVar('pawtucket_only_acl_enabled', caACLIsEnabled($this, ['forPawtucket' => true]));
+		
+		return $o_view->render('ca_acl_batch_users.php');
+	}
+	# --------------------------------------------------------------------------------------------	
+	/**
+	 *
+	 */
+	public function setACLAccessFromForm(RequestHTTP $request, ?array $options=null) : ?bool {
+		if ((!$this->isSaveable($request)) || (!$request->user->canDoAction('can_change_acl_'.$this->tableName()))) {
+			$this->postError(2570, _t('Cannot set access'), 'BundleableLabelableBaseModelWithAttributes->setACLAccessFromForm()');
+			return false;
+		}
+		$is_batch = caGetOption('batch', $options, false);
+		$save_access = $this->getAppConfig()->get('acl_show_public_access_controls');
+		
+		$pawtucket_only_acl_enabled = caACLIsEnabled($this, ['forPawtucket' => true]);
+		$pawtucket_only_acl_separate_inheritance_controls = ($this->getAppConfig()->get('pawtucket_only_acl_separate_inheritance_controls') || $this->getAppConfig()->get("{tablename}_pawtucket_only_acl_separate_inheritance_controls"));
+		$pawtucket_only_dont_link_acl_and_access_inheritance = ($this->getAppConfig()->get('pawtucket_only_dont_link_acl_and_access_inheritance') || $this->getAppConfig()->get("{tablename}_pawtucket_only_dont_link_acl_and_access_inheritance"));
+
+		$can_save_acl = ((!method_exists($this, 'supportsACL') || $this->supportsACL())) || $pawtucket_only_acl_enabled;
+	
+		$subject_table = $this->tableName();
+		$subject_pk = $this->primaryKey();
+		$form_prefix = $request->getParameter('_formName', pString);
+
+		$this->opo_app_plugin_manager->hookBeforeSaveItem([
+			'id' => $this->getPrimaryKey(),
+			'table_num' => $this->tableNum(),
+			'table_name' => $subject_table, 
+			'instance' => &$this,
+			'is_insert' => false
+		]);
+		
+		// Set Pawtucket access
+		$orig_access = $this->get('access');
+		if($save_access && !is_null($request->parameterExists('access')) && $this->hasField('access')) {
+			$this->set('access', $request->getParameter('access', pInteger) );
+			$this->update(['skipACLInheritance' => true]);
+		}
+		
+		// Set all/none parameters from batch-inheritance-set <select>'s
+		$set = $request->getParameter('set_access_inherit_from_parent', pString);
+		$request->setParameter('set_all_access_inherit_from_parent', ($set == 'set_all_access_inherit_from_parent') ? 1 : 0);
+		$request->setParameter('set_none_access_inherit_from_parent', ($set == 'set_none_access_inherit_from_parent') ? 1 : 0);
+		
+		$set = $request->getParameter('set_objects_access_inherit_from_parent', pString);
+		$request->setParameter('set_all_objects_access_inherit_from_parent', ($set == 'set_all_objects_access_inherit_from_parent') ? 1 : 0);
+		$request->setParameter('set_none_objects_access_inherit_from_parent', ($set == 'set_none_objects_access_inherit_from_parent') ? 1 : 0);
+		
+		$set = $request->getParameter('set_acl_inherit_from_parent', pString);
+		$request->setParameter('set_all_acl_inherit_from_parent', ($set == 'set_all_acl_inherit_from_parent') ? 1 : 0);
+		$request->setParameter('set_none_acl_inherit_from_parent', ($set == 'set_none_acl_inherit_from_parent') ? 1 : 0);
+		
+		$set = $request->getParameter('set_acl_inherit_from_ca_collections', pString);
+		$request->setParameter('set_all_acl_inherit_from_ca_collections', ($set == 'set_all_acl_inherit_from_ca_collections') ? 1 : 0);
+		$request->setParameter('set_none_acl_inherit_from_ca_collections', ($set == 'set_none_acl_inherit_from_ca_collections') ? 1 : 0);
+		
+		
+		$set_rep_access = $request->getParameter('set_representation_access_inherit_from_parent', pInteger);
+		$set_rep_acl = $request->getParameter('set_representation_acl_inherit_from_parent', pInteger);
+		if($pawtucket_only_acl_enabled && !$pawtucket_only_acl_separate_inheritance_controls && !$pawtucket_only_dont_link_acl_and_access_inheritance) {
+			$set_all = $request->getParameter('set_all_access_inherit_from_parent', pInteger);
+			$request->setParameter('set_all_acl_inherit_from_parent', $set_all);
+			
+			$set_all = $request->getParameter('set_all_objects_access_inherit_from_parent', pInteger);
+			$request->setParameter('set_all_acl_inherit_from_ca_collections', $set_all);
+			
+			$set_none = $request->getParameter('set_none_access_inherit_from_parent', pInteger);
+			$request->setParameter('set_none_acl_inherit_from_parent', $set_none);
+			
+			$set_none = $request->getParameter('set_none_objects_access_inherit_from_parent', pInteger);
+			$request->setParameter('set_none_acl_inherit_from_ca_collections', $set_none);
+			
+			$inherit = $request->getParameter('access_inherit_from_parent', pInteger);
+			$request->setParameter('acl_inherit_from_ca_collections', $inherit);
+			$request->setParameter('acl_inherit_from_parent', $inherit);
+			
+			$request->setParameter('set_representation_acl_inherit_from_parent', $set_rep_access);	
+			$set_rep_acl = $set_rep_access;
+		}
+	
+		if($can_save_acl) {
+			// Force all?
+			if(($set_all = $request->getParameter('set_all_acl_inherit_from_parent', pInteger)) || ($set_none = $request->getParameter('set_none_acl_inherit_from_parent', pInteger))) {
+				if(!ca_acl::setACLInheritanceSettingForAllChildRows($this, $this->getPrimaryKey(), $set_all, ['setForObjectRepresentations' => $set_rep_acl])) {
+					$this->postError(1250, _t('Could not set ACL inheritance settings on child items'),"BundleableLabelableBaseModelWithAttributes->setACLAccessFromForm()");
+				}
+				$_REQUEST['form_timestamp'] = time();
+			}
+			if(
+				($subject_table === 'ca_collections')
+				&&
+				($set_all = $request->getParameter('set_all_acl_inherit_from_ca_collections', pInteger)) || ($set_none = $request->getParameter('set_none_acl_inherit_from_ca_collections', pInteger))
+			) {
+				if(!ca_acl::setACLInheritanceSettingForRelatedObjects($this, $this->getPrimaryKey(), $set_all, ['setForObjectRepresentations' => $set_rep_acl])) {
+					$this->postError(1250, _t('Could not set ACL inheritance settings on related objects'),"BundleableLabelableBaseModelWithAttributes->setACLAccessFromForm()");
+				}
+				$_REQUEST['form_timestamp'] = time();
+			}
+		}
+		if(
+			($set_all = $request->getParameter('set_all_access_inherit_from_parent', pInteger)) || ($set_none = $request->getParameter('set_none_access_inherit_from_parent', pInteger))
+		) {
+			if(!ca_acl::setAccessInheritanceSettingForChildrenFromRow($this, $this->getPrimaryKey(), $set_all, ['setForObjectRepresentations' => $set_rep_access])) {
+				$this->postError(1250, _t('Could not set public access inheritance settings on related objects'),"BundleableLabelableBaseModelWithAttributes->setACLAccessFromForm()");
+			}
+			$_REQUEST['form_timestamp'] = time();
+		}
+		if(
+			($subject_table === 'ca_collections')
+			&&
+			($set_all = $request->getParameter('set_all_objects_access_inherit_from_parent', pInteger)) || ($set_none = $request->getParameter('set_none_objects_access_inherit_from_parent', pInteger))
+		) {
+			if(!ca_acl::setAccessInheritanceSettingToRelatedObjectsFromCollection($this, $this->getPrimaryKey(), $set_all, ['setForObjectRepresentations' => $set_rep_access])) {
+				$this->postError(1250, _t('Could not set public access inheritance settings on related objects'),"BundleableLabelableBaseModelWithAttributes->setACLAccessFromForm()");
+			}
+			$_REQUEST['form_timestamp'] = time();
+		}
+		// Set ACL-related intrinsic fields
+		if ($this->hasField('acl_inherit_from_ca_collections') || $this->hasField('acl_inherit_from_parent') || $this->hasField('access_inherit_from_parent')) {
+			if($can_save_acl) {
+				if ($this->hasField('acl_inherit_from_ca_collections')) {
+					$this->set('acl_inherit_from_ca_collections', $request->getParameter('acl_inherit_from_ca_collections', pInteger));
+				}
+				if ($this->hasField('acl_inherit_from_parent')) {
+					$this->set('acl_inherit_from_parent', $request->getParameter('acl_inherit_from_parent', pInteger));
+				}
+			}
+			if ($this->hasField('access_inherit_from_parent')) {
+				$this->set('access_inherit_from_parent', $request->getParameter('access_inherit_from_parent', pInteger));
+			}
+			$this->update(['skipACLInheritance' => true]);
+
+			//if ($this->numErrors()) {
+			//	$this->postError(1250, _t('Could not set ACL inheritance settings: %1', join("; ", $this->getErrors())),"BundleableLabelableBaseModelWithAttributes->setACLAccessFromForm()");
+			//}
+		}
+		if($can_save_acl) {
+			$preserve_inherited = [];
+			if($this->hasField('acl_inherit_from_ca_collections') && $this->get('acl_inherit_from_ca_collections')) { $preserve_inherited[] = 13; }
+			if($this->get('acl_inherit_from_parent')) { $preserve_inherited[] = $this->tableNum(); }
+	
+			// Save user ACL's
+			$users_to_set = $users_to_remove =  [];
+			foreach($_REQUEST as $key => $val) {
+				if (preg_match("!^{$form_prefix}_user_id(.*)$!", $key, $matches)) {
+					$user_id = (int)$request->getParameter($form_prefix.'_user_id'.$matches[1], pInteger);
+					$access = $request->getParameter($form_prefix.'_user_access_'.$matches[1], pInteger);
+					$include_representations = $request->getParameter($form_prefix.'_user_include_representations_'.$matches[1], pInteger);
+					$action = $is_batch ? $request->getParameter($form_prefix.'_user_action_'.$matches[1], pString) : null;
+					
+					if($is_batch) {
+						if($action === 'ADD') {
+							$users_to_set[$user_id] = [
+								'access' => $access,
+								'include_representations' => $include_representations
+							];
+						} elseif($action === 'REMOVE') {
+							$users_to_remove[] = $user_id;
+						}
+					} else {
+						if ($access >= 0) {
+							$users_to_set[$user_id] = [
+								'access' => $access,
+								'include_representations' => $include_representations
+							];
+						}
+					}
+				}
+			}
+			if($is_batch) {
+				if(sizeof($users_to_set)) { $this->addACLUsers($users_to_set); }
+				if(sizeof($users_to_remove)) { $this->removeACLUsers($users_to_remove); }
+			} else {
+				$this->setACLUsers($users_to_set, ['preserveInherited' => $preserve_inherited]);
+			}
+	
+			// Save group ACL's
+			$groups_to_set = $groups_to_remove = [];
+			foreach($_REQUEST as $key => $val) {
+				if (preg_match("!^{$form_prefix}_group_id(.*)$!", $key, $matches)) {
+					$group_id = (int)$request->getParameter($form_prefix.'_group_id'.$matches[1], pInteger);
+					$access = $request->getParameter($form_prefix.'_group_access_'.$matches[1], pInteger);
+					$include_representations = $request->getParameter($form_prefix.'_group_include_representations_'.$matches[1], pInteger);
+					$action = $is_batch ? $request->getParameter($form_prefix.'_group_action_'.$matches[1], pString) : null;
+					
+					if($is_batch) {
+						if($action === 'ADD') {
+							$groups_to_set[$group_id] = [
+								'access' => $access,
+								'include_representations' => $include_representations
+							];
+						} elseif($action === 'REMOVE') {
+							$groups_to_remove[] = $group_id;
+						}
+					} else {
+						if ($access >= 0) {
+							$groups_to_set[$group_id] = [
+								'access' => $access,
+								'include_representations' => $include_representations
+							];
+						}
+					}
+				}
+			}
+			if($is_batch) {
+				if(sizeof($groups_to_set)) { $this->addACLUserGroups($groups_to_set); }
+				if(sizeof($groups_to_remove)) { $this->removeACLUserGroups($groups_to_remove); }
+			} else {
+				$this->setACLUserGroups($groups_to_set, ['preserveInherited' => $preserve_inherited]);
+			}
+	
+			// Save "world" ACL
+			if($pawtucket_only_acl_enabled) {
+				// Set world access to public access value in "front-end only" mode
+				$a = $request->getParameter('access', pInteger) ?? 0;
+				$access_to_acl_map = caGetACLItemLevelMap();
+				$this->setACLWorldAccess($access_to_acl_map[$a] ?? 0, ['preserveInherited' => $preserve_inherited]);
+			} else {
+				$this->setACLWorldAccess($request->getParameter("{$form_prefix}_access_world", pInteger));
+			}
+			
+			ca_acl::updateACLInheritanceForRow($this);
+		}
+		
+		SearchResult::clearCaches();
+		ca_acl::applyAccessInheritance($this);
+		SearchResult::clearCaches();
+		ca_acl::applyAccessInheritanceToChildrenFromRow($this);
+		SearchResult::clearCaches();
+		if($this->tableName() === 'ca_collections') {
+			ca_acl::applyAccessInheritanceToRelatedObjectsFromCollection($this);
+		}
+		$this->opo_app_plugin_manager->hookSaveItem(
+			[
+				'id' => $this->getPrimaryKey(),
+				'table_num' => $this->tableNum(),
+				'table_name' => $subject_table,
+				'instance' => &$this,
+				'is_insert' => false,
+				'request' => $request
+			]
+		);
+		return true;
 	}
 	# --------------------------------------------------------------------------------------------	
 	/**
@@ -7721,6 +8451,7 @@ $pa_options["display_form_field_tips"] = true;
 	 * @return array List of user-base ACL entries associated with the currently loaded row
 	 */ 
 	public function getACLUsers(?array $options=null) {
+		global $g_request;
 		if (!($vn_id = (int)$this->getPrimaryKey())) { return null; }
 		
 		if (!is_array($options)) { $options = []; }
@@ -7736,18 +8467,20 @@ $pa_options["display_form_field_tips"] = true;
 				acl.table_num = ? AND acl.row_id = ? AND acl.user_id IS NOT NULL
 		", $this->tableNum(), $vn_id);
 		
-		$inherited_from = $qr_res->getAllFieldValues(["inherited_from_table_num", "inherited_from_row_id"]);
-		$inherited_from_by_table = [];
-		foreach($inherited_from['inherited_from_table_num'] as $i => $table_num) {
-			if(!$inherited_from['inherited_from_row_id'][$i]) { continue; }
-			$inherited_from_by_table[$table_num][] = $inherited_from['inherited_from_row_id'][$i];
+		$acc = [];
+		while($qr_res->nextRow()) {
+			if($table_num = $qr_res->get('inherited_from_table_num')) {
+				$acc[$table_num][$qr_res->get('inherited_from_row_id')] = true;
+			}
 		}
 		
-		$inheritance_names = [];
-		foreach($inherited_from_by_table as $table_num => $row_ids) {
-			if(!is_array($row_ids) || !sizeof($row_ids)) { continue; }
-			$t_inherit = Datamodel::getInstance($table_num, true);
-			$inheritance_names[$table_num] = $t_inherit->getPreferredDisplayLabelsForIDs($row_ids);
+		foreach($acc as $table_num => $ids) {
+			if(!($t_instance = Datamodel::getInstance($table_num, true))) { continue; }
+			$ids = array_keys($ids);
+			
+			$labels = $t_instance->getPreferredDisplayLabelsForIDs($ids);
+			$identifiers = $t_instance->getFieldValuesForIDs($ids, ['idno']);
+			$acc[$table_num] = ['ids' => $ids, 'labels' => $labels, 'idno' => $identifiers, 'table' => $t_instance->tableName()];
 		}
 		
 		$va_users = [];
@@ -7776,6 +8509,17 @@ $pa_options["display_form_field_tips"] = true;
 				$va_row['label'] = $va_initial_values[$va_row['user_id']]['label'];
 				$va_row['id'] = $va_row['user_id'];
 				$va_row['access_display'] = $t_acl->getChoiceListValue('access', $va_row['access']);
+				
+				$label = $acc[$va_row['inherited_from_table_num']]['labels'][$va_row['inherited_from_row_id']] ?? null;
+				$idno = $acc[$va_row['inherited_from_table_num']]['idno'][$va_row['inherited_from_row_id']] ?? null;
+				
+				$va_row['inheritance_display'] = $label ? 
+					_t('Inherited from %1 (%2)', $label, $idno)
+					:
+					null;
+				$va_row['inheritance_link'] = ($va_row['inheritance_display'] && $g_request) ? _t('Inherited from %1 (%2)', caEditorLink($g_request, $label, '', $va_row['inherited_from_table_num'], $va_row['inherited_from_row_id']), $idno) : null;
+				$va_row['include_representations'] = $qr_res->get('include_representations');
+				
 				$va_users[(int)$qr_res->get('acl_id')] = $va_row;
 			} else {
 				$va_users[(int)$qr_res->get('user_id')] = $va_row;
@@ -7794,7 +8538,6 @@ $pa_options["display_form_field_tips"] = true;
 		
 		$t_acl = new ca_acl();
 		$t_acl->setTransaction($this->getTransaction());
-		
 		foreach($user_ids as $user_id => $access) {
 			$t_acl->clear();
 			$t_acl->load(['user_id' => $user_id, 'table_num' => $table_num, 'row_id' => $id]);		// try to load existing record
@@ -7802,6 +8545,12 @@ $pa_options["display_form_field_tips"] = true;
 			$t_acl->set('table_num', $table_num);
 			$t_acl->set('row_id', $id);
 			$t_acl->set('user_id', $user_id);
+			
+			$include_representations = null;
+			if(is_array($access)) {
+				$include_representations = $access['include_representations'] ?? 0;
+				$access = $access['access'] ?? 0;
+			}
 		
 			if($access != $t_acl->get('access')) {
 				$t_acl->set('inherited_from_table_num', null);
@@ -7809,6 +8558,7 @@ $pa_options["display_form_field_tips"] = true;
 			}
 			
 			$t_acl->set('access', $access);
+			if(!is_null($include_representations)) { $t_acl->set('include_representations', $include_representations); }
 			
 			if ($t_acl->getPrimaryKey()) {
 				$t_acl->update();
@@ -7831,7 +8581,7 @@ $pa_options["display_form_field_tips"] = true;
 	public function setACLUsers(array $user_ids, ?array $options=null) : ?bool {
 		$this->removeAllACLUsers($options);
 		if (!$this->addACLUsers($user_ids)) { return false; }
-		
+		ca_acl::clearAccessValueCache();
 		return true;
 	}
 	# ------------------------------------------------------------------
@@ -7844,7 +8594,10 @@ $pa_options["display_form_field_tips"] = true;
 		if (!($id = (int)$this->getPrimaryKey())) { return null; }
 		$table_num = $this->tableNum();
 		
+		ca_acl::clearAccessValueCache();
+		
 		$preserve_inherited_acl = caGetOption('preserveInherited', $options, false);
+		if(!is_array($preserve_inherited_acl)) { $preserve_inherited_acl = []; }
 		
 		$current_users = $this->getACLUsers();
 		
@@ -7854,8 +8607,8 @@ $pa_options["display_form_field_tips"] = true;
 		foreach($user_ids as $user_id) {
 			if (!isset($current_users[$user_id]) && $current_users[$user_id]) { continue; }
 			$params = ['table_num' => $table_num, 'row_id' => $id, 'user_id' => $user_id];
-			if($preserve_inherited_acl) { 
-				$params['inherited_from_table_num'] = null;
+			if(is_array($preserve_inherited_acl) && sizeof($preserve_inherited_acl)) { 
+				$params['inherited_from_table_num'] = ['not in', $preserve_inherited_acl];
 			}
 			$entries = ca_acl::find($params, ['returnAs' => 'modelInstances']);
 			if (is_array($entries)) {
@@ -7884,19 +8637,26 @@ $pa_options["display_form_field_tips"] = true;
 	public function removeAllACLUsers(?array $options=null) {
 		if (!($vn_id = (int)$this->getPrimaryKey())) { return null; }
 		
+		ca_acl::clearAccessValueCache();
+		
 		$o_db = $this->getDb();
 		
 		$preserve_inherited_acl = caGetOption('preserveInherited', $options, false);
+		if(!is_array($preserve_inherited_acl)) { $preserve_inherited_acl = []; }
 		
-		$preserve_inherited_acl_sql = $preserve_inherited_acl ? "
-			AND inherited_from_table_num IS NULL
-		" : '';
+		$params = [$this->tableNum(), $vn_id];
+		
+		$preserve_inherited_acl_sql = '';
+		if((is_array($preserve_inherited_acl) && sizeof($preserve_inherited_acl))) {
+			$preserve_inherited_acl_sql = " AND (inherited_from_table_num NOT IN (?) OR inherited_from_table_num IS NULL)";
+			$params[] = $preserve_inherited_acl;
+		}
 		
 		$qr_res = $o_db->query($sql ="
 			DELETE FROM ca_acl
 			WHERE
 				table_num = ? AND row_id = ? AND user_id IS NOT NULL {$preserve_inherited_acl_sql}
-		", [$this->tableNum(), $vn_id]);
+		", $params);
 		if ($o_db->numErrors()) {
 			$this->errors = $o_db->errors;
 			return false;
@@ -7912,15 +8672,56 @@ $pa_options["display_form_field_tips"] = true;
 		$o_view = new View($po_request, "{$vs_view_path}/bundles/");
 		
 		$t_group = new ca_user_groups();
+		$config = $t_group->getAppConfig();
 		
 		$o_view->setVar('t_instance', $this);
 		$o_view->setVar('table_num', $this->tableNum());
 		$o_view->setVar('id_prefix', $ps_form_name);		
 		$o_view->setVar('request', $po_request);	
 		$o_view->setVar('t_group', $t_group);
-		$o_view->setVar('initialValues', $this->getACLUserGroups(array('returnAsInitialValuesForBundle' => true)));
+		$o_view->setVar('initialValues', $this->getACLUserGroups(['returnAsInitialValuesForBundle' => true]));
+		
+		$o_view->setVar('allow_rep_access_inheritance', $allow_rep_access_inheritance = $config->get('ca_object_representations_allow_access_inheritance'));	
+		$o_view->setVar('show_rep_access_inheritance_controls', $allow_rep_access_inheritance && in_array($this->tableName(), ['ca_collections', 'ca_objects']));
+		
+		$o_view->setVar('pawtucket_only_acl_separate_inheritance_controls', ($config->get('pawtucket_only_acl_separate_inheritance_controls') || $config->get("{tablename}_pawtucket_only_acl_separate_inheritance_controls")));
+		$o_view->setVar('show_public_access_controls', ($config->get('acl_show_public_access_controls') || $config->get("{$tablename}_acl_show_public_access_controls")));
+		$o_view->setVar('show_public_access_counts', ($config->get('acl_show_public_access_counts') || $config->get("{$tablename}_acl_show_public_access_counts")));
+		
+		$o_view->setVar('acl_enabled', caACLIsEnabled($this));
+		$o_view->setVar('pawtucket_only_acl_enabled', caACLIsEnabled($this, ['forPawtucket' => true]));
 		
 		return $o_view->render('ca_acl_user_groups.php');
+	}
+	# --------------------------------------------------------------------------------------------		
+	/**
+	 * 
+	 */
+	public function getACLBatchGroupHTMLFormBundle(RequestHTTP $request, string $form_name, array $groups, ?array $options=null) {
+		$view_path = (isset($options['viewPath']) && $options['viewPath']) ? $options['viewPath'] : $request->getViewsDirectoryPath();
+		$o_view = new View($request, "{$view_path}/bundles/");
+		
+		$t_group = new ca_user_groups();
+		$config = $t_group->getAppConfig();
+		
+		$o_view->setVar('t_instance', $this);
+		$o_view->setVar('table_num', $this->tableNum());
+		$o_view->setVar('id_prefix', $form_name);		
+		$o_view->setVar('request', $request);	
+		$o_view->setVar('t_group', $t_group);
+		$o_view->setVar('initialValues', $groups);
+		
+		$o_view->setVar('allow_rep_access_inheritance', $allow_rep_access_inheritance = $config->get('ca_object_representations_allow_access_inheritance'));	
+		$o_view->setVar('show_rep_access_inheritance_controls', $allow_rep_access_inheritance && in_array($this->tableName(), ['ca_collections', 'ca_objects']));
+		
+		$o_view->setVar('pawtucket_only_acl_separate_inheritance_controls', ($config->get('pawtucket_only_acl_separate_inheritance_controls') || $config->get("{tablename}_pawtucket_only_acl_separate_inheritance_controls")));
+		$o_view->setVar('show_public_access_controls', ($config->get('acl_show_public_access_controls') || $config->get("{$tablename}_acl_show_public_access_controls")));
+		$o_view->setVar('show_public_access_counts', ($config->get('acl_show_public_access_counts') || $config->get("{$tablename}_acl_show_public_access_counts")));
+		
+		$o_view->setVar('acl_enabled', caACLIsEnabled($this));
+		$o_view->setVar('pawtucket_only_acl_enabled', caACLIsEnabled($this, ['forPawtucket' => true]));
+		
+		return $o_view->render('ca_acl_batch_user_groups.php');
 	}
 	# ------------------------------------------------------------------
 	/**
@@ -7937,6 +8738,7 @@ $pa_options["display_form_field_tips"] = true;
 	 * @return array List of user group ACL-entries associated with the currently loaded row
 	 */ 
 	public function getACLUserGroups(?array $options=null) {
+		global $g_request;
 		if (!($vn_id = (int)$this->getPrimaryKey())) { return null; }
 		
 		if (!is_array($options)) { $options = []; }
@@ -7965,9 +8767,26 @@ $pa_options["display_form_field_tips"] = true;
 		$t_acl->setTransaction($this->getTransaction());
 		
 		$qr_res->seek(0);
+		$acc = [];
+		while($qr_res->nextRow()) {
+			if($table_num = $qr_res->get('inherited_from_table_num')) {
+				$acc[$table_num][$qr_res->get('inherited_from_row_id')] = true;
+			}
+		}
+		
+		foreach($acc as $table_num => $ids) {
+			if(!($t_instance = Datamodel::getInstance($table_num, true))) { continue; }
+			$ids = array_keys($ids);
+			
+			$labels = $t_instance->getPreferredDisplayLabelsForIDs($ids);
+			$identifiers = $t_instance->getFieldValuesForIDs($ids, ['idno']);
+			$acc[$table_num] = ['ids' => $ids, 'labels' => $labels, 'idno' => $identifiers, 'table' => $t_instance->tableName()];
+		}
+		
+		$qr_res->seek(0);
 		while($qr_res->nextRow()) {
 			$va_row = [];
-			foreach(array('group_id', 'name', 'code', 'description', 'access') as $vs_f) {
+			foreach(['group_id', 'name', 'code', 'description', 'access'] as $vs_f) {
 				$va_row[$vs_f] = $qr_res->get($vs_f);
 			}
 			
@@ -7978,6 +8797,16 @@ $pa_options["display_form_field_tips"] = true;
 				$va_row['label'] = $va_initial_values[$va_row['group_id']]['label'];
 				$va_row['id'] = $va_row['group_id'];
 				$va_row['access_display'] = $t_acl->getChoiceListValue('access', $va_row['access']);
+				
+				$label = $acc[$va_row['inherited_from_table_num']]['labels'][$va_row['inherited_from_row_id']] ?? null;
+				$idno = $acc[$va_row['inherited_from_table_num']]['idno'][$va_row['inherited_from_row_id']] ?? null;
+				
+				$va_row['inheritance_display'] = $label ? 
+					_t('Inherited from %1 (%2)', $label, $idno)
+					:
+					null;
+				$va_row['inheritance_link'] = ($va_row['inheritance_display'] && $g_request) ? _t('Inherited from %1 (%2)', caEditorLink($g_request, $label, '', $va_row['inherited_from_table_num'], $va_row['inherited_from_row_id']), $idno) : null;
+				$va_row['include_representations'] = $qr_res->get('include_representations');
 				
 				$va_groups[(int)$qr_res->get('acl_id')] = $va_row;
 			} else {
@@ -7997,6 +8826,8 @@ $pa_options["display_form_field_tips"] = true;
 	 */ 
 	public function addACLUserGroups(array $group_ids, ?array $options=null) {
 		if (!($id = (int)$this->getPrimaryKey())) { return null; }
+		
+		ca_acl::clearAccessValueCache();
 		
 		$table_num = $this->tableNum();
 		
@@ -8019,12 +8850,19 @@ $pa_options["display_form_field_tips"] = true;
 			$t_acl->set('row_id', $id);
 			$t_acl->set('group_id', $group_id);
 			
+			$include_representations = null;
+			if(is_array($access)) {
+				$include_representations = $access['include_representations'] ?? 0;
+				$access = $access['access'] ?? 0;
+			}
+			
 			if($access != $t_acl->get('access')) {
 				$t_acl->set('inherited_from_table_num', null);
 				$t_acl->set('inherited_from_row_id', null);
 			}
 			
 			$t_acl->set('access', $access);
+			if(!is_null($include_representations)) { $t_acl->set('include_representations', $include_representations); }
 			
 			if ($t_acl->getPrimaryKey()) {
 				$t_acl->update();
@@ -8058,14 +8896,18 @@ $pa_options["display_form_field_tips"] = true;
 	 * 
 	 *
 	 * @param array $options Options include:
-	 *		preserveInherited = Don't remove inherited ACL entries. [Default is false]
+	 *		preserveInherited = Don't remove inherited ACL entries from tables. [Default is false]
 	 */ 
 	public function removeACLUserGroups($group_ids, ?array $options=null) {
 		if (!($id = (int)$this->getPrimaryKey())) { return null; }
 		
+		ca_acl::clearAccessValueCache();
+		
 		$table_num = $this->tableNum();
 		
 		$preserve_inherited_acl = caGetOption('preserveInherited', $options, false);
+		if(!is_array($preserve_inherited_acl)) { $preserve_inherited_acl = []; }
+		
 		$current_groups = $this->getUserGroups();
 		
 		$t_acl = new ca_acl();
@@ -8075,8 +8917,8 @@ $pa_options["display_form_field_tips"] = true;
 			if (!isset($current_groups[$group_id]) && $current_groups[$group_id]) { continue; }
 			
 			$params = ['table_num' => $table_num, 'row_id' => $id, 'group_id' => $group_id];
-			if($preserve_inherited_acl) { 
-				$params['inherited_from_table_num'] = null;
+			if((is_array($preserve_inherited_acl) && sizeof($preserve_inherited_acl))) {
+				$params['inherited_from_table_num'] = ['not in', $preserve_inherited_acl];
 			}
 			$entries = ca_acl::find($params, ['returnAs' => 'modelInstances']);
 			if (is_array($entries)) {
@@ -8098,26 +8940,33 @@ $pa_options["display_form_field_tips"] = true;
 	 * Removes all user group-based ACL entries from currently loaded row
 	 *
 	 * @param array $options Options include:
-	 *		preserveInherited = Don't remove inherited ACL entries. [Default is false]
+	 *		preserveInherited = Don't remove inherited ACL entries from tables. [Default is false]
 	 *
 	 * @return bool True on success, false on failure
 	 */ 
 	public function removeAllACLUserGroups(?array $options=null) {
 		if (!($vn_id = (int)$this->getPrimaryKey())) { return null; }
 
+		ca_acl::clearAccessValueCache();
+		
 		$o_db = $this->getDb();
 				
 		$preserve_inherited_acl = caGetOption('preserveInherited', $options, false);
+		if(!is_array($preserve_inherited_acl)) { $preserve_inherited_acl = []; }
 		
-		$preserve_inherited_acl_sql = $preserve_inherited_acl ? "
-			AND inherited_from_table_num IS NULL
-		" : '';
+		$params = [$this->tableNum(), (int)$vn_id];
 		
-		$qr_res = $o_db->query("
+		$preserve_inherited_acl_sql = '';
+		if((is_array($preserve_inherited_acl) && sizeof($preserve_inherited_acl))) {
+			$preserve_inherited_acl_sql = " AND (inherited_from_table_num NOT IN (?) OR inherited_from_table_num IS NULL)";
+			$params[] = $preserve_inherited_acl;
+		}
+		
+		$qr_res = $o_db->query($z="
 			DELETE FROM ca_acl
 			WHERE
 				table_num = ? AND row_id = ? AND group_id IS NOT NULL {$preserve_inherited_acl_sql}
-		", [$this->tableNum(), (int)$vn_id]);
+		", $params);
 		
 		if ($o_db->numErrors()) {
 			$this->errors = $o_db->errors;
@@ -8200,34 +9049,8 @@ $pa_options["display_form_field_tips"] = true;
 	/**
 	 * 
 	 */
-	public function setACLWorldAccess($pn_world_access, ?array $options=null) {
-		if (!($vn_id = (int)$this->getPrimaryKey())) { return null; }
-		
-		$vn_table_num = $this->tableNum();
-		
-		$t_acl = new ca_acl();	
-		$t_acl->setTransaction($this->getTransaction());
-		
-		$t_acl->load(array('group_id' => null, 'user_id' => null, 'table_num' => $vn_table_num, 'row_id' => $vn_id));		// try to load existing record
-		
-		$t_acl->set('table_num', $vn_table_num);
-		$t_acl->set('row_id', $vn_id);
-		$t_acl->set('user_id', null);
-		$t_acl->set('group_id', null);
-		$t_acl->set('access', $pn_world_access);
-		
-		if ($t_acl->getPrimaryKey()) {
-			$t_acl->update();
-		} else {
-			$t_acl->insert();
-		}
-		
-		if ($t_acl->numErrors()) {
-			$this->errors = $t_acl->errors;
-			return false;
-		}
-		
-		return true;
+	public function setACLWorldAccess($world_access, ?array $options=null) {
+		return ca_acl::setACLWorldAccess($this, $world_access, $options);
 	}
 	# --------------------------------------------------------------------------------------------		
 	/**
@@ -8248,7 +9071,6 @@ $pa_options["display_form_field_tips"] = true;
 			$pn_id = (int)$this->getPrimaryKey(); 
 			if (!$pn_id) { return null; }
 		}
-		if ($t_user->canDoAction('is_administrator')) { return __CA_ACL_EDIT_DELETE_ACCESS__; }
 		
 		return ca_acl::accessForRow($t_user, $this->tableNum(), $pn_id);
 	}
@@ -8265,12 +9087,42 @@ $pa_options["display_form_field_tips"] = true;
 	/**
 	 * Checks if model supports ACL item-based access control
 	 *
+	 * @param array $options Array of options. Options include:
+	 *		useSettingsOnly = Return ACL enabled status based upon configuration settings only, ignoring __CA_DISABLE_ACL__ constant. [Default is false]
+	 *
 	 * @return bool True if model supports ACL, false if not
 	 */
-	public function supportsACL() {
-		if(defined('__CA_DISABLE_ACL__') && __CA_DISABLE_ACL__) { return false; }
-		if(property_exists($this,'disable_acl') && $this->disable_acl) { return false; }
-		if(!$this->getAppConfig()->get('perform_item_level_access_checking') || $this->getAppConfig()->get($this->tableName().'_dont_do_item_level_access_control')) { return false; }
+	public function supportsACL(?array $options=null) {
+		$force = caGetOption('force', $options, false);
+		$use_settings_only = caGetOption('useSettingsOnly', $options, false);
+		if(!$force && $use_settings_only && defined('__CA_DISABLE_ACL__') && __CA_DISABLE_ACL__) { return false; }
+		if(!$force && property_exists($this,'disable_acl') && $this->disable_acl) { return false; }
+		$type_code = $this->isLoaded() ? $this->getTypeCode() : null;
+		$supports_acl = true; 
+		$keys = ['perform_item_level_access_checking'];
+		$nkeys = [$this->tableName().'_dont_do_item_level_access_control'];
+		if($this->isLoaded()) {
+			array_unshift($keys, $this->tableName().'_perform_item_level_access_checking');
+			array_unshift($keys, $this->tableName().'_'.$this->getTypeCode().'_perform_item_level_access_checking');
+			array_unshift($nkeys, $this->tableName().'_'.$this->getTypeCode().'_dont_do_item_level_access_control');
+		}
+		
+		$config = $this->getAppConfig();
+		if(!$force) {
+			foreach($keys as $a) {
+				if($config->exists($a)) { 
+					$supports_acl = (bool)$config->get($a); 
+					break;
+				}
+			}
+		}
+		foreach($nkeys as $a) {
+			if($config->get($a)) { 
+				$supports_acl = false;
+				break;
+			}
+		}
+		if(!$supports_acl) { return false; }
 		return (bool)$this->getProperty('SUPPORTS_ACL');
 	}
 	# --------------------------------------------------------------------------------------------	
@@ -8281,9 +9133,9 @@ $pa_options["display_form_field_tips"] = true;
 	 * @return bool True if change succeeded, false if error
 	 */
 	public function changeType($pm_type) {
-		if (!$this->getPrimaryKey()) { return false; }					// row must be loaded
-		if (!method_exists($this, 'getTypeID')) { return false; }		// model must be type-able
-		
+		if(!$this->getPrimaryKey()) { return false; }					// row must be loaded
+		if(!method_exists($this, 'getTypeID')) { return false; }		// model must be type-able
+		if(!$pm_type && !$this->typeIDIsOptional()) { return false; }
 		unset($_REQUEST['form_timestamp']);
 		
 		if (!($vb_already_in_transaction = $this->inTransaction())) {
@@ -8365,8 +9217,8 @@ $pa_options["display_form_field_tips"] = true;
      * @param null $pn_rank
 side. For many self-relations the direction determines the nature and display text for the relationship.
 	 * @param array $pa_options Array of additional options:
-	 *		allowDuplicates = if set to true, attempts to add a relationship that already exists will succeed. Default is false – duplicate relationships will not be created
-	 *		setErrorOnDuplicate = if set to true, an error will be set if an attempt is made to add a duplicate relationship. Default is false – don't set error. addRelationship() will always return false when creation of a duplicate relationship fails, no matter how the setErrorOnDuplicate option is set.
+	 *		allowDuplicates = if set to true, attempts to add a relationship that already exists will succeed. Default is false - duplicate relationships will not be created
+	 *		setErrorOnDuplicate = if set to true, an error will be set if an attempt is made to add a duplicate relationship. Default is false - don't set error. addRelationship() will always return false when creation of a duplicate relationship fails, no matter how the setErrorOnDuplicate option is set.
 	 * @return bool|BaseRelationshipModel Loaded relationship model instance on success, false on error.
 	 */
 	public function addRelationship($pm_rel_table_name_or_num, $pn_rel_id, $pm_type_id=null, $ps_effective_date=null, $ps_source_info=null, $ps_direction=null, $pn_rank=null, $pa_options=null) {
@@ -8421,8 +9273,8 @@ side. For many self-relations the direction determines the nature and display te
 	 * @param string $ps_direction Optional direction specification for self-relationships (relationships linking two rows in the same table). Valid values are 'ltor' (left-to-right) and  'rtol' (right-to-left); the direction determines which "side" of the relationship the currently loaded row is on: 'ltor' puts the current row on the left side. For many self-relations the direction determines the nature and display text for the relationship.
 	 * @param null|int $pn_rank
 	 * @param array $pa_options Array of additional options:
-	 *		allowDuplicates = if set to true, attempts to edit a relationship to match one that already exists will succeed. Default is false – duplicate relationships will not be created.
-	 *		setErrorOnDuplicate = if set to true, an error will be set if an attempt is made to create a duplicate relationship. Default is false – don't set error. editRelationship() will always return false when editing of a relationship fails, no matter how the setErrorOnDuplicate option is set.
+	 *		allowDuplicates = if set to true, attempts to edit a relationship to match one that already exists will succeed. Default is false - duplicate relationships will not be created.
+	 *		setErrorOnDuplicate = if set to true, an error will be set if an attempt is made to create a duplicate relationship. Default is false - don't set error. editRelationship() will always return false when editing of a relationship fails, no matter how the setErrorOnDuplicate option is set.
 	 * @return BaseRelationshipModel Loaded relationship model instance on success, false on error.
 	 */
 	public function editRelationship($pm_rel_table_name_or_num, $pn_relation_id, $pn_rel_id, $pm_type_id=null, $ps_effective_date=null, $pa_source_info=null, $ps_direction=null, $pn_rank=null, $pa_options=null) {
@@ -8720,8 +9572,13 @@ side. For many self-relations the direction determines the nature and display te
 	 			
 	 			$p = join(".", $bundle_elements);
 	 				 			
-	 			$rule_settings_restrict_to_types = array_filter(caGetOption(['restrict_to_types', 'restrictToTypes'], $rule_settings, []), function($v) { return strlen($v); });
-	 			$rule_settings_restrict_to_relationship_types = array_filter(caGetOption(['restrict_to_relationship_types', 'restrictToRelationshipTypes'], $rule_settings, []), function($v) { return strlen($v); });
+	 			$type_restrictions = caGetOption(['restrict_to_types', 'restrictToTypes'], $rule_settings, []);
+	 			if(!is_array($type_restrictions)) { $type_restrictions = []; }
+	 			$relationship_type_restrictions = caGetOption(['restrict_to_relationship_types', 'restrictToRelationshipTypes'], $rule_settings, []);
+	 			if(!is_array($relationship_type_restrictions)) { $relationship_type_restrictions = []; }
+	 			
+	 			$rule_settings_restrict_to_types = array_filter($type_restrictions, function($v) { return strlen($v); });
+	 			$rule_settings_restrict_to_relationship_types = array_filter($relationship_type_restrictions, function($v) { return strlen($v); });
 	 			
 	 			foreach($bundles_on_screen as $placement_id => $placement_bundle_name) {
 	 				if ($placement_bundle_name == $p) {
@@ -8791,7 +9648,6 @@ side. For many self-relations the direction determines the nature and display te
 			
 			$vb_skip = !$this->hasBundle($va_rule['bundle_name'], $this->getTypeID());
 				
-			
 			if (!$vb_skip) {
 				// create array of values present in rule
 				$va_row = array($va_rule['bundle_name'] => $vs_val = $this->get($va_rule['bundle_name']));
@@ -8804,7 +9660,6 @@ side. For many self-relations the direction determines the nature and display te
 					$va_row[$vs_tag] = $this->get($t['tag'], $opts);
 				}
 			}
-			
 			// is there a violation recorded for this rule and row?
 			if ($t_found = ca_metadata_dictionary_rule_violations::find(array('rule_id' => $va_rule['rule_id'], 'row_id' => $this->getPrimaryKey(), 'table_num' => $this->tableNum()), array('returnAs' => 'firstModelInstance', 'transaction' => $this->getTransaction()))) {
 				$t_violation = $t_found;
@@ -9467,6 +10322,17 @@ side. For many self-relations the direction determines the nature and display te
 			$rel_tables = array_filter($rel_tables, function($v) use ($skip_relationships) { return !in_array($v, $skip_relationships); } );
 		}
 		return $rel_tables;
+	}
+	# -------------------------------------------------------
+	/**
+	 * 
+	 *
+	 * @param string $bundle
+	 * @return bool
+	 */
+	public function valueDidChange(string $bundle, ?array $options=null) : ?bool {
+		// TODO: handle changes on relationship?
+		return parent::valueDidChange($bundle, $options );
 	}
 	# -------------------------------------------------------
 }

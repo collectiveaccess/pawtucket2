@@ -37,7 +37,7 @@
 	$vb_ajax			= (bool)$this->request->isAjax();
 	
 	$o_browse = caGetBrowseInstance("ca_objects");
-	if ($ps_cache_key = $this->request->getParameter('key', pString, ['forcePurify' => true])) {
+	if ($ps_cache_key = $this->request->getParameter('detail_browse_key', pString, ['forcePurify' => true])) {
 		$o_browse->reload($ps_cache_key);
 	}
 	$o_browse->setTypeRestrictions(array("exhibition_item"), array('dontExpandHierarchically' => false));
@@ -102,7 +102,7 @@
 					
 						if (sizeof($va_criteria_for_display) > 0) {
 							foreach($va_criteria_for_display as $va_criterion) {
-								print caNavLink($this->request, '<button type="button" class="btn btn-default btn-sm"><span class="glyphicon glyphicon-remove"></span>'.$va_criterion['value'].' </button>', 'browseRemoveFacet', '*', '*', '*', array('removeCriterion' => $va_criterion['facet_name'], 'removeID' => $va_criterion['id'], 'key' => $vs_key));
+								print caNavLink($this->request, '<button type="button" class="btn btn-default btn-sm"><span class="glyphicon glyphicon-remove"></span>'.$va_criterion['value'].' </button>', 'browseRemoveFacet', '*', '*', '*', array('removeCriterion' => $va_criterion['facet_name'], 'removeID' => $va_criterion['id'], 'detail_browse_key' => $vs_key));
 							}
 						}
 						if(is_array($va_facets) && sizeof($va_facets)){
@@ -121,7 +121,7 @@
 											foreach($va_facet_info['content'] as $va_item) {
 												$vs_content_count = (isset($va_item['content_count']) && ($va_item['content_count'] > 0)) ? $va_item['content_count'] : "";
 												$vs_label = $va_item['label'];
-												print "<div>".caNavLink($this->request, "<span>".$vs_content_count."</span>".$vs_label, '', '*', '*','*', array('key' => $vs_key, 'facet' => $vs_facet_name, 'id' => $va_item['id']))."</div>";
+												print "<div>".caNavLink($this->request, "<span>".$vs_content_count."</span>".$vs_label, '', '*', '*','*', array('detail_browse_key' => $vs_key, 'facet' => $vs_facet_name, 'id' => $va_item['id']))."</div>";
 												$vn_c++;
 											}
 										break;
@@ -281,7 +281,7 @@
 															$va_aat_terms = $t_item->get("ca_occurrences.subject_aat", array("returnWithStructure" => true));
 				
 												
-															if((is_array($va_list_items) && sizeof($va_list_items)) || (is_array($va_lcsh_terms) && sizeof($va_lcsh_terms))){
+															if((is_array($va_list_items) && sizeof($va_list_items)) || (is_array($va_lcsh_terms) && sizeof($va_lcsh_terms)) || (is_array($va_aat_terms) && sizeof($va_aat_terms))){
 																$va_terms = array();
 																if(is_array($va_list_items) && sizeof($va_list_items)){
 																	foreach($va_list_items as $va_list_item){
@@ -299,7 +299,7 @@
 																	$va_aat_terms = array_pop($va_aat_terms);
 																	foreach($va_aat_terms as $vn_term_id => $va_aat_term){
 																		$vs_tmp = substr($va_aat_term["subject_aat"], 0, strpos($va_aat_term["subject_aat"], " ["));
-																		$va_terms[] = caNavLink($this->request, $va_aat_term["aat"], "", "", "Search", "exhibitions", array("search" => $va_aat_term["aat"]));
+																		$va_terms[] = caNavLink($this->request, $va_aat_term["subject_aat"], "", "", "Search", "exhibitions", array("search" => $va_aat_term["subject_aat"]));
 																	}
 																}
 																

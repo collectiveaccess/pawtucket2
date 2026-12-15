@@ -7,7 +7,7 @@
  * ----------------------------------------------------------------------
  *
  * Software by Whirl-i-Gig (http://www.whirl-i-gig.com)
- * Copyright 2012-2024 Whirl-i-Gig
+ * Copyright 2012-2025 Whirl-i-Gig
  *
  * For more information visit http://www.CollectiveAccess.org
  *
@@ -188,7 +188,7 @@ class ca_data_importer_items extends BaseModel {
 			'default' => '',
 			'options' => ca_data_importer_items::getAvailableRefineries(),
 			'label' => _t('Refineries'),
-			'description' => _t('Select the refinery that preforms the correct function to alter your data source as it maps to CollectiveAccess.')
+			'description' => _t('Select the refinery that performs the correct function to alter your data source as it maps to CollectiveAccess.')
 		);
 		$settings['original_values'] = array(
 			'formatType' => FT_TEXT,
@@ -344,7 +344,7 @@ class ca_data_importer_items extends BaseModel {
 			'takesLocale' => false,
 			'default' => 0,
 			'label' => _t('Skip group if not value'),
-			'description' => _t('Skip all of the elements in the group if value for this element is not equal to any of the specified values(s).')
+			'description' => _t('Skip all of the elements in the group if value for this element is not equal to any of the specified value(s).')
 		);
 		$settings['skipGroupIfExpression'] = array(
 			'formatType' => FT_TEXT,
@@ -486,6 +486,24 @@ class ca_data_importer_items extends BaseModel {
 			'label' => _t('Filter to relationship types'),
 			'description' => _t('Restricts the mapping to pull only records related with the designated relationship types from the source. This option is only supported by sources that have a notion of related data and relationship types, most notably (and for now only) the CollectiveAccessDataReader.')
 		);
+		$settings['restrictReplaceToTypes'] = array(
+			'formatType' => FT_TEXT,
+			'displayType' => DT_FIELD,
+			'width' => 10, 'height' => 1,
+			'takesLocale' => false,
+			'default' => '',
+			'label' => _t('Restrict relationship removal to types'),
+			'description' => _t('Restricts the mapping to remove only relationships linking to an record with one of the specified types. Used when the "replace" option is set for a relationship mapping.')
+		);
+		$settings['restrictReplaceToRelationshipTypes'] = array(
+			'formatType' => FT_TEXT,
+			'displayType' => DT_FIELD,
+			'width' => 10, 'height' => 1,
+			'takesLocale' => false,
+			'default' => '',
+			'label' => _t('Restrict relationship removal to relationship types'),
+			'description' => _t('Restricts the mapping to remove only relationships with the specified relationship types. Used when the "replace" option is set for a relationship mapping.')
+		);
 		$settings['hierarchicalDelimiter'] = array(
 			'formatType' => FT_TEXT,
 			'displayType' => DT_FIELD,
@@ -537,7 +555,7 @@ class ca_data_importer_items extends BaseModel {
 			'width' => 40, 'height' => 4,
 			'takesLocale' => false,
 			'default' => '',
-			'label' => _t('Apply one or more tranformations a source value prior to import.'),
+			'label' => _t('Apply one or more transformations to a source value prior to import.'),
 			'description' => _t('A list of data transformations, each with a list of transformation-specific options.')
 		);
 		$settings['maxLength'] = array(
@@ -589,7 +607,6 @@ class ca_data_importer_items extends BaseModel {
 			'label' => _t('Collapse multiple spaces'),
 			'description' => _t('Convert multiple spaces to a single space.')
 		);
-		
 		$settings['upperCaseFirst'] = array(
 			'formatType' => FT_TEXT,
 			'displayType' => DT_FIELD,
@@ -671,7 +688,6 @@ class ca_data_importer_items extends BaseModel {
 			'label' => _t('Treat value as identifiers for multiple rows'),
 			'description' => _t('Explode value on delimiter and use as identifiers for multiple rows.')
 		);
-		
 		$settings['treatAsIdnosForMultipleRows'] = array(
 			'formatType' => FT_TEXT,
 			'displayType' => DT_FIELD,
@@ -681,7 +697,6 @@ class ca_data_importer_items extends BaseModel {
 			'label' => _t('Treat value as identifiers for multiple rows'),
 			'description' => _t('Explode value on delimiter and use as identifiers for multiple rows.')
 		);
-		
 		$settings['treatAsIdsForMultipleRows'] = array(
 			'formatType' => FT_TEXT,
 			'displayType' => DT_FIELD,
@@ -691,7 +706,6 @@ class ca_data_importer_items extends BaseModel {
 			'label' => _t('Treat value as CollectiveAccess IDs for multiple rows'),
 			'description' => _t('Explode value on delimiter and use as CollectiveAccess IDs for multiple rows.')
 		);
-		
 		$settings['displaynameFormat'] = array(
 			'formatType' => FT_TEXT,
 			'displayType' => DT_FIELD,
@@ -753,7 +767,7 @@ class ca_data_importer_items extends BaseModel {
 			'takesLocale' => false,
 			'default' => false,
 			'label' => _t('Always replace values?'),
-			'description' => _t('Always replace values, removing existing, ones even if existing record policy does not mandate replacement (Eg. is not merge_on_idno_with_replace, Etc.).')
+			'description' => _t('Always replace values, removing existing ones even if existing record policy does not mandate replacement (Eg. is not merge_on_idno_with_replace, Etc.).')
 		);	
 		$settings['replaceIfExpression'] = array(
 			'formatType' => FT_TEXT,
@@ -804,6 +818,31 @@ class ca_data_importer_items extends BaseModel {
 			'takesLocale' => false,
 			'default' => false,
 			'label' => _t('Use mapped value as identifier for purposed of matching existing records via an existing record policy.'),
+		);
+		$settings['doNotParse'] = array(
+			'formatType' => FT_TEXT,
+			'displayType' => DT_FIELD,
+			'width' => 40, 'height' => 2,
+			'takesLocale' => false,
+			'default' => false,
+			'label' => _t('Do not parse entity values for entity preferred labels.')
+		);
+		$settings['allowIdnoReplacement'] = array(
+			'formatType' => FT_TEXT,
+			'displayType' => DT_FIELD,
+			'width' => 40, 'height' => 2,
+			'takesLocale' => false,
+			'default' => 0,
+			'label' => _t('Allow replacement of existing idno values'),
+			'description' => _t('When set mappings to idno on existing records with idno values are applied. The default is to not apply idno mappings to existing records when an idno value already exists.')
+		);
+		$settings['parseDateSuffix'] = array(
+			'formatType' => FT_TEXT,
+			'displayType' => DT_FIELD,
+			'width' => 40, 'height' => 2,
+			'takesLocale' => false,
+			'default' => false,
+			'label' => _t('Parse trailing dates in entity preferred label values and make available as synthetic __entity_label_date__ mapping values.'),
 		);
 		
 		$this->setAvailableSettings($settings);

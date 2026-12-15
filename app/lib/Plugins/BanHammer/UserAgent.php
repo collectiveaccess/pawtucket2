@@ -7,7 +7,7 @@
  * ----------------------------------------------------------------------
  *
  * Software by Whirl-i-Gig (http://www.whirl-i-gig.com)
- * Copyright 2019-2024 Whirl-i-Gig
+ * Copyright 2019-2026 Whirl-i-Gig
  *
  * For more information visit http://www.CollectiveAccess.org
  *
@@ -25,6 +25,7 @@
  *
  * ----------------------------------------------------------------------
  */
+use Jaybizzle\CrawlerDetect\CrawlerDetect;
 require_once(__CA_LIB_DIR__."/Plugins/BanHammer/BaseBanHammerPlugin.php");
 
 class WLPlugBanHammerUserAgent Extends BaseBanHammerPlugin  {
@@ -37,7 +38,7 @@ class WLPlugBanHammerUserAgent Extends BaseBanHammerPlugin  {
 	/**
 	 *
 	 */
-	static $banned_useragents_list_filepath = __CA_APP_DIR__.'/tmp/userAgents.json';
+	static $banned_useragents_list_filepath = __CA_TEMP_DIR__.'/userAgents.json';
 	
 	# ------------------------------------------------------
 	/**
@@ -47,17 +48,60 @@ class WLPlugBanHammerUserAgent Extends BaseBanHammerPlugin  {
 		self::init($request, $options);
 		$config = self::$config->get('plugins.UserAgent');
 		$banned_useragents = caGetOption('banned_useragents', $config, []);
+		$condemned_useragents = caGetOption('condemned_useragents', $config, []);
+		
+		$request_useragent = $_SERVER["HTTP_USER_AGENT"];
+		$ip = RequestHTTP::ip();
+		
+		if(is_array($exclude_list = $config['exclude_useragents'] ?? []) && sizeof($exclude_list)) {
+			foreach($exclude_list as $u) {
+				if (preg_match("!{$u}!i", $request_useragent)) {
+					return 0;
+				}
+			}
+		}
+		
+		$ip_to_ua = ExternalCache::fetch('ip_to_ua');
+		if(!is_array($ip_to_ua)) { $ip_to_ua = []; }
+		
+		$log = self::getLogger();
+		if(isset($ip_to_ua[$ip]) && ($ip_to_ua[$ip] !== $request_useragent) && !($config['disableUAChangeBan'] ?? false)) {
+			if($log) { $log->logInfo(_t('[BanHammer::UserAgent] Banned ip %1 because user agent changed from %2 to %3', $ip, $ip_to_ua[$ip], $request_useragent)); }
+			self::setDetails(['details' => _t('User agent changed from %1 to %2', $ip_to_ua[$ip], $request_useragent)]);
+			return 2.0;		// permanent ban
+		}
+		$ip_to_ua[$ip] = $request_useragent;
+		if(sizeof($ip_to_ua) > 10000) {
+			$ip_to_ua = array_slice($ip_to_ua, 0, 7500);
+		}
+		ExternalCache::save('ip_to_ua', $ip_to_ua);
 		
 		if($config['use_useragent_list'] ?? false) {
 			if(is_array($banned_useragents_list = self::getBannedUserAgentList())) {
 				$banned_useragents = array_merge($banned_useragents, $banned_useragents_list);
 			}
 		}
-		$request_useragent = $_SERVER["HTTP_USER_AGENT"];
+		
+		foreach($condemned_useragents as $u) {
+			if (preg_match("!{$u}!i", $request_useragent)) {
+				if($log) { $log->logInfo(_t('[BanHammer::UserAgent] Banned ip %1 because user agent %2 is on condemned list', $ip, $request_useragent)); }
+				self::setDetails(['details' => _t('User agent %1 is on condemned list', $request_useragent)]);
+				return 2.0;		// permanent ban
+			}
+		}
 		foreach($banned_useragents as $u) {
 			if (preg_match("!{$u}!i", $request_useragent)) {
-				return 1.0;
+				if($log) { $log->logInfo(_t('[BanHammer::UserAgent] Banned ip %1 because user agent %2 is on ban list', $ip, $request_useragent)); }
+				self::setDetails(['details' => _t('User agent %1 is on ban list', $request_useragent)]);
+				return 1.0;		// temporary ban
 			}
+		}
+		
+		$cd = new CrawlerDetect();
+		if($cd->isCrawler($_SERVER["HTTP_USER_AGENT"])) {
+			if($log) { $log->logInfo(_t('[BanHammer::UserAgent] Banned ip %1 because user agent %2 is on CrawlerDetect list', $ip, $request_useragent)); }
+			self::setDetails(['details' => _t('User agent %1 is on CrawlerDetect list', $request_useragent)]);
+			return 1.0;		// temporary ban
 		}
 		
 		return 0;
@@ -95,11 +139,11 @@ class WLPlugBanHammerUserAgent Extends BaseBanHammerPlugin  {
 	public function hookPeriodicTask(&$params) {
 		self::init($request, $options);
 		$config = self::$config ? self::$config->get('plugins.UserAgent') : [];
-		if(!$config['use_useragent_list']) { return false; }
-		if(!$config['useragent_list_url']) { return false; }
+		if(!$config['use_useragent_list']) { return true; }
+		if(!$config['useragent_list_url']) { return true; }
 		$appvars = new ApplicationVars();
 		
-		$log = caGetLogger();
+		$log = self::getLogger();
 		
 		$force = (bool)($config['useragent_list_force_reload'] ?? false);
 		
@@ -116,7 +160,7 @@ class WLPlugBanHammerUserAgent Extends BaseBanHammerPlugin  {
 				$data = json_decode(file_get_contents($config['useragent_list_url']), true);
 			 	if(!is_array($data)) {
 			 		$log->logError(_t('[BanHammer::UserAgent] Could not load user agent list from URL "%1"', $config['useragent_list_url']));
-			 		return false;
+			 		return true;
 			 	}
 				$user_agents = array_map(function ($v) {
 					return $v['pattern'];
@@ -141,8 +185,7 @@ class WLPlugBanHammerUserAgent Extends BaseBanHammerPlugin  {
 				$appvars->save();	
 			}
 		} 
+		return $params;
 	}
 	# ------------------------------------------------------
 }
-// 
-//     exclude_useragents = []

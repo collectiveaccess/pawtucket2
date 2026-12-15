@@ -7,7 +7,7 @@
  * ----------------------------------------------------------------------
  *
  * Software by Whirl-i-Gig (http://www.whirl-i-gig.com)
- * Copyright 2007-2024 Whirl-i-Gig
+ * Copyright 2007-2026 Whirl-i-Gig
  *
  * For more information visit http://www.CollectiveAccess.org
  *
@@ -47,109 +47,6 @@ if (!function_exists('array_key_first')) {
         }
         return NULL;
     }
-}
-# ----------------------------------------------------------------------
-# String localization functions (getText)
-# ----------------------------------------------------------------------
-/**
- * Translates the string in $ps_key into the current locale
- * You interpolate values into the returned string by embedding numbered placeholders in $ps_key
- * in the format %n (where n is a number). Each parameter passed after $ps_key corresponds to a
- * placeholder (ex. the first parameter replaces %1, the second %2)
- */
-
-MemoryCache::flush('translation');
-
-$g_translations = Configuration::load(__CA_CONF_DIR__."/translations.conf");
-
-$g_translation_strings = $g_translations->get('strings');
-$g_translation_replacements = $g_translations->get('replacements');
-$g_translation_cache = [];
-
-function _t($ps_key) {
-	if(!$ps_key) { return ''; }
-	global $_, $_locale, $g_translation_strings, $g_translation_replacements, $g_translation_cache;
-	
-	if (
-		isset($g_translation_strings[$ps_key]) && 
-		(
-			is_string($g_translation_strings[$ps_key]) || 
-			(is_array($g_translation_strings[$ps_key]) && isset($g_translation_strings[$ps_key][(string)$_locale]))
-		)
-	) { return is_array($g_translation_strings[$ps_key]) ? $g_translation_strings[$ps_key][(string)$_locale] : $g_translation_strings[$ps_key]; }
-	
-	if(!isset($g_translation_cache[$ps_key])) {
-		if (is_array($_)) {
-			$vs_str = $ps_key;
-			foreach($_ as $o_locale) {
-				if ($o_locale->isTranslated($ps_key)) {
-					$vs_str = $o_locale->_($ps_key);
-					break;
-				}
-			}
-		} else {
-			if (!is_object($_)) {
-				$vs_str = $ps_key;
-			} else {
-				$vs_str = $_->_($ps_key);
-			}
-		}
-		
-		if(is_array($g_translation_replacements)) {
-		    $vs_str = str_replace(array_keys($g_translation_replacements), array_values($g_translation_replacements), $vs_str);
-		}
-		
-		$g_translation_cache[$ps_key] = $vs_str;
-	} else {
-		$vs_str = $g_translation_cache[$ps_key];
-	}
-
-	if (sizeof($va_args = func_get_args()) > 1) {
-		$vn_num_args = sizeof($va_args) - 1;
-		for($vn_i=$vn_num_args; $vn_i >= 1; $vn_i--) {
-			$vs_str = str_replace("%{$vn_i}", is_array($va_args[$vn_i]) ? join('; ', $va_args[$vn_i]) : $va_args[$vn_i], $vs_str);
-		}
-	}
-	return $vs_str;
-}
-
-/**
- * The same as _t(), but rather than returning the translated string, it prints it
- **/
-function _p($ps_key) {
-	if(!$ps_key) { return; }
-	global $_, $g_translation_cache;
-
-	if (!sizeof(func_get_args()) & isset($g_translation_cache[$ps_key])) {
-		print $g_translation_cache[$ps_key]; return;
-	}
-
-	if (is_array($_)) {
-		$vs_str = $ps_key;
-		foreach($_ as $o_locale) {
-			if ($o_locale->isTranslated($ps_key)) {
-				$vs_str = $o_locale->_($ps_key);
-				break;
-			}
-		}
-	} else {
-		if (!is_object($_)) {
-			$vs_str = $ps_key;
-		} else {
-			$vs_str = $_->_($ps_key);
-		}
-	}
-
-	if (sizeof($va_args = func_get_args()) > 1) {
-		$vn_num_args = sizeof($va_args) - 1;
-		for($vn_i=$vn_num_args; $vn_i >= 1; $vn_i--) {
-			$vs_str = str_replace("%{$vn_i}", $va_args[$vn_i], $vs_str);
-		}
-	}
-
-	$g_translation_cache[$ps_key] = $vs_str;
-	print $vs_str;
-	return;
 }
 # ----------------------------------------------------------------------
 # Define parameter type constants for getParameter()
@@ -363,6 +260,7 @@ function caFileIsIncludable($ps_file) {
 		if(caGetOption('includeRoot', $pa_options, false)) {
 			$va_file_list[$dir] = true;
 		}
+		$pa_options['includeRoot'] = false;
 		$limit = caGetOption('limit', $pa_options, null);
 		
 		if($va_paths = @scandir($dir, 0)) {
@@ -392,7 +290,9 @@ function caFileIsIncludable($ps_file) {
 						$va_file_list["{$dir}/{$item}"] = true;
 					}
 					if ($pb_recursive && $vb_is_dir) {
-						$va_file_list = array_merge($va_file_list, array_flip(caGetDirectoryContentsAsList("{$dir}/{$item}", true, $pb_include_hidden_files, false, $pb_include_directories)));
+						foreach(caGetDirectoryContentsAsList("{$dir}/{$item}", true, $pb_include_hidden_files, false, $pb_include_directories, $pa_options) as $path) {
+							$va_file_list[$path] = true;
+						}
 					} else {
 						if (!$vb_is_dir) {
 							$va_file_list["{$dir}/{$item}"] = true;
@@ -476,7 +376,9 @@ function caFileIsIncludable($ps_file) {
 			while (false !== ($item = readdir($handle))) {
 				if ($item != "." && $item != ".." && ($pb_include_hidden_files || (!$pb_include_hidden_files && $item[0] !== '.'))) {
 					if (is_dir("{$dir}/{$item}")) {
-						$va_dir_list = array_merge($va_dir_list, caGetSubDirectoryList("{$dir}/{$item}", true, $pb_include_hidden_files));
+						foreach(caGetSubDirectoryList("{$dir}/{$item}", true, $pb_include_hidden_files) as $path => $count) {
+							$va_dir_list[$path] = $count;
+						}
 					}  else {
 						$vn_file_count++;
 					}
@@ -765,7 +667,7 @@ function caFileIsIncludable($ps_file) {
 	 * @return string
 	 */
 	function caGetTempDirPath($options=null) {
-		if(caGetOption('useAppTmpDir', $options, true)) { return __CA_APP_DIR__."/tmp"; }
+		if(caGetOption('useAppTmpDir', $options, true)) { return __CA_TEMP_DIR__; }
 	
 		if (!empty($_ENV['TMP'])) {
 			return realpath($_ENV['TMP']);
@@ -906,12 +808,12 @@ function caFileIsIncludable($ps_file) {
 			$threshold = 1800;
 		}
 		
-		$files_to_delete = caGetDirectoryContentsAsList(__CA_APP_DIR__.'/tmp', true, false, false, true, ['notModifiedSince' => time() - $threshold]);
+		$files_to_delete = caGetDirectoryContentsAsList(__CA_TEMP_DIR__, true, false, false, true, ['notModifiedSince' => time() - $threshold]);
 	
 		$count = 0;
 		foreach($files_to_delete as $file_to_delete) {
 			if(is_writeable($file_to_delete)) {
-				if(preg_match("!^".__CA_APP_DIR__.'/tmp'."/wkhtmltopdf[\d]+!", $file_to_delete)) {
+				if(preg_match("!^".__CA_TEMP_DIR__."/wkhtmltopdf[\d]+!", $file_to_delete)) {
 					@unlink($file_to_delete);
 					$count++;
 				}
@@ -1273,12 +1175,12 @@ function caFileIsIncludable($ps_file) {
 	 * format needed for calculations (eg 54.33)
 	 *
 	 * @param string $ps_value The value to convert
-	 * @param string $ps_locale The locale of the value
+	 * @param string $locale The locale of the value
 	 * @return float The converted value
 	 */
-	function caConvertLocaleSpecificFloat($ps_value, $ps_locale = "en_US") {
+	function caConvertLocaleSpecificFloat($ps_value, $locale="en_US") {
 		try {
-			return Zend_Locale_Format::getNumber($ps_value, array('locale' => $ps_locale));
+			return Zend_Locale_Format::getNumber($ps_value, array('locale' => $locale));
 		} catch (Zend_Locale_Exception $e) { // happens when you enter 54.33 but 54,33 is expected in the current locale
 			return floatval($ps_value);
 		}
@@ -1292,7 +1194,7 @@ function caFileIsIncludable($ps_file) {
 	 * @param string $locale Which locale is to be used to return the value
 	 * @return float The converted value
 	 */
-	function caConvertFloatToLocale($pn_value, $locale = "en_US") {
+	function caConvertFloatToLocale($pn_value, $locale="en_US") {
 		try {
 			return Zend_Locale_Format::toNumber($pn_value, array('locale' => $locale));
 		} catch (Zend_Locale_Exception $e) {
@@ -1513,7 +1415,7 @@ function caFileIsIncludable($ps_file) {
 	 * @param array $pa_sort_keys An array of keys in the second-level array to sort by
 	 * @param array $pa_options Options include:
 	 * 		dontRemoveKeyPrefixes = By default keys that are period-delimited will have the prefix before the first period removed (this is to ease sorting by field names). Set to true to disable this behavior. [Default is false]
-	 *      caseInsenstive = Sort case insensitively. [Default is true]
+	 *      caseInsensitive = Sort case insensitively. [Default is true]
 	 *      naturalSort = Sort case insensitively and only considers letters and numbers in sort, stripping punctuation and other characters. [Default is false]
 	 *		mode = PHP sort mode to use. [Default is null; use string sort]
 	 * @return array The sorted array
@@ -1636,7 +1538,7 @@ function caFileIsIncludable($ps_file) {
 	  *
 	  */
 	function caGetCacheObject($ps_prefix, $pn_lifetime=86400, $ps_cache_dir=null, $pn_cleaning_factor=100) {
-		if (!$ps_cache_dir) { $ps_cache_dir = __CA_APP_DIR__.'/tmp'; }
+		if (!$ps_cache_dir) { $ps_cache_dir = __CA_TEMP_DIR__; }
 		$va_frontend_options = array(
 			'cache_id_prefix' => $ps_prefix,
 			'lifetime' => $pn_lifetime,
@@ -1663,7 +1565,7 @@ function caFileIsIncludable($ps_file) {
 	}
 	# ------------------------------------------------------------------------------------------------
 	/**
-	 * Returns the media class to which a MIME type belongs, or null if the MIME type does not belong to a class. Possible classes are 'image', 'video', 'audio', 'document', '3d', 'vr' and 'binary'.
+	 * Returns the media class to which a MIME type belongs, or null if the MIME type does not belong to a class. Possible classes are 'image', 'video', 'audio', 'document', '3d', 'panorama' and 'binary'.
 	 *
 	 * @param string $mimetype A media MIME type
 	 * @param array $options Options include:
@@ -1671,7 +1573,7 @@ function caFileIsIncludable($ps_file) {
 	 *
 	 * @return string The media class that includes the specified MIME type, or null if the MIME type does not belong to a class. Returned classes are 'image', 'video', 'audio', 'document', '3d', 'vr' and 'binary'
 	 */
-	function caGetMediaClass(string $mimetype, ?array $options=null) : ?string {
+	function caGetMediaClass(?string $mimetype, ?array $options=null) : ?string {
 		$tmp = explode("/", $mimetype);
 
 		$for_iiif = caGetOption('forIIIF', $options, false);
@@ -1706,7 +1608,7 @@ function caFileIsIncludable($ps_file) {
 						return $for_iiif ? 'Video' : 'video';
 						break;
 					case 'application/dicom':
-						return $for_iiif ? 'Image' : 'image';;
+						return $for_iiif ? 'Image' : 'image';
 						break;
 					case 'application/ply':
 					case 'application/stl':
@@ -1716,7 +1618,9 @@ function caFileIsIncludable($ps_file) {
 						return $for_iiif ? '3D' : '3d';
 						break;
 					case 'x-world/x-qtvr':
-						return $for_iiif ? 'VR' : 'vr';
+					case 'application/panorama':
+					case 'application/orbitvu':
+						return $for_iiif ? 'PANORAMA' : 'panorama';
 						break;
 					case 'application/octet-stream':
 						return $for_iiif ? 'Binary' : 'binary';
@@ -2036,6 +1940,24 @@ function caFileIsIncludable($ps_file) {
 	function caHistoricTimestampToUnixTimestamp($pn_timestamp) {
 		$o_tep = new TimeExpressionParser();
 		return $o_tep->historicToUnixTimestamp($pn_timestamp);
+	}
+	# ---------------------------------------
+	/**
+	  * Returns true if date expression is a current date
+	  *
+	  * @param string $date_expression Date expression
+	  * @return bool True if expression encompasses current date
+	  */
+	function caDateIsCurrent($date_expression) : bool {
+		if($date_expression) {
+			$ts = caDateToUnixTimestamps($date_expression);
+			$t = time();
+			if(is_array($ts) && (($ts['start'] <= $t) && ($ts['end'] >= $t))) {
+				return true;
+			}
+			return false;
+		}
+		return false;
 	}
 	# ---------------------------------------
 	/**
@@ -2401,7 +2323,7 @@ function caFileIsIncludable($ps_file) {
 	 *		defaultOnEmptyString = Force use of default value when option is set to an empty string). [Default is false]
 	 * @return mixed
 	 */
-	function caGetOption($pm_option, ?array $pa_options, $pm_default=null, ?array $pa_parse_options=null) {
+	function caGetOption($pm_option, $pa_options, $pm_default=null, ?array $pa_parse_options=null) {
 		if (is_object($pa_options) && is_a($pa_options, 'Zend_Console_Getopt')) {
 			$pa_options = array($pm_option => $pa_options->getOption($pm_option));
 		}
@@ -2963,15 +2885,15 @@ function caFileIsIncludable($ps_file) {
 		try {
 			// either
 			if (preg_match("!^([^\d]+)([\d\.\,]+)$!", trim($value), $matches)) {
-				$decimal_value = Zend_Locale_Format::getNumber($matches[2], ['locale' => $locale, 'precision' => 2]);
+				$decimal_value = round(Zend_Locale_Format::getNumber($matches[2], ['locale' => $locale, 'precision' => 6]), 2);
 				$currency_specifier = trim($matches[1]);
 			// or 1
 			} else if (preg_match("!^([\d\.\,]+)([^\d]+)$!", trim($value), $matches)) {
-				$decimal_value = Zend_Locale_Format::getNumber($matches[1], ['locale' => $locale, 'precision' => 2]);
+				$decimal_value = round(Zend_Locale_Format::getNumber($matches[1], ['locale' => $locale, 'precision' => 6]), 2);
 				$currency_specifier = trim($matches[2]);
 			// or 2
 			} else if (preg_match("!(^[\d\,\.]+$)!", trim($value), $matches)) {
-				$decimal_value = Zend_Locale_Format::getNumber($matches[1], ['locale' => $locale, 'precision' => 2]);
+				$decimal_value = round(Zend_Locale_Format::getNumber($matches[1], ['locale' => $locale, 'precision' => 6]), 2);
 				$currency_specifier = null;
 			}
 		} catch (Zend_Locale_Exception $e){
@@ -3060,11 +2982,32 @@ function caFileIsIncludable($ps_file) {
 	 * @param string $ps_date_expression
 	 * @return bool
 	 */
-	function caDateEndsInFuture($ps_date_expression) {
-		if ($va_date = caDateToHistoricTimestamps($ps_date_expression)) {
-			$va_now = caDateToHistoricTimestamps(_t('now'));
+	function caDateEndsInFuture(?string $date_expression) {
+		if(!trim($date_expression)) { return false; }
+		if ($date = caDateToHistoricTimestamps($date_expression)) {
+			$now = caDateToHistoricTimestamps(_t('now'));
 			if (
-				($va_date['end'] >= $va_now['end'])
+				($date['end'] >= $now['end'])
+			) {
+				return true;
+			}
+		}
+		return false;
+	}
+	# ----------------------------------------
+	/**
+	 * Returns true if the date expression starts before the current date/time.
+	 * Only the start point of the expression is considered.
+	 *
+	 * @param string $date_expression
+	 * @return bool
+	 */
+	function caDateStartsInPast(?string $date_expression) {
+		if(!trim($date_expression)) { return false; }
+		if ($date = caDateToHistoricTimestamps($date_expression)) {
+			$now = caDateToHistoricTimestamps(_t('now'));
+			if (
+				($date['start'] <= $now['start'])
 			) {
 				return true;
 			}
@@ -3376,31 +3319,31 @@ function caFileIsIncludable($ps_file) {
 	}
 	function caQueryExternalWebservice($ps_url) {
 		if(!isURL($ps_url)) { return false; }
-		$o_conf = Configuration::load();
+		$config = Configuration::load();
 
-		$vo_curl = curl_init();
-		curl_setopt($vo_curl, CURLOPT_URL, $ps_url);
+		$ch = curl_init();
+		curl_setopt($ch, CURLOPT_URL, $ps_url);
 
-		if($vs_proxy = $o_conf->get('web_services_proxy_url')){ /* proxy server is configured */
-			curl_setopt($vo_curl, CURLOPT_PROXY, $vs_proxy);
+		if($vs_proxy = $config->get('web_services_proxy_url')){ /* proxy server is configured */
+			curl_setopt($ch, CURLOPT_PROXY, $vs_proxy);
 		}
 
-		curl_setopt($vo_curl, CURLOPT_SSL_VERIFYHOST, 0);
-		curl_setopt($vo_curl, CURLOPT_SSL_VERIFYPEER, false);
-		curl_setopt($vo_curl, CURLOPT_FOLLOWLOCATION, true);
-		curl_setopt($vo_curl, CURLOPT_RETURNTRANSFER, 1);
-		curl_setopt($vo_curl, CURLOPT_AUTOREFERER, true);
-		curl_setopt($vo_curl, CURLOPT_CONNECTTIMEOUT, 120);
-		curl_setopt($vo_curl, CURLOPT_TIMEOUT, 120);
-		curl_setopt($vo_curl, CURLOPT_MAXREDIRS, 10);
-		curl_setopt($vo_curl, CURLOPT_USERAGENT, 'CollectiveAccess web service lookup');
+		curl_setopt($ch, CURLOPT_SSL_VERIFYHOST, 0);
+		curl_setopt($ch, CURLOPT_SSL_VERIFYPEER, false);
+		curl_setopt($ch, CURLOPT_FOLLOWLOCATION, true);
+		curl_setopt($ch, CURLOPT_RETURNTRANSFER, 1);
+		curl_setopt($ch, CURLOPT_AUTOREFERER, true);
+		curl_setopt($ch, CURLOPT_CONNECTTIMEOUT, 120);
+		curl_setopt($ch, CURLOPT_TIMEOUT, 120);
+		curl_setopt($ch, CURLOPT_MAXREDIRS, 10);
+		curl_setopt($ch, CURLOPT_USERAGENT, $config->get('external_webservice_useragent'));
 
-		$vs_content = curl_exec($vo_curl);
+		$vs_content = curl_exec($ch);
 
-		if(($code = curl_getinfo($vo_curl, CURLINFO_HTTP_CODE)) !== 200) {
-			throw new WebServiceError(_t('An error occurred while querying an external webservice'). _t(" at %1 [HTTP code was %2]", $ps_url, $code). " ". print_r(curl_getinfo($vo_curl), true));
+		if(($code = curl_getinfo($ch, CURLINFO_HTTP_CODE)) !== 200) {
+			throw new WebServiceError(_t('An error occurred while querying an external webservice'). _t(" at %1 [HTTP code was %2]", $ps_url, $code). " ". print_r(curl_getinfo($ch), true));
 		}
-		curl_close($vo_curl);
+		curl_close($ch);
 		return $vs_content;
 	}
 	# ----------------------------------------
@@ -3731,7 +3674,7 @@ function caFileIsIncludable($ps_file) {
 		$va_extracted_measurements = [];
 		$vs_specified_units = $vs_extracted_units = null;
 		
-		$o_dimensions_config = Configuration::load(__CA_APP_DIR__."/conf/dimensions.conf");
+		$o_dimensions_config = Configuration::load('dimensions.conf');
 
 		$ps_units = caGetOption('units', $pa_options, 'in');
 		$pb_return_extracted_measurements = caGetOption('returnExtractedMeasurements', $pa_options, false);
@@ -3859,61 +3802,80 @@ function caFileIsIncludable($ps_file) {
 	/**
 	 * Generate a CSRF token and add to session CSRF store
 	 *
-	 * @param RequestHTTP $po_request Current request
+	 * @param RequestHTTP $request Current request
 	 * @return string
 	 */
-	function caGenerateCSRFToken($po_request=null){
-		$session_id = $po_request ? $po_request->getSessionID() : 'none';
+	function caGenerateCSRFToken($request=null, ?array $options=null){
+		$session_id = $request ? $request->getSessionID() : 'none';
 	    if(function_exists("random_bytes")) {           // PHP 7
-	        $vs_token = bin2hex(random_bytes(32));
+	        $token = bin2hex(random_bytes(32));
 	    } elseif (function_exists("openssl_random_pseudo_bytes")) {     // PHP 5.x with OpenSSL
-			$vs_token = bin2hex(openssl_random_pseudo_bytes(32));
+			$token = bin2hex(openssl_random_pseudo_bytes(32));
         } else {
-            $vs_token = md5(uniqid(rand(), TRUE));   // this is not very good, and is only used if one of the more secure options above is available (one of them should be in almost all cases)
+            $token = md5(uniqid(rand(), TRUE));   // this is not very good, and is only used if one of the more secure options above is available (one of them should be in almost all cases)
 	    }
-	    if ($po_request) {
-	        if (!is_array($va_tokens = PersistentCache::fetch("csrf_tokens_{$session_id}", "csrf_tokens"))) { $va_tokens = []; }
-	        if (sizeof($va_tokens) > 2000) { 
-	        	$va_tokens = array_filter($va_tokens, function($v) { return ($v > (time() - 86400)); });	// delete any token older than eight hours
+	    if ($request) {
+	        if (!is_array($tokens = ExternalCache::fetch("csrf_tokens_{$session_id}", "csrf_tokens"))) { $tokens = []; }
+	        if (!is_array($used_tokens = ExternalCache::fetch("csrf_used_tokens_{$session_id}", "csrf_tokens"))) { $used_tokens = []; }
+	    
+	    	if(caGetOption('removeUsedTokens', $options, false)) {
+				foreach($used_tokens as $ut => $t) {
+					unset($tokens[$ut]);
+				}
+			}
+	    
+	        if (sizeof($tokens) > 1024) { 
+	        	$tokens = array_filter($tokens, function($v) { return ($v > (time() - 86400)); });	// delete any token older than eight hours
 	    	}
 	    
-	        $va_tokens[$vs_token] = time();
+	        $tokens[$token] = time();
 	        
-	        PersistentCache::save("csrf_tokens_{$session_id}", $va_tokens, "csrf_tokens");
+	        ExternalCache::save("csrf_tokens_{$session_id}", $tokens, "csrf_tokens", null);
+	        
+	         if (sizeof($used_tokens) > 1024) { 
+	        	$used_tokens = array_filter($used_tokens, function($v) { return ($v > (time() - 86400)); });	// delete any token older than eight hours
+	    		ExternalCache::save("csrf_used_tokens_{$session_id}", $used_tokens, "csrf_tokens", null);
+	    	}
 	    }
-	    return $vs_token;
+	    return $token;
 	}
 	# ----------------------------------------
 	/**
 	 * Validate CSRF token using current session
 	 *
-	 * @param RequestHTTP $po_request Current request
-	 * @param string $ps_token CSRF token to validate. If omitted token in the "csrfToken" parameter is extracted from current request.
-	 * @param array $pa_options Options include:
+	 * @param RequestHTTP $request Current request
+	 * @param string $token CSRF token to validate. If omitted token in the "csrfToken" parameter is extracted from current request.
+	 * @param array $options Options include:
 	 *      remove = remove validated token from active token list. [Default is false]
 	 *      exceptions = throw exception if token is invalid. [Default is false]
 	 *      notifications = post notification if token is invalid. [Default is false]
 	 * @return bool
 	 * @throws ApplicationException
 	 */
-	function caValidateCSRFToken($po_request, $ps_token=null, $pa_options=null){
-		$session_id = $po_request ? $po_request->getSessionID() : 'none';
-		
-	    if(!$ps_token) { $ps_token = $po_request->getParameter('csrfToken', pString); }
-	    if (!is_array($va_tokens = PersistentCache::fetch("csrf_tokens_{$session_id}", "csrf_tokens"))) { $va_tokens = []; }
+	function caValidateCSRFToken(RequestHTTP $request, ?string $token=null, ?array $options=null) : ?bool {
+		$session_id = $request ? $request->getSessionID() : 'none';
+	    if(!$token) { $token = $request->getParameter('csrfToken', pString); }
 	    
-	    if (isset($va_tokens[$ps_token])) { 
-	        if (caGetOption('remove', $pa_options, false)) {
-	            unset($va_tokens[$ps_token]);
-	        	PersistentCache::save("csrf_tokens_{$session_id}", $va_tokens, "csrf_tokens");
+		if (!is_array($used_tokens = ExternalCache::fetch("csrf_used_tokens_{$session_id}", "csrf_tokens"))) { $used_tokens = []; }
+	   // if(isset($used_tokens[$token])) { return null; }	// ignore - token has already been used
+		
+	    if (!is_array($tokens = ExternalCache::fetch("csrf_tokens_{$session_id}", "csrf_tokens"))) { $tokens = []; }
+	    
+	    if (isset($tokens[$token])) { 
+	        if (caGetOption('remove', $options, false)) {
+	            unset($tokens[$token]);
+	        	ExternalCache::save("csrf_tokens_{$session_id}", $tokens, "csrf_tokens");
 	        }
+	        
+	   		$used_tokens[$token] = time();
+	        ExternalCache::save("csrf_used_tokens_{$session_id}", $used_tokens, "csrf_tokens", null);
 	        return true;
 	    }
 	    
-	    if (caGetOption('exceptions', $pa_options, false)) {
+	    if (caGetOption('exceptions', $options, false)) {
 	        throw new ApplicationException(_t('CSRF token is not valid'));
 	    }
-	    if ($nm = caGetOption('notifications', $pa_options, false)) {
+	    if ($nm = caGetOption('notifications', $options, false)) {
 	    	$nm->addNotification(_t('CSRF token is not valid'), __NOTIFICATION_TYPE_ERROR__);
 	    }
 	    return false;   
@@ -4105,7 +4067,7 @@ function caFileIsIncludable($ps_file) {
 	 */
 	function caLengthToFractions($pn_inches_as_float, $pn_denom, $pb_reduce = true, $pa_options=null) {
 		$o_config = Configuration::load();
-		$o_display_config = Configuration::load(__CA_APP_DIR__."/conf/dimensions.conf");
+		$o_display_config = Configuration::load('dimensions.conf');
 		
 		$pa_allow_fractions_for = caGetOption('allowFractionsFor', $pa_options, null);
         if (is_null($pa_allow_fractions_for)) { $pa_allow_fractions_for = $o_display_config->get('display_fractions_for'); }
@@ -4123,8 +4085,11 @@ function caFileIsIncludable($ps_file) {
 		$int = (int)($num / $pn_denom);
 		$num %= $pn_denom;
 
+		$display_units = $o_display_config->getAssoc('displayUnits');
+		$inch_dim = ($display_units['INCHES'] ?? 'in');
+		
 		if (!$num) {
-			return "{$int} in";
+			return "{$int} {$inch_dim}";
 		}
 
 		if ($pb_reduce) {
@@ -4192,7 +4157,7 @@ function caFileIsIncludable($ps_file) {
             $frac = "{$num}/{$pn_denom}";
         }
 
-        return ($int > 0) ? trim("{$int} {$frac} in") : trim("{$frac} in");
+        return ($int > 0) ? trim("{$int} {$frac} {$inch_dim}") : trim("{$frac} {$inch_dim}");
 	}
 	# ----------------------------------------
 	/**
@@ -4211,14 +4176,13 @@ function caFileIsIncludable($ps_file) {
 		global $g_ui_locale;
 		$locale = caGetOption('locale', $options, $g_ui_locale);
 		$max_length = caGetOption('maxLength', $options, 255, ['castTo' => 'int']);
-		$text = strip_tags($text);
+		$text = trim(strip_tags($text));
 		//if (!$locale) { return mb_substr($text, 0, $max_length); }
 
 		$omit_article = caGetOption('omitArticle', $options, true);
 		$move_articles = caGetOption('moveArticles', $options, true);
 
-		$display_value = trim(preg_replace('![^\p{L}0-9 ]+!u', ' ', $text));
-		$display_value = preg_replace('![ ]+!u', ' ', $display_value);
+		$display_value = preg_replace('![ ]+!u', ' ', $text);
 		
 		if($locale && $move_articles) {
 			// Move articles to end of string
@@ -4231,14 +4195,23 @@ function caFileIsIncludable($ps_file) {
 				}
 			}
 		}
+		$display_value = trim(preg_replace('![^\p{L}0-9 ]+!u', ' ', $display_value));
 
 		// Left-pad numbers
 		$padded = [];
 		foreach(preg_split("![ \t]+!u", $display_value) as $t) {
 			if(is_numeric($t)) {
 				$padded[] = str_pad($t, 10, 0, STR_PAD_LEFT).'    ';	// assume numbers don't go wider than 10 places
+			} elseif(preg_match("!^([A-Za-z]+)([\d]+)([A-Za-z]+)$!u", $t, $m)) {
+				$padded[] = str_pad(mb_substr($m[1], 0, 10), 10, ' ', STR_PAD_RIGHT);
+				$padded[] = str_pad($m[2], 10, 0, STR_PAD_LEFT);
+				$padded[] = str_pad(mb_substr($m[3], 0, 10), 10, ' ', STR_PAD_RIGHT);
 			} elseif(preg_match("!^([\d]+)([A-Za-z]+)$!u", $t, $m)) {
-				$padded[] = str_pad($m[1], 10, 0, STR_PAD_LEFT).str_pad(mb_substr($m[2], 0, 4), 4, ' ', STR_PAD_LEFT);
+				$padded[] = str_pad($m[1], 10, 0, STR_PAD_LEFT);
+				$padded[] = str_pad(mb_substr($m[2], 0, 10), 10, ' ', STR_PAD_RIGHT);
+			} elseif(preg_match("!^([A-Za-z]+)([\d]+)$!u", $t, $m)) {
+				$padded[] = str_pad(mb_substr($m[1], 0, 10), 10, ' ', STR_PAD_RIGHT);
+				$padded[] = str_pad($m[2], 10, 0, STR_PAD_LEFT);
 			} else {
 				$padded[] = str_pad(mb_substr($t, 0, 10), 14, ' ', STR_PAD_RIGHT);
 			}
@@ -4427,11 +4400,14 @@ function caFileIsIncludable($ps_file) {
 		$vb_in_tag = $vb_in_single_quote = $vb_in_double_quote = $vb_have_seen_param_delimiter = $vb_is_ca_get_ref = false;
 		$vs_tag = '';
 		$vs_last_char = null;
+		
+		$chars = preg_split('//u', $ps_template, -1, PREG_SPLIT_NO_EMPTY);
 
-		for($i=0; $i < mb_strlen($ps_template); $i++) {
-			switch($vs_char = mb_substr($ps_template, $i, 1)) {
+		for($i=0; $i < sizeof($chars); $i++) {
+			$vs_char = $chars[$i];
+			switch($vs_char) {
 				case '{':
-				    if (!$vb_in_tag && !$vb_in_single_quote && (mb_substr($ps_template, $i+1, 1) === '^')) {
+				    if (!$vb_in_tag && !$vb_in_single_quote && (($chars[$i + 1] ?? null) === '^')) {
 				        continue(2);
 				    }
 				    break;
@@ -4496,7 +4472,7 @@ function caFileIsIncludable($ps_file) {
 						if (
 							($vb_is_ca_get_ref && !$vb_have_seen_param_delimiter && (!preg_match("![A-Za-z0-9_\-\.~:]!", $vs_char)))
 							||
-							(($vs_char === ':') && !preg_match("!^[:]*[A-Za-z0-9]+!", mb_substr($ps_template, $i + 1)))	// colon not followed by letters, numbers or another colon is not part of tag
+							(($vs_char === ':') && !preg_match("!^[:]*[A-Za-z0-9]+!", ($chars[$i + 1] ?? null)))	// colon not followed by letters, numbers or another colon is not part of tag
 						) {
 							if ($vs_tag = trim($vs_tag)) { $va_tags[] = $vs_tag; }
 							$vs_tag = '';
@@ -4509,7 +4485,6 @@ function caFileIsIncludable($ps_file) {
 			}
 			$vs_last_char = $vs_char;
 		}
-
 		if ($vb_in_tag) {
 			if ($vs_tag = trim($vs_tag)) { $va_tags[] = $vs_tag; }
 		}
@@ -4529,6 +4504,7 @@ function caFileIsIncludable($ps_file) {
 
 			$va_tags[$vn_i] = rtrim($vs_tag, ")/.,%");	// remove trailing slashes, periods and percent signs as they're potentially valid tag characters that are never meant to be at the end
 		}
+		
 		return array_filter($va_tags, "strlen");
 	}
 	# ----------------------------------------
@@ -4734,13 +4710,85 @@ function caFileIsIncludable($ps_file) {
 	 * @param int $length Length of generated password
 	 * @param array $options Options include:
 	 *		uppercase = force password to use all uppercase characters. [Default is false]
+	 *		policies = password policy configuration, overriding that set in authentication.conf [Default is null - use authentication.conf settings]
 	 *
 	 * @return string
 	 */
 	function caGenerateRandomPassword($length=6, $options=null) {
-		$pw = substr(md5(uniqid(microtime())), rand(0, (31 - $length)), $length);
+		$auth_config = Configuration::load('authentication.conf');
+		
+		$policies = caGetOption('policies', $options, $auth_config->get('password_policies'));
+
+		if(strtolower($auth_config->get('auth_adapter')) === 'causers') { // password policies only apply to integral auth system
+			if (is_array($policies) && sizeof($policies)) {
+				$limits = [];
+				foreach($policies as $k => $psettings) {
+					if(isset($psettings['rules']) && is_array($psettings['rules'])) {
+						$psettings = $psettings['rules'];
+					}
+					foreach($psettings as $setting => $value) {
+						switch($setting) {
+							case 'min_length':
+								if($length < $value) { $length = $value; }
+								break;
+							case 'max_length':
+								if($length > $value) {  $length = $value; }
+								break;
+							case 'upper_case':
+							case 'lower_case':
+							case 'digits':
+							case 'special_characters':
+								if($value > 0) {
+									if(($limits[$setting] ?? 0) < $value) {
+										$limits[$setting] = $value;
+									}
+								}
+								break;
+							case 'does_not_contain':
+								// noop (assume randomly generated password is never going to contain recognizable phrases)
+								break;
+						}	
+					}
+				}
+			}
+		}
+		
+		$lowercase = 'abcdefghijklmnopqrstuvwxyz';
+        $uppercase = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ';
+        $numbers = '0123456789';
+        $symbols = '!@#$%^&*()_+-=[]{}|;:,.<>?';
+
+        $pw = '';
+        $all = $lowercase.$uppercase.$numbers.$symbols;
+
+        if(($limits['lower_case'] ?? 0) > 0) {
+			for ($i = 0; $i < $limits['lower_case']; $i++) {
+				$pw .= $lowercase[random_int(0, strlen($lowercase) - 1)];
+			}
+		}
+		if(($limits['upper_case'] ?? 0) > 0) {
+			for ($i = 0; $i < $limits['upper_case']; $i++) {
+				$pw .= $uppercase[random_int(0, strlen($uppercase) - 1)];
+			}
+		}
+		if(($limits['digits'] ?? 0) > 0) {
+			for ($i = 0; $i < $limits['digits']; $i++) {
+				$pw .= $numbers[random_int(0, strlen($numbers) - 1)];
+			}
+		}
+		if(($limits['special_characters'] ?? 0) > 0) {
+			for ($i = 0; $i < $limits['special_characters']; $i++) {
+				$pw .= $symbols[random_int(0, strlen($symbols) - 1)];
+			}
+		}
+
+        $rem_length = $length - strlen($pw);
+        for ($i = 0; $i < $rem_length; $i++) {
+            $pw .= $all[random_int(0, strlen($all) - 1)];
+        }
+		
 		if (caGetOption('uppercase', $options, false)) { $pw = strtoupper($pw); }
-		return $pw;
+		return str_shuffle($pw);
 	}
 	# ----------------------------------------
 	/**
@@ -4750,23 +4798,46 @@ function caFileIsIncludable($ps_file) {
 	 * @param string $dest File path to write data to. If omitted a temporary file will be created. [Default is null]
 	 * @param array $options Options include:
 	 *		mimetypes = MIME type, or list of MIME types expected in response to URL. If content type of response does ot match the MIME type(s) specified here a UrlFetchException is thrown.
-	 * 
+	 * 		headers = Array of HTTP headers to set in request. [Default is null]
 	 * @throws UrlFetchException
 	 * @return string Path to file
 	 */
 	function caFetchFileFromUrl($url, $dest=null, array $options=null) {
-		$tmp_file = $dest ? $dest : tempnam(__CA_APP_DIR__.'/tmp', 'caUrlCopy');
+		$tmp_file = $dest ? $dest : tempnam(__CA_TEMP_DIR__, 'caUrlCopy');
+		$headers = caGetOption('headers', $options, null);
+		$config = Configuration::load();
 		
 		$r_outgoing_fp = @fopen($tmp_file, 'w');
 		if(!$r_outgoing_fp) {
 			throw new UrlFetchException(_t("Cannot open temporary file for media fetched from URL [%1]", $url));
 		}
 		
+		if($curl_path = caCurlImpersonateInstalled()) {
+			$ch = new CurlImpersonate\CurlImpersonate();
+			$ch->setopt(CURLCMDOPT_URL, $url);
+			$ch->setopt(CURLCMDOPT_METHOD, 'GET');
+			$ch->setopt(CURLCMDOPT_HEADER, false);
+			$ch->setopt(CURLCMDOPT_ENGINE, $curl_path);
+			$ch->setopt(CURLCMDOPT_USERAGENT, $config->get('external_webservice_useragent'));
+			
+			if(is_array($headers) && sizeof($headers)) { $ch->setopt(CURLCMDOPT_HTTPHEADER, $headers); }
+			
+			$ch->execStream();
+			
+			while ($data = $ch->readStream(1024*128)) {
+				fputs($r_outgoing_fp, $data);
+			}
+			fclose($r_outgoing_fp);
+			return $tmp_file;
+		}
+		
 		$ch = curl_init($url);
 		curl_setopt($ch, CURLOPT_FILE, $r_outgoing_fp);
 		curl_setopt($ch, CURLOPT_TIMEOUT, 240);
 		curl_setopt($ch, CURLOPT_FOLLOWLOCATION, true);
-		curl_exec($ch);
+		curl_setopt($ch, CURLOPT_USERAGENT, $config->get('external_webservice_useragent'));
+		if(is_array($headers) && sizeof($headers)) { curl_setopt($ch, CURLOPT_HTTPHEADER, $headers); }
+		curl_exec($ch);	
  
 		if(curl_errno($ch)){
 			throw new UrlFetchException(_t('Media fetch from URL [%1] failed: %2', $url, curl_error($ch)));
@@ -4924,13 +4995,27 @@ function caFileIsIncludable($ps_file) {
 	}
     # ----------------------------------------
 	/**
+	 * Return the HTML purifier used for the current request.
 	 *
+	 * The instance is created once and then reused.
+	 *
+	 * @param array $options Not used to configure the purifier.
+	 * @return HTMLPurifier
 	 */
 	function caGetHTMLPurifier(?array $options=null) : HTMLPurifier {
-		$config = HTMLPurifier_Config::createDefault();
+		static $o_purifier = null;
+
+		if ($o_purifier instanceof HTMLPurifier) {
+			return $o_purifier;
+		}
+
+		#$config = HTMLPurifier_Config::createDefault();
+		# Swapping out config with html5 compatiable config
+		$config = HTMLPurifier_HTML5Config::createDefault();
 		$config->set('URI.DisableExternalResources', !Configuration::load()->get('purify_allow_external_references'));
 		$config->set('Cache.SerializerPath', Configuration::load()->get('purify_serializer_path'));
-		return new HTMLPurifier($config); 
+
+		return $o_purifier = new HTMLPurifier($config);
 	}
 	# ----------------------------------------
 	/**
@@ -4990,12 +5075,16 @@ function caFileIsIncludable($ps_file) {
 	 * @param array $options Options include:
 	 *		convertOldStyleNamesOnly = only convert old style 'ca_attribute_' prefixed names. [Default is false]
 	 *		includeTablePrefix = Include table in returned value when converting new-style names .[Default is false]
+	 *		table = Table name to prefix old style names with when 'includeTablePrefix' is set. [Default is null]
 	 *
 	 * @return string
 	 */
 	function caConvertBundleNameToCode(string $name, ?array $options=null) : string {
 		if(substr($name, 0, 13) === 'ca_attribute_') {
-			return str_replace('ca_attribute_', '', $name);
+			$name = str_replace('ca_attribute_', '', $name);
+			if(($options['includeTablePrefix'] ?? false) && $options['table'] ?? false) {
+				return $options['table'].".{$name}";
+			}
 		}
 		if(!($options['convertOldStyleNamesOnly'] ?? false)) {
 			$tmp = explode('.', $name);
@@ -5156,10 +5245,25 @@ function caFileIsIncludable($ps_file) {
 	 */
 	function caUrlExists(string $url, ?array $options=null) : bool { 
 		$allow_redirects = caGetOption('allowRedirects', $options, true);
+		$config = Configuration::load();
 		
-		if(!is_array($headers = @get_headers($url))) { return false; }
-	
-		if(preg_match("!([\d]{3}) OK$!i", $headers[0], $m)) {
+		if($curl_path = caCurlImpersonateInstalled()) {
+			$ch = new CurlImpersonate\CurlImpersonate();
+			$ch->setopt(CURLCMDOPT_URL, $url);
+			$ch->setopt(CURLCMDOPT_METHOD, 'GET');
+			$ch->setopt(CURLCMDOPT_HEADER, false);
+			$ch->setopt(CURLCMDOPT_ENGINE, $curl_path);
+			$ch->setopt(CURLCMDOPT_USERAGENT, $config->get('external_webservice_useragent'));
+			
+			$headers = explode("\n", $ch->execStandard(['head' => true]));
+		} else {
+			if(!is_array($headers = @get_headers($url))) { return false; }
+		}
+		if(
+			preg_match("!([\d]{3}) (OK|MOVED)!i", $headers[0], $m)
+			||
+			preg_match("!HTTP/[\d]{1} ([\d]{3})!i", $headers[0], $m)
+		) {
 			$sc = (int)$m[1];
 			if(($sc >= 200) && ($sc <= 299)) { return true; }
 			if($allow_redirects && ($sc >= 300) && ($sc <= 399)) { return true; }
@@ -5175,5 +5279,86 @@ function caFileIsIncludable($ps_file) {
 	function caGetHTTPResponse() : ResponseHTTP { 		
 		$app = AppController::getInstance();
 		return $app->getResponse();
+	}
+	# ----------------------------------------
+	/**
+	 * Remove enclosing <p> tags from text, when text is single paragraph
+	 * 
+	 * @param string $text
+	 *
+	 * @return string
+	 */
+	function caStripEnclosingParagraphHTMLTags(?string $text) : ?string { 
+		if(is_null($text)) { return null; }
+		$l = strlen($text);
+		if($l > 8192) { $l = 8192; }
+		if(preg_match("!^<p>!i", $text) && ((substr_count($text, "<p>", 0, $l) == 1) || (substr_count($text, "<P>", 0, $l) == 1))) {
+			$text = preg_replace("!^<p>!i", "", $text);
+			$text = preg_replace("!</p>$!i", "", $text);
+		}
+		return $text;
+	}
+	# ----------------------------------------
+	/**
+	 *
+	 */
+	function caGetObjectCollectionHierarchyRelationshipTypes() {
+	 	$config = Configuration::load();
+	 	
+	 	if($type = $config->get('ca_objects_x_collections_hierarchy_relationship_type')) {
+	 		return [$type];
+	 	}
+	 	if(($types = $config->get('ca_objects_x_collections_hierarchy_relationship_types')) && is_array($types) && sizeof($types)) {
+	 		$types = array_filter($types, 'strlen');
+	 		if(sizeof($types)) { return $types; }
+	 	}
+	 	return null;
+	 }
+	# ----------------------------------------
+	/**
+	 *
+	 */
+	function caGetExcelCellFromSheet($sheet, mixed $coordinate) {
+			if (is_array($coordinate)) {
+				$coordinate = \PhpOffice\PhpSpreadsheet\Cell\Coordinate::stringFromColumnIndex($coordinate[0]) . $coordinate[1];
+			}
+			return $sheet->getCell($coordinate);
+		};
+	# ----------------------------------------
+	/**
+	 * Returns list of file extensions that are not allowed for upload, as configured in the 
+	 * media_uploader_exclude_file_extensions list in app.conf. All extensions are returned as
+	 * lowercase, regardless how they are recorded in app.conf.
+	 *
+	 * @return array List of file extensions.
+	 */
+	function caGetExcludedFileExtensions() : array {
+		static $excluded_extensions = null;
+		
+		if(is_null($excluded_extensions)) {
+			$config = Configuration::load();
+			$excluded_extensions = $config->getList('media_uploader_exclude_file_extensions') ?? [];
+			$excluded_extensions = array_map('trim', array_map('strtolower', $excluded_extensions));
+		}
+		return $excluded_extensions;
+	}
+	# ----------------------------------------
+	/**
+	 * Check the extensions on one or more file names or paths and return false if any of them
+	 * use extensions that are not allowed for upload. Files/paths are passed as function parameters. Any
+	 * number of parameters may be passed.
+	 *
+	 * @return bool True if at least one file or path uses an exclused file extension.
+	 */
+	function caUsesExcludedFileExtension() : bool {
+		$files = func_get_args();
+		if(!is_array($files)) { return false; }
+		
+		$excluded_extensions = caGetExcludedFileExtensions();
+		foreach($files as $f) {
+			$e = trim(strtolower(pathinfo($f, PATHINFO_EXTENSION)));
+			if(in_array($e, $excluded_extensions, true)) { return true; }
+		}
+		return false;
 	}
 	# ----------------------------------------

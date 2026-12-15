@@ -147,7 +147,21 @@ $media = $t_item->get('ca_object_representations.media.large', ['returnAsArray' 
                       </if>
 
                       <if rule="^access = 'yes'">
-                        <div class="size-column">
+			<div class="size-column">
+
+			  <ifcount code="ca_entities" min="1" restrictToRelationshipTypes="cfa_sponsor">
+                              <div class="max__640 text__eyebrow color__light_gray block-xxxs">Preservation Sponsor</div>
+                              <unit relativeTo="ca_entities" delimiter="" restrictToRelationshipTypes="cfa_sponsor">
+                                <ifdef code="^ca_entities.file">
+                                  <div class="max__640 text__body-3 color__white"><img src="^ca_entities.file" style="max-height: 80px; max-width: 450px;"></div>
+                                </ifdef>
+                                <ifnotdef code="^ca_entities.file">
+                                  <div class="max__640 text__body-3 color__white">^ca_entities.preferred_labels.surname</div>
+                                </ifnotdef>
+                                <br>
+                              </unit>
+                          </ifcount>
+
                           <ifdef code="ca_collections.cfaInclusiveDates">
                             <div class="max__640 text__eyebrow color__light_gray block-xxxs">
                               Inclusive Dates
@@ -180,18 +194,6 @@ $media = $t_item->get('ca_object_representations.media.large', ['returnAsArray' 
                             <div class="max__640 text__body-3 color__white block-sm">^ca_collections.cfaBulkDates</div>
                           </ifdef>
 
-                          <ifcount code="ca_entities" min="1" restrictToRelationshipTypes="cfa_sponsor">
-                              <div class="max__640 text__eyebrow color__light_gray block-xxxs">Preservation Sponsor</div>
-                              <unit relativeTo="ca_entities" delimiter="" restrictToRelationshipTypes="cfa_sponsor">
-                                <ifdef code="^ca_entities.file">
-                                  <div class="max__640 text__body-3 color__white"><img src="^ca_entities.file" style="max-height: 80px; max-width: 450px;"></div>
-                                </ifdef>
-                                <ifnotdef code="^ca_entities.file">
-                                  <div class="max__640 text__body-3 color__white">^ca_entities.preferred_labels.surname</div>
-                                </ifnotdef>
-                                <br>
-                              </unit>
-                          </ifcount>
 
                           <ifdef code="ca_collections.cfaAbstract">
                             <div class="max__640 text__eyebrow color__light_gray block-xxxs">Abstract</div>
@@ -745,7 +747,7 @@ $media = $t_item->get('ca_object_representations.media.large', ['returnAsArray' 
                 </ifcount>
 				
                 <ifcount code="ca_entities" min="1" restrictToRelationshipTypes="creator,complier,source,participant">
-                    <div class="paragraph" style="break-before: column;">
+                    <div class="paragraph">
                       <div class="text__eyebrow color__gray">Creators</div>
                       <div class="text__body-3">
                         <div class="paragraph">
