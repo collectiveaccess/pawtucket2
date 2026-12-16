@@ -7,7 +7,7 @@
  * ----------------------------------------------------------------------
  *
  * Software by Whirl-i-Gig (http://www.whirl-i-gig.com)
- * Copyright 2014-2024 Whirl-i-Gig
+ * Copyright 2014-2026 Whirl-i-Gig
  *
  * For more information visit http://www.CollectiveAccess.org
  *
@@ -145,6 +145,66 @@ trait CLIUtilsAccessControl {
 	 */
 	public static function reset_passwordHelp() {
 		return _t('Reset a user\'s password.');
+	}
+	# -------------------------------------------------------
+	/**
+	 * Turn off two-factor authentication for a user
+	 */
+	public static function reset_mfa($po_opts=null) {
+		require_once(__CA_LIB_DIR__.'/Auth/MFA/UserMFA.php');
+
+		if (!($user_name = (string)$po_opts->getOption('user')) && !($user_name = (string)$po_opts->getOption('username'))) {
+			$user_name = readline("User: ");
+		}
+		if (!$user_name) {
+			CLIUtils::addError(_t("You must specify a user"));
+			return false;
+		}
+
+		$t_user = new ca_users();
+		if (!$t_user->load(['user_name' => $user_name])) {
+			CLIUtils::addError(_t("User name %1 does not exist", $user_name));
+			return false;
+		}
+		$user_id = (int)$t_user->getPrimaryKey();
+
+		if (!UserMFA::disable($user_id, ['reason' => _t('disabled from command line')])) {
+			CLIUtils::addError(_t("Could not disable two-factor authentication for user %1", $user_name));
+			return false;
+		}
+		CLIUtils::addMessage(_t('Two-factor authentication is off for user %1. They can now log in using solely their password.', $user_name), ['color' => 'bold_green']);
+		return true;
+	}
+	# -------------------------------------------------------
+	/**
+	 *
+	 */
+	public static function reset_mfaParamList() {
+		return [
+			"username|n=s" => _t("User name to disable two-factor authentication for."),
+			"user|u=s" => _t("User name to disable two-factor authentication for.")
+		];
+	}
+	# -------------------------------------------------------
+	/**
+	 *
+	 */
+	public static function reset_mfaUtilityClass() {
+		return _t('Access control');
+	}
+	# -------------------------------------------------------
+	/**
+	 *
+	 */
+	public static function reset_mfaShortHelp() {
+		return _t('Disable two-factor authentication for a user');
+	}
+	# -------------------------------------------------------
+	/**
+	 *
+	 */
+	public static function reset_mfaHelp() {
+		return _t('Disable two-factor authentication for a user, removing their authenticator app setup and recovery codes. The user can continue to log in with their password and set up two-factor authentication again if desired. This command is useful when a user has lost access to their authenticator app and recovery codes. Resetting their two-factor authentication will allow the user to log in using only their password and re-establish two-factor authentication with a new authenticator and recovery codes.');
 	}
 	# -------------------------------------------------------
 	/**
@@ -303,22 +363,29 @@ trait CLIUtilsAccessControl {
 		
 		$table = (string)$po_opts->getOption('table');
 		
-		$tables = caGetPrimaryTables();
+		$tables = caGetPrimaryTables(false, ['ca_object_representations']);
 		if($table && isset($tables[$table])) { $tables = [$table => $tables[$table]]; }
 		
+		$access_to_acl_map = caGetACLItemLevelMap();
+	
 		foreach($tables as $table) {
 			$qr = $table::findAsSearchResult('*');
 			print CLIProgressBar::start($qr->numHits(), _t('Applying inheritance using %1', $qr->tableName()));
 	
+			$table_name = caUcFirstUTF8Safe(Datamodel::getTableProperty($table, 'NAME_PLURAL'));
 			while($qr->nextHit()) {
 				if(!($t_instance = $qr->getInstance())) { continue; }
-				if(!$t_instance->supportsACL()) { break; }
+				if(!$t_instance->supportsACL(['useSettingsOnly' => true, 'force' => true])) { break; }
 				ca_acl::applyACLInheritanceToChildrenFromRow($t_instance);
 				
 				if($table === 'ca_collections') { 
 					ca_acl::applyACLInheritanceToRelatedFromRow($t_instance, 'ca_objects');
 				}
-				print CLIProgressBar::next(1, _t("Applying inheritance for %1", $t_instance->get('idno')));
+				$orig_access = $t_instance->get('access');
+				$mapped_acl = $access_to_acl_map[$orig_access] ?? null;
+				$t_instance->setACLWorldAccess($mapped_acl); // TODO: set default is access is not mapped
+				
+				print CLIProgressBar::next(1, _t("[%1] Applying inheritance for %2", $table_name, $t_instance->get('idno')));
 			}
 			print CLIProgressBar::finish();
 			
