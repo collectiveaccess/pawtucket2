@@ -46,19 +46,56 @@ class WLPlugBanHammerIPAddress Extends BaseBanHammerPlugin  {
 		self::init($request, $options);
 		$config = self::$config->get('plugins.IPAddress');
 		$banned_ip_addresses = caGetOption('banned_ip_addresses', $config, []);
-		
 		$log = self::getLogger();
 		
 		$request_ip = RequestHTTP::ip();
 		$request_ip_long = ip2long($request_ip);
 		
+		// Check IP list
 		foreach($banned_ip_addresses as $ip) {
 			$ip_s = ip2long(str_replace("*", "0", $ip));
 			$ip_e = ip2long(str_replace("*", "255", $ip));
 			if (($request_ip_long >= $ip_s) && ($request_ip_long <= $ip_e)) {
 				if($log) { $log->logInfo(_t('[BanHammer::IPAddress] Banned ip %1 because address is on ban list', $request_ip)); }
 				self::setDetails(['details' => _t('%1 is on ban list', $request_ip)]);
-				return 1.0;
+				return ($config['banned_ip_blocks_are_permanent'] ?? false) ? 2.0 : 1.0;
+			}
+		}
+		
+		if((bool)($config['blockbans'] ?? false)) {
+			// Is IP similar to other banned IPs?
+			$db = new Db();
+			$tmp = explode('.', $request_ip);
+			
+			$thresholds = $config['blockban_thresholds'] ?? ['C' => 10, 'B' => 500];
+			$networks = ['B', 'C'];
+			while(sizeof($tmp) > 2) {
+				array_pop($tmp);
+				$network = array_pop($networks);
+				$threshold = $thresholds[$network] ?? 500;
+				
+				// Check for block-ban
+				$qr = $db->query("SELECT count(*) c FROM ca_ip_bans WHERE ip_addr = ?", [join('.', $tmp)]);
+				if($qr->nextRow() && (($c = $qr->get('c')) > 0)) {
+					self::setDetails(['details' => _t('%1 banned via block ban', $request_ip)]);
+					return ($config['blockbans_are_permanent'] ?? false) ? 2.0 : 1.0;
+				}
+				$qr = $db->query("SELECT count(*) c FROM ca_ip_bans WHERE ip_addr LIKE ?", [join('.', $tmp).'.%']);
+				if(($qr->nextRow()) && ($c = $qr->get('c'))) {
+					if($c >= $threshold) {
+						// Write block-ban directly onto list
+						$b = new ca_ip_bans();
+						$b->set([
+							'reason' => 'IPAddress',
+							'created_on' => _t('now'),
+							'expires_on' => null,
+							'ip_addr' => join('.', $tmp),
+							'details' => json_encode(['details' => _t('Block ban because more than %1 addresses in this block are banned', $c)])
+						]);
+						$b->insert();
+						return ($config['blockbans_are_permanent'] ?? false) ? 2.0 : 1.0;
+					}
+				}
 			}
 		}
 		

@@ -54,20 +54,23 @@ class WLPlugBanHammerRequestFrequency Extends BaseBanHammerPlugin  {
 		$request_count = ExternalCache::fetch($ip, 'BanHammer_RequestCounts');
 		if(!is_array($request_count)) {
 			$request_count = ['s' => time(), 'c' => 1];
-		} elseif((time() - $request_count['s']) > 60) {
-			$request_count = ['s' => time(), 'c' => 1];
-		} else {
+		} elseif ((time() - $request_count['s']) <= 60){
 			$request_count['c']++;
 		}
+		
+		$rq = $request_count['c'];
+		$rs = $request_count['s'];
+		
+		if((time() - $request_count['s']) > 60) {
+		 	$request_count = ['s' => time(), 'c' => 1];
+ 		} 
 		ExternalCache::save($ip, $request_count, 'BanHammer_RequestCounts');
-	
-		if (($interval = (time() - $request_count['s'])) > 0) {
-			$freq = (float)$request_count['c']/(float)$interval;
-			
+		if (($interval = (time() - $rs)) > 0) {
+			$freq = (float)$rq/(float)$interval;
 			$log = self::getLogger();
 			
-			if($log) { $log->logInfo(_t('[BanHammer::RequestFrequency] Request freq %1 (%2) > threshold %3', $freq, $request_count['c'], $frequency_threshold)); }
-			self::setDetails(['details' => _t('Request freq %1 (%2) > threshold %3', $freq, $request_count['c'], $frequency_threshold)]);
+			if($log) { $log->logInfo(_t('[BanHammer::RequestFrequency] Request freq %1 (%2) > threshold %3', $freq, $rq, $frequency_threshold)); }
+			self::setDetails(['details' => _t('Request freq %1 (%2) > threshold %3', $freq, $rq, $frequency_threshold)]);
 			if ($freq > $frequency_threshold) { return $ban_probability; }
 		}
 		

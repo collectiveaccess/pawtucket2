@@ -37,12 +37,18 @@ class BanHammer {
 	 */
 	static $config = null;
 	
+	/**
+	 *
+	 */
+	static $lockdown = false;
+	
 	# ------------------------------------------------------
 	/**
 	 *
 	 */
 	static public function init() {
 		if(!self::$config) { self::$config = Configuration::load('ban_hammer.conf'); }
+		self::$lockdown = false;
 		return true;
 	}
 	# ------------------------------------------------------
@@ -136,8 +142,13 @@ class BanHammer {
 			$classname = "WLPlugBanHammer{$p}";
 			if(!$use_plugin && $classname::isPartial()) { continue; }	// skip partial ban plugins here - are invoked specifically 
 			if($use_plugin && ($use_plugin !== $p)) { continue; }
+			if(self::$lockdown) { 
+				$options['lockdown'] = true;
+			}
 			$prob = $classname::evaluate($request, $options);
-			
+			if($classname::lockdown()) { 
+				self::$lockdown = true;
+			}
 			if ($prob >= $threshold) { 
 				if ($classname::shouldBanIP()) {
 					ca_ip_bans::ban($request, ($prob > 1) ? null : $classname::banTTL(), $p, $classname::getDetails());	

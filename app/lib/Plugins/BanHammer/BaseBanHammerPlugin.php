@@ -40,7 +40,7 @@ class BaseBanHammerPlugin {
 	/**
 	 *
 	 */
-	static $details;
+	static $details = null;
 	
 	# ------------------------------------------------------
 	/**
@@ -108,6 +108,13 @@ class BaseBanHammerPlugin {
 	 */
 	static public function getDetails() {
 		return self::$details;
+	}
+	# ------------------------------------------------------
+	/**
+	 *
+	 */
+	static public function lockdown() {
+		return false;
 	}
 	# ------------------------------------------------------
 }
