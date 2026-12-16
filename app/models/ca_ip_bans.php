@@ -187,7 +187,7 @@ class ca_ip_bans extends BaseModel {
 		$ban = new ca_ip_bans();
 		$ban->set('ip_addr', $ip);
 		$ban->set('reason', $reason);
-		$ban->set('details', json_encode($details));
+		$ban->set('details', is_null($details) ? null : json_encode($details));
 		$ban->set('expires_on', $ttl ? date('c', time() + $ttl) : null);
 		return $ban->insert();
 	}
