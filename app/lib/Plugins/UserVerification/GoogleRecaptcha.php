@@ -56,6 +56,7 @@ class WLPlugUserVerificationGoogleRecaptcha Extends BaseUserVerificationPlugin  
 	 */
 	static public function getVerificationHTML($request, $options=null) : ?string {
 		$o_view = new View($request, $request->getViewsDirectoryPath());
+		$o_view->setVar('errors', caGetOption('errors', $options, null));
 		return $o_view->render("Ban/UserVerification/GoogleRecaptcha_html.php");
 	}
 	# ------------------------------------------------------

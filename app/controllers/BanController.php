@@ -49,17 +49,13 @@ class BanController extends BasePawtucketController {
 	 */
 	public function confirm() {
 		try {
-			caVerifyCaptcha($this->request->getParameter("g-recaptcha-response", pString));
-
-			if(ca_ip_bans::isBanned($this->request) !== 'TEMP') { 
-				throw new CaptchaException(_t('Confirmation failed'));
-			}
-			ca_ip_whitelist::whitelist($this->request, 24*60*60, 'Captcha');	// white list for 24 hours
+			BanHammer::verifyUser($this->request);
+			
 			if(!($url = Session::getVar('pawtucket2_page_at_ban')) && !($url = Session::getVar('pawtucket2_last_page'))) {
 				$url = caNavUrl($this->request, '', 'Front', 'Index');
 			}
 			$this->response->setRedirect($url);
-		} catch(CaptchaException $e) {
+		} catch(UserVerificationException $e) {
 			$this->view->setVar('errors', [$e->getMessage()]);
 			$this->render("Ban/verify_html.php", false);
 		}

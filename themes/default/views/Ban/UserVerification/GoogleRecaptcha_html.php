@@ -1,7 +1,11 @@
+<?php
+$errors = $this->getVar('errors');
+$has_errors = (is_array($errors) && sizeof($errors));
+?>
 <script type='text/javascript'>
 	var gCaptchaRender = function(){
 		grecaptcha.render('regCaptcha', {
-			'sitekey': '".__CA_GOOGLE_RECAPTCHA_KEY__."',
+			'sitekey': '<?= __CA_GOOGLE_RECAPTCHA_KEY__; ?>',
 			'callback': function() {
 				jQuery('#regCaptchaSubmit').show()
 			}
@@ -31,7 +35,7 @@
 </div>
 <div class='row'>
 	<div class='col-sm-12 col-md-offset-1 col-md-10'>
-		<div class='form-group'>
+		<div class='form-group <?= $has_errors ? ' has-error' : ''; ?>'>
 			<div id='regCaptcha' class='col-sm-8 col-sm-offset-4'></div>
 		</div>
 	</div>
