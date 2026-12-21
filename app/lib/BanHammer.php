@@ -30,7 +30,12 @@ class BanHammer {
 	/**
 	 *
 	 */
-	static $plugin_names = null;
+	static $bh_plugin_names = null;
+	
+	/**
+	 *
+	 */
+	static $uv_plugin_names = null;
 	
 	/**
 	 *
@@ -49,10 +54,10 @@ class BanHammer {
 	/**
 	 *
 	 */
-	static public function getPluginNames() {
-		if (is_array(self::$plugin_names)) { return self::$plugin_names; }
+	static public function getBanHammerPluginNames() {
+		if (is_array(self::$bh_plugin_names)) { return self::$bh_plugin_names; }
 	
-		self::$plugin_names = [];
+		self::$bh_plugin_names = [];
 		$dir = opendir($p =__CA_LIB_DIR__.'/Plugins/BanHammer');
 		if (!$dir) { throw new ApplicationException(_t('Cannot open BanHammer plugin directory %1', p)); }
 
@@ -62,14 +67,53 @@ class BanHammer {
 				$n = $m[1];
 				require_once("{$p}/{$plugin}");
 				$classname = "WLPlugBanHammer{$n}";
-				self::$plugin_names[$classname::$priority][] = $n;
+				self::$bh_plugin_names[$classname::$priority][] = $n;
 			}
 		}
 	
-		ksort(self::$plugin_names);
-		self::$plugin_names = array_reduce(self::$plugin_names, function($c,$v) { return array_merge($c, array_values($v)); }, []);
+		ksort(self::$bh_plugin_names);
+		self::$bh_plugin_names = array_reduce(self::$bh_plugin_names, function($c,$v) { return array_merge($c, array_values($v)); }, []);
 	
-		return self::$plugin_names;
+		return self::$bh_plugin_names;
+	}
+	# ------------------------------------------------------
+	/**
+	 *
+	 */
+	static public function getUserVerificationPluginNames() {
+		if (is_array(self::$uv_plugin_names)) { return self::$uv_plugin_names; }
+	
+		self::$uv_plugin_names = [];
+		$dir = opendir($p =__CA_LIB_DIR__.'/Plugins/UserVerification');
+		if (!$dir) { throw new ApplicationException(_t('Cannot open UserVerification plugin directory %1', $p)); }
+
+		while (($plugin = readdir($dir)) !== false) {
+			if ($plugin == "BaseUserVerificationPlugin.php") { continue; }
+			if (preg_match("/^([A-Za-z_]+[A-Za-z0-9_]*).php$/", $plugin, $m)) {
+				$n = $m[1];
+				require_once("{$p}/{$plugin}");
+				$classname = "WLPlugUserVerification{$n}";
+				self::$uv_plugin_names[$classname::$priority][] = $n;
+			}
+		}
+	
+		ksort(self::$uv_plugin_names);
+		self::$uv_plugin_names = array_reduce(self::$uv_plugin_names, function($c,$v) { return array_merge($c, array_values($v)); }, []);
+	
+		return self::$uv_plugin_names;
+	}
+	# ------------------------------------------------------
+	/**
+	 *
+	 */
+	static public function getUserVerificationPluginClass(string $plugin) : ?string {
+		$uv_plugins = self::getUserVerificationPluginNames();
+		if(!is_array($uv_plugins)) { return null; }
+		
+		if(in_array($plugin, $uv_plugins, true)) { 
+			return "WLPlugUserVerification{$plugin}";
+		}
+		return null;
 	}
 	# ------------------------------------------------------
 	/**
@@ -120,7 +164,7 @@ class BanHammer {
 		if (($module === '') && (strtolower($controller) === 'media')) { return true; }
 		if ($request->isAjax()) { return true; }
 		
-		$plugin_names = self::getPluginNames();
+		$bh_plugin_names = self::getBanHammerPluginNames();
 		
 		$mode = strtolower(self::$config->get('evaluation_mode'));
 		if (!in_array($mode, ['absolute', 'average'])) { $mode = 'absolute'; }
@@ -132,7 +176,7 @@ class BanHammer {
 		$max_ttl = null;
 		$should_ban_ip = false;
 		$non_zero_plugins = [];
-		foreach($plugin_names as $p) {
+		foreach($bh_plugin_names as $p) {
 			$classname = "WLPlugBanHammer{$p}";
 			if(!$use_plugin && $classname::isPartial()) { continue; }	// skip partial ban plugins here - are invoked specifically 
 			if($use_plugin && ($use_plugin !== $p)) { continue; }
@@ -164,4 +208,36 @@ class BanHammer {
 		return true;
 	}
 	# ------------------------------------------------------
+	/**
+	 *
+	 */
+	static public function verificationService() : ?string { 
+		return self::$config->get('verification_service');
+	}
+	# ------------------------------------------------------
+	/**
+	 *
+	 */
+	static public function canVerify($request, $options=null) : bool {
+		$service = self::$config->get('verification_service');
+		
+		if($uv = self::getUserVerificationPluginClass($service)) {
+			return $uv::canVerify($request, $options);
+		}
+		return false;
+	}
+	# ------------------------------------------------------
+	/**
+	 *
+	 */
+	static public function getVerificationHTML($request, $options=null) : ?string { 
+		$service = self::$config->get('verification_service');
+		
+		if($uv = self::getUserVerificationPluginClass($service)) {
+			return $uv::getVerificationHTML($request, $options);
+		}
+		return null;
+	}
+	# ------------------------------------------------------
+	
 }
