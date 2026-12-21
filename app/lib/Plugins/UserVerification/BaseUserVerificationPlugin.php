@@ -56,8 +56,15 @@ class BaseUserVerificationPlugin {
 	/**
 	 *
 	 */
-	static public function getVerificationHTML($request, $options=null) {
+	static public function getVerificationHTML($request, $options=null) : ?string {
 		return null;
+	}
+	# ------------------------------------------------------
+	/**
+	 *
+	 */
+	static public function verify($request, $options=null) : bool {
+		return false;
 	}
 	# ------------------------------------------------------
 }
