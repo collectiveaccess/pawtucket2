@@ -212,14 +212,16 @@ class BanHammer {
 	 *
 	 */
 	static public function verificationService() : ?string { 
-		return self::$config->get('verification_service');
+		self::init();
+		return self::$config->get('verification_service') ?? 'GoogleRecaptcha';
 	}
 	# ------------------------------------------------------
 	/**
 	 *
 	 */
 	static public function canVerify($request, $options=null) : bool {
-		$service = self::$config->get('verification_service');
+		self::init();
+		if(!($service = self::verificationService())) { return false; }
 		
 		if($uv = self::getUserVerificationPluginClass($service)) {
 			return $uv::canVerify($request, $options);
@@ -231,7 +233,8 @@ class BanHammer {
 	 *
 	 */
 	static public function getVerificationHTML($request, $options=null) : ?string { 
-		$service = self::$config->get('verification_service');
+		self::init();
+		if(!($service = self::verificationService())) { return null; }
 		
 		if($uv = self::getUserVerificationPluginClass($service)) {
 			return $uv::getVerificationHTML($request, $options);
@@ -239,5 +242,23 @@ class BanHammer {
 		return null;
 	}
 	# ------------------------------------------------------
-	
+	/**
+	 *
+	 */
+	static public function verifyUser($request, $options=null) : bool { 
+		if(ca_ip_bans::isBanned($request) !== 'TEMP') { 
+			throw new UserVerificationException(_t('Confirmation failed'));
+		}
+		self::init();
+		if(!($service = self::verificationService())) { return false; }
+		
+		if($uv = self::getUserVerificationPluginClass($service)) {
+			 if($uv::verify($request, $options)) {
+			 	ca_ip_whitelist::whitelist($request, 24*60*60, $service);	// white list for 24 hours
+			 	return true;
+			 }
+		}
+		return false;
+	}
+	# ------------------------------------------------------	
 }

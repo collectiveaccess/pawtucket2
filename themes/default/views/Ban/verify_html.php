@@ -38,7 +38,7 @@ if(is_array($errors)) {
 <?= caFormTag($this->request, 'confirm', 'banCaptcha', 'Ban', 'post', 'multipart/form-data', '_top', ['disableUnsavedChangesWarning' => true]); ?>
 <?php
 	if(BanHammer::canVerify($this->request) && ($ban !== 'PERM')) {
-		print BanHammer::getVerificationHTML($this->request);
+		print BanHammer::getVerificationHTML($this->request, ['errors' => $errors]);
 	} else {
 ?>
 	<div class="row">
