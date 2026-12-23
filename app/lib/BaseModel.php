@@ -4716,6 +4716,11 @@ if ((!isset($pa_options['dontSetHierarchicalIndexing']) || !$pa_options['dontSet
 							$vb_renamed_tmpfile = true;
 						}
 					}
+					
+					if(caUsesExcludedFileExtension($this->_SET_FILES[$ps_field]['tmp_name'] ?? null, $this->_SET_FILES[$ps_field]['original_filename'] ?? null)) { 
+						$this->postError(1605, _t("File type is not allowed"),"BaseModel->_processMedia()", $this->tableName().'.'.$ps_field);
+						return false;	
+					}
 				
 					$input_mimetype = $m->divineFileFormat($this->_SET_FILES[$ps_field]['tmp_name']);
 					if (!($input_type = $o_media_proc_settings->canAccept($input_mimetype))) {
@@ -6026,6 +6031,10 @@ if ((!isset($pa_options['dontSetHierarchicalIndexing']) || !$pa_options['dontSet
 				if(!is_array($properties = $ff->getProperties())) { $properties = array(); }
 				
 				if (($properties['dangerous'] ?? 0) > 0) { $vn_dangerous = 1; }
+				if(caUsesExcludedFileExtension($ffname, $this->_SET_FILES[$field]['original_filename'] ?? null)) { 
+					$this->postError(1605, _t("File type is not allowed"),"BaseModel->_processFiles()", $this->tableName().'.'.$field);
+					return false;	
+				}
 
 				if (($dirhash = $this->_getDirectoryHash($vi["absolutePath"] ?? null, $this->getPrimaryKey())) === false) {
 					$this->postError(1600, _t("Could not create subdirectory for uploaded file in %1. Please ask your administrator to check the permissions of your media directory.", $vi["absolutePath"]),"BaseModel->_processFiles()", $this->tableName().'.'.$field);
@@ -6946,11 +6955,18 @@ if ((!isset($pa_options['dontSetHierarchicalIndexing']) || !$pa_options['dontSet
 		} else {
 			$subject_tablename = $this->tableName();
 		}
+		
+		if(is_array($map = $this->getAppConfig()->getAssoc('change_logging_map'))) {
+			if(is_array($map[$subject_tablename] ?? null)) {
+				$subject_config = array_merge($subject_config, $map[$subject_tablename]);
+			}
+		}
+		
 		if (is_array($subject_config)) {
-				if(is_array($subject_config['FOREIGN_KEYS']) && $subject_tablename) {
+				if(is_array($subject_config['FOREIGN_KEYS']) && $subject_tablename && Datamodel::tableExists($subject_tablename)) {
 					foreach($subject_config['FOREIGN_KEYS'] as $field) {
 						$relationships = Datamodel::getManyToOneRelations($this->tableName(), $field);
-						if ($relationships['one_table']) {
+						if ($relationships['one_table'] ?? null) {
 							$table_num = Datamodel::getTableNum($relationships['one_table']);
 							if (!isset($subjects[$table_num]) || !is_array($subjects[$table_num])) { $subjects[$table_num] = []; }
 							
@@ -6981,9 +6997,10 @@ if ((!isset($pa_options['dontSetHierarchicalIndexing']) || !$pa_options['dontSet
 					}
 					
 					foreach($subject_config['RELATED_TABLES'] as $dest_table => $path_to_dest) {
-
 						if(!($t_dest = Datamodel::getInstance($dest_table))) { continue; }
-
+						foreach($path_to_dest as $pd) {
+							if(!Datamodel::tableExists($pd)) { continue(2); }
+						}
 						$dest_table_num = $t_dest->tableNum();
 						$dest_primary_key = $t_dest->primaryKey();
 
