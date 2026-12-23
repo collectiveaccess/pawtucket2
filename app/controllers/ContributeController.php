@@ -7,7 +7,7 @@
  * ----------------------------------------------------------------------
  *
  * Software by Whirl-i-Gig (http://www.whirl-i-gig.com)
- * Copyright 2014-2025 Whirl-i-Gig
+ * Copyright 2014-2026 Whirl-i-Gig
  *
  * For more information visit http://www.CollectiveAccess.org
  *
@@ -302,6 +302,9 @@ jQuery(document).ready(function() {
 		// Get list of form elements to process
 		$va_fields = explode(';', $this->request->getParameter('_formElements', pString));
 		$va_field_tags = explode(';', $this->request->getParameter('_formElementTags', pString));
+		
+		// Get list of form elements to process; only elements present in the form template are accepted
+		$va_fields = array_intersect(explode(';', $this->request->getParameter('_formElements', pString)), $this->_getAllowedFormElements($va_form_info));
 		
 		// Clean up field names, which PHP has mangled by replacing periods with underscores
 		if (is_array($va_fields) && (sizeof($va_fields) > 0)) {
@@ -859,6 +862,42 @@ jQuery(document).ready(function() {
 		}
 		
 		return $va_form_info;
+	}
+	# -------------------------------------------------------
+	/**
+	 * Return list of form elements that may be submitted for a form, taken from the tags in the form's template. 
+	 * The primary key and internal fields of the submitted record are never returned, even when present in the template.
+	 *
+	 * @param array $form_info Form configuration, taken from contribute.conf
+	 * 
+	 * @return array List of form element names, in the format used in the _formElements form parameter
+	 */
+	private function _getAllowedFormElements(array $form_info) : array {
+		$table = $this->subject->tableName();
+		$internal_fields = [
+			$this->subject->primaryKey(), 'deleted', 'access', 'status', 'source_id', 
+			'is_deaccessioned', 'locale_id', 'circulation_status_id', 'rank', 'view_count',
+			'submission_user_id', 'submission_group_id', 'submission_status_id', 'submission_via_form',
+			$this->subject->getProperty('HIERARCHY_ID_FLD'), $this->subject->getProperty('HIERARCHY_LEFT_INDEX_FLD'), $this->subject->getProperty('HIERARCHY_RIGHT_INDEX_FLD')
+		];
+		
+		$elements = [];
+		foreach(($this->view->getTagList($form_info['form_view']) ?? []) as $tag) {
+			if(strpos($tag, "^") !== false) { continue; }	// display template
+			$element = caParseTagOptions($tag)['tag'];
+			if(preg_match("!:(label|error)$!", $element)) { continue; }
+			
+			$tmp = explode('.', $element);
+			if((sizeof($tmp) < 2) || (($tmp[0] === $table) && in_array($tmp[1], $internal_fields, true))) { continue; }
+			
+			$elements[] = $element;
+			if(($t_element = ca_metadata_elements::getInstance($tmp[1])) && ($t_element->get('datatype') == 0) && is_array($sub_elements = $t_element->getElementsInSet())) {
+				foreach($sub_elements as $sub_element) {	// container sub-elements are submitted individually
+					if($sub_element['datatype'] > 0) { $elements[] = "{$tmp[0]}.{$tmp[1]}.{$sub_element['element_code']}"; }
+				}
+			}
+		}
+		return array_unique($elements);
 	}
 	# -------------------------------------------------------
 	/**
