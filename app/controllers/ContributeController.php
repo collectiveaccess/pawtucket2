@@ -303,6 +303,10 @@ class ContributeController extends BasePawtucketController {
 		$vn_num_errors = 0;
 		
 		if (!($form_info = $this->_checkForm($function))) { return; }
+		if (!caValidateCSRFToken($this->request, null, ['notifications' => $this->notification])) {
+			call_user_func_array(array($this, $function), []);
+			return;
+		}
 		$related_form_item_config = caGetOption('related', $form_info, array());
 		
 		if(!($locale = caGetOption('alwaysUseLocale', $form_info, $g_ui_locale))) { $locale = __CA_DEFAULT_LOCALE__; }
@@ -325,6 +329,8 @@ class ContributeController extends BasePawtucketController {
 		// Get list of form elements to process
 		$fields = explode(';', $this->request->getParameter('_formElements', pString));
 		$field_tags = explode(';', $this->request->getParameter('_formElementTags', pString));
+		
+		$fields = array_intersect(explode(';', $this->request->getParameter('_formElements', pString)), $this->_getAllowedFormElements($form_info));
 		
 		// Clean up field names, which PHP has mangled by replacing periods with underscores
 		if (is_array($fields) && (sizeof($fields) > 0)) {
@@ -910,7 +916,7 @@ class ContributeController extends BasePawtucketController {
 		
 		if ($id = $this->request->getParameter('id', pInteger)) {	// Try to load an existing submission
 			// Bail if id is not submitted by current user or has already been reviewed and approved.
-			if (!($this->subject = $table::find([$this->subject->primaryKey() => $id, 'submission_user_id' => $this->request->getUserID(), 'submission_status_id' => ['NOT IN', $this->completed_status_list]], ['returnAs' => 'firstModelInstance']))) {
+			if (!$this->request->isLoggedIn() || !($this->subject = $table::find([$this->subject->primaryKey() => $id, 'submission_user_id' => $this->request->getUserID(), 'submission_status_id' => ['NOT IN', $this->completed_status_list]], ['returnAs' => 'firstModelInstance']))) {
 				throw new ApplicationException("Invalid contribute item id");
 			}
 		}
@@ -923,6 +929,42 @@ class ContributeController extends BasePawtucketController {
 		}
 		
 		return $form_info;
+	}
+	# -------------------------------------------------------
+	/**
+	 * Return list of form elements that may be submitted for a form, taken from the tags in the form's template. 
+	 * The primary key and internal fields of the submitted record are never returned, even when present in the template.
+	 *
+	 * @param array $form_info Form configuration, taken from contribute.conf
+	 * 
+	 * @return array List of form element names, in the format used in the _formElements form parameter
+	 */
+	private function _getAllowedFormElements(array $form_info) : array {
+		$table = $this->subject->tableName();
+		$internal_fields = [
+			$this->subject->primaryKey(), 'deleted', 'access', 'status', 'source_id', 
+			'is_deaccessioned', 'locale_id', 'circulation_status_id', 'rank', 'view_count',
+			'submission_user_id', 'submission_group_id', 'submission_status_id', 'submission_via_form',
+			$this->subject->getProperty('HIERARCHY_ID_FLD'), $this->subject->getProperty('HIERARCHY_LEFT_INDEX_FLD'), $this->subject->getProperty('HIERARCHY_RIGHT_INDEX_FLD')
+		];
+		
+		$elements = [];
+		foreach(($this->view->getTagList($form_info['form_view']) ?? []) as $tag) {
+			if(strpos($tag, "^") !== false) { continue; }	// display template
+			$element = caParseTagOptions($tag)['tag'];
+			if(preg_match("!:(label|error)$!", $element)) { continue; }
+			
+			$tmp = explode('.', $element);
+			if((sizeof($tmp) < 2) || (($tmp[0] === $table) && in_array($tmp[1], $internal_fields, true))) { continue; }
+			
+			$elements[] = $element;
+			if(($t_element = ca_metadata_elements::getInstance($tmp[1])) && ($t_element->get('datatype') == 0) && is_array($sub_elements = $t_element->getElementsInSet())) {
+				foreach($sub_elements as $sub_element) {	// container sub-elements are submitted individually
+					if($sub_element['datatype'] > 0) { $elements[] = "{$tmp[0]}.{$tmp[1]}.{$sub_element['element_code']}"; }
+				}
+			}
+		}
+		return array_unique($elements);
 	}
 	# -------------------------------------------------------
 	/**
