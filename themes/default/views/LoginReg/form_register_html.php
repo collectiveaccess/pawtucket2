@@ -25,18 +25,17 @@
  *
  * ----------------------------------------------------------------------
  */
- 
-	$va_errors = $this->getVar("errors");
-	$t_user = $this->getVar("t_user");
-	$co_security = $this->request->config->get('registration_security');
-	if($co_security == 'captcha'){
-		if((!defined("__CA_GOOGLE_RECAPTCHA_SECRET_KEY__") || !__CA_GOOGLE_RECAPTCHA_SECRET_KEY__) || (!defined("__CA_GOOGLE_RECAPTCHA_KEY__") || !__CA_GOOGLE_RECAPTCHA_KEY__)){
-			//Then the captcha will not work and should not be implemenented. Alert the user in the console
-			print "<script>console.log('reCaptcha disabled, please provide a valid site_key and secret_key to enable it.');</script>";
-			$co_security = 'equation_sum';
-		}
+$va_errors = $this->getVar("errors");
+$t_user = $this->getVar("t_user");
+$co_security = $this->request->config->get('registration_security');
+if($co_security == 'captcha'){
+	if((!defined("__CA_GOOGLE_RECAPTCHA_SECRET_KEY__") || !__CA_GOOGLE_RECAPTCHA_SECRET_KEY__) || (!defined("__CA_GOOGLE_RECAPTCHA_KEY__") || !__CA_GOOGLE_RECAPTCHA_KEY__)){
+		//Then the captcha will not work and should not be implemenented. Alert the user in the console
+		print "<script>console.log('reCaptcha disabled, please provide a valid site_key and secret_key to enable it.');</script>";
+		$co_security = 'equation_sum';
 	}
-	if($this->request->isAjax()){
+}
+if($this->request->isAjax()){
 ?>
 <div id="caFormOverlay">
 <?php
@@ -157,5 +156,4 @@
 	});
 </script>
 <?php
-	}
-?>
+}
