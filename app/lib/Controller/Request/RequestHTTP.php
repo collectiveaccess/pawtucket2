@@ -1262,6 +1262,9 @@ class RequestHTTP extends Request {
 	 * @return string|null
 	 */
 	static public function ip() {
+		$config = Configuration::load();
+		$headers = $config->getList('request_ip_headers');
+		
 		$remote_ip = $_SERVER['REMOTE_ADDR'] ?? '127.0.0.1';
 		if(!filter_var($remote_ip, FILTER_VALIDATE_IP)) { return null; }
 		
@@ -1272,8 +1275,6 @@ class RequestHTTP extends Request {
 			return $remote_ip;
 		}
 
-		$config = Configuration::load();
-		$headers = $config->getList('request_ip_headers');
 		$trusted_proxies = $config->getList('request_ip_trusted_proxies');
 		if(!is_array($headers) || !sizeof($headers) || !is_array($trusted_proxies) || !sizeof($trusted_proxies)) { return $remote_ip; }
 		if(!self::ipIsInRanges($remote_ip, $trusted_proxies)) { return $remote_ip; }
