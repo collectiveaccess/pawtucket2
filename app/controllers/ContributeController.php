@@ -294,7 +294,7 @@ jQuery(document).ready(function() {
 		$t_subject->setTransaction($o_trans);
 		$vs_subject_table = $t_subject->tableName();
 	  
-		$t_subject->set('type_id', ($va_form_info['type'] ? $va_form_info['type'] : $this->request->getParameter("{$vs_subject_table}_type_id", pInteger)), ['allowSettingOfTypeID' => true]);	// set type so idno's reflect proper format
+		$t_subject->set('type_id', (($va_form_info['type'] ?? null) ? $va_form_info['type'] : $this->request->getParameter("{$vs_subject_table}_type_id", pInteger)), ['allowSettingOfTypeID' => true]);	// set type so idno's reflect proper format
 		
 		// Set window title        
 		MetaTagManager::setWindowTitle(caGetOption('formTitle', $va_form_info, $this->request->config->get("app_display_name").$this->request->config->get("page_title_delimiter")._t("Contribute")));
@@ -507,19 +507,12 @@ jQuery(document).ready(function() {
 		
 		// Set type and idno (from config or tree) and insert
 		// 		Configured values are always used in preference
-		//print_R($va_content_tree); die("X");
-		foreach(array($vs_idno_fld_name => $vs_idno_fld_name, 'access' => 'access', 'status' => 'status') as $vs_fld => $vs_name) {
-			if ($vs_fld == $vs_idno_fld_name) {
-				$t_subject->setIdnoWithTemplate($va_form_info[$vs_idno_fld_name] ? $va_form_info[$vs_idno_fld_name] : $vs_idno, array('IDNumberingConfig' => $this->config));
-			} else {
-				$vs_varname = "vs_{$vs_name}";
-				$t_subject->set($vs_fld, $va_form_info[$vs_name] ? $va_form_info[$vs_name] : $$vs_varname);
-			}
-			$this->_checkErrors($t_subject, $va_response_data, $vn_num_errors); 
-		}
-		
+		$t_subject->setIdnoWithTemplate(isset($va_form_info[$vs_idno_fld_name]) ? $va_form_info[$vs_idno_fld_name] : $vs_idno, ['IDNumberingConfig' => $this->config]);
+		$t_subject->set('access', 0);
+		$t_subject->set('status', 0);
 		if (isset($va_form_info['access'])) { $t_subject->set('access', $va_form_info['access']); }
 		if (isset($va_form_info['status'])) { $t_subject->set('status', $va_form_info['status']); }
+		$this->_checkErrors($t_subject, $va_response_data, $vn_num_errors); 
 	
 		// Set submission origination
 		$submission_values = [];
