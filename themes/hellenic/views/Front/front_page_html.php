@@ -75,6 +75,9 @@
 				
 			</div><!--end col-sm-6-->
 		</div>
+<?php
+	if(false) {
+?>
 		<div class="row featured gray">				
 			<div class="col-sm-12 ">
 				<div class="col-sm-4 homeIcon">
@@ -92,6 +95,9 @@
 
 			</div><!--end col-sm-6-->
 		</div>
+<?php
+	}
+?>
 		<div class="row featured white">				
 			<div class="col-sm-12 ">
 				<div class="col-sm-4 homeIcon">

@@ -7,7 +7,7 @@
  * ----------------------------------------------------------------------
  *
  * Software by Whirl-i-Gig (http://www.whirl-i-gig.com)
- * Copyright 2013-2024 Whirl-i-Gig
+ * Copyright 2013-2026 Whirl-i-Gig
  *
  * For more information visit http://www.CollectiveAccess.org
  *
@@ -25,7 +25,6 @@
  *
  * ----------------------------------------------------------------------
  */
-
 require_once(__CA_LIB_DIR__."/ApplicationError.php");
 require_once(__CA_APP_DIR__.'/helpers/accessHelpers.php');
 require_once(__CA_MODELS_DIR__."/ca_users.php");
@@ -446,47 +445,31 @@ class LoginRegController extends BasePawtucketController {
 				$va_errors["email"] = _t("A user has already registered with this email address");
 			}
 		}
-
-		# get names of form fields
-		$va_fields = $t_user->getFormFields();
-
-		# loop through fields
-		foreach($va_fields as $vs_f => $va_attr) {
-			switch($vs_f){
-				case "user_name":
-					if (!$vb_user_exists_but_is_deleted && !sizeof($va_errors)) {
-						# set field value
-						$t_user->set("user_name",$ps_email);
-						if ($t_user->numErrors() > 0) {
-							$va_errors[$vs_f] = join("; ", $t_user->getErrors());
-						}
-					}
-					break;
-				# -------------
-				case "active":
-					if($this->request->config->get('dont_approve_logins_on_registration')){
-						$t_user->set("active",0);
-					}else{
-						$t_user->set("active",1);
-					}
-					break;
-				# -------------
-				case "userclass":
-					$t_user->set("userclass",1);		// 1=public-only
-					break;
-				# -------------
-				default:
-					if(!$va_errors[$vs_f]){
-						$t_user->set($vs_f,$_REQUEST[$vs_f]); # set field values
-						if ($t_user->numErrors() > 0) {
-							$va_errors[$vs_f] = join("; ", $t_user->getErrors());
-						}
-					}
-					break;
-				# -------------
+		if (!$vb_user_exists_but_is_deleted && !sizeof($va_errors)) {
+			$t_user->set("user_name", $ps_email);
+			if ($t_user->numErrors() > 0) {
+				$va_errors[$vs_f] = join("; ", $t_user->getErrors());
 			}
 		}
-		$t_user->set("registered_on","now");
+		if($this->request->config->get('dont_approve_logins_on_registration')){
+			$t_user->set("active", 0);
+		} else {
+			$t_user->set("active", 1);
+		}
+		$t_user->set("entity_id", null);
+		$t_user->set("userclass", 1);		// 1=public-only
+
+		# loop through fields
+		foreach(['fname', 'lname', 'email', 'password'] as $vs_f) {
+			if(!($va_errors[$vs_f] ?? null)) { 
+				$t_user->set($vs_f, $_REQUEST[$vs_f] ?? null); # set field values
+				if ($t_user->numErrors() > 0) {
+					$va_errors[$vs_f] = join("; ", $t_user->getErrors());
+				}
+			}
+		}
+		
+		$t_user->set("registered_on", _t('now'));
 
 		// Save user profile responses
 		if (is_array($va_profile_prefs) && sizeof($va_profile_prefs)) {
@@ -497,8 +480,6 @@ class LoginRegController extends BasePawtucketController {
 
 		if(sizeof($va_errors) == 0){
 			# --- there are no errors so make new user record
-			$t_user->setMode(ACCESS_WRITE);
-
 			if ($vb_user_exists_but_is_deleted) {
 				$t_user->update();
 			} else {

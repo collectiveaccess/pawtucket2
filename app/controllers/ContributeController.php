@@ -7,7 +7,7 @@
  * ----------------------------------------------------------------------
  *
  * Software by Whirl-i-Gig (http://www.whirl-i-gig.com)
- * Copyright 2014-2025 Whirl-i-Gig
+ * Copyright 2014-2026 Whirl-i-Gig
  *
  * For more information visit http://www.CollectiveAccess.org
  *
@@ -280,6 +280,10 @@ jQuery(document).ready(function() {
 		$vn_num_errors = 0;
 		
 		if (!($va_form_info = $this->_checkForm($ps_function))) { return; }
+		if (!caValidateCSRFToken($this->request, null, ['notifications' => $this->notification])) {
+			call_user_func_array(array($this, $ps_function), []);
+			return;
+		}
 		$va_related_form_item_config = caGetOption('related', $va_form_info, array());
 		
 		if(!($locale = caGetOption('alwaysUseLocale', $va_form_info, $g_ui_locale))) { $locale = __CA_DEFAULT_LOCALE__; }
@@ -294,7 +298,7 @@ jQuery(document).ready(function() {
 		$t_subject->setTransaction($o_trans);
 		$vs_subject_table = $t_subject->tableName();
 	  
-		$t_subject->set('type_id', ($va_form_info['type'] ? $va_form_info['type'] : $this->request->getParameter("{$vs_subject_table}_type_id", pInteger)), ['allowSettingOfTypeID' => true]);	// set type so idno's reflect proper format
+		$t_subject->set('type_id', (($va_form_info['type'] ?? null) ? $va_form_info['type'] : $this->request->getParameter("{$vs_subject_table}_type_id", pInteger)), ['allowSettingOfTypeID' => true]);	// set type so idno's reflect proper format
 		
 		// Set window title        
 		MetaTagManager::setWindowTitle(caGetOption('formTitle', $va_form_info, $this->request->config->get("app_display_name").$this->request->config->get("page_title_delimiter")._t("Contribute")));
@@ -302,6 +306,9 @@ jQuery(document).ready(function() {
 		// Get list of form elements to process
 		$va_fields = explode(';', $this->request->getParameter('_formElements', pString));
 		$va_field_tags = explode(';', $this->request->getParameter('_formElementTags', pString));
+		
+		// Get list of form elements to process; only elements present in the form template are accepted
+		$va_fields = array_intersect(explode(';', $this->request->getParameter('_formElements', pString)), $this->_getAllowedFormElements($va_form_info));
 		
 		// Clean up field names, which PHP has mangled by replacing periods with underscores
 		if (is_array($va_fields) && (sizeof($va_fields) > 0)) {
@@ -504,19 +511,12 @@ jQuery(document).ready(function() {
 		
 		// Set type and idno (from config or tree) and insert
 		// 		Configured values are always used in preference
-		//print_R($va_content_tree); die("X");
-		foreach(array($vs_idno_fld_name => $vs_idno_fld_name, 'access' => 'access', 'status' => 'status') as $vs_fld => $vs_name) {
-			if ($vs_fld == $vs_idno_fld_name) {
-				$t_subject->setIdnoWithTemplate($va_form_info[$vs_idno_fld_name] ? $va_form_info[$vs_idno_fld_name] : $vs_idno, array('IDNumberingConfig' => $this->config));
-			} else {
-				$vs_varname = "vs_{$vs_name}";
-				$t_subject->set($vs_fld, $va_form_info[$vs_name] ? $va_form_info[$vs_name] : $$vs_varname);
-			}
-			$this->_checkErrors($t_subject, $va_response_data, $vn_num_errors); 
-		}
-		
+		$t_subject->setIdnoWithTemplate(isset($va_form_info[$vs_idno_fld_name]) ? $va_form_info[$vs_idno_fld_name] : $vs_idno, ['IDNumberingConfig' => $this->config]);
+		$t_subject->set('access', 0);
+		$t_subject->set('status', 0);
 		if (isset($va_form_info['access'])) { $t_subject->set('access', $va_form_info['access']); }
 		if (isset($va_form_info['status'])) { $t_subject->set('status', $va_form_info['status']); }
+		$this->_checkErrors($t_subject, $va_response_data, $vn_num_errors); 
 	
 		// Set submission origination
 		$submission_values = [];
@@ -845,8 +845,8 @@ jQuery(document).ready(function() {
 		}
 		
 		if ($id = $this->request->getParameter('id', pInteger)) {	// Try to load an existing submission
-			// Bail if id is not submitted by current user or has already been reviewed and approved.
-			if (!($this->subject = $table::find([$this->subject->primaryKey() => $id, 'submission_user_id' => $this->request->getUserID(), 'submission_status_id' => ['NOT IN', $this->completed_status_list]], ['returnAs' => 'firstModelInstance']))) {
+			// Bail if user is not logged in (guests all share an empty submission_user_id), or if id is not submitted by current user or has already been reviewed and approved.
+			if (!$this->request->isLoggedIn() || !($this->subject = $table::find([$this->subject->primaryKey() => $id, 'submission_user_id' => $this->request->getUserID(), 'submission_status_id' => ['NOT IN', $this->completed_status_list]], ['returnAs' => 'firstModelInstance']))) {
 				throw new ApplicationException("Invalid contribute item id");
 			}
 		}
@@ -859,6 +859,42 @@ jQuery(document).ready(function() {
 		}
 		
 		return $va_form_info;
+	}
+	# -------------------------------------------------------
+	/**
+	 * Return list of form elements that may be submitted for a form, taken from the tags in the form's template. 
+	 * The primary key and internal fields of the submitted record are never returned, even when present in the template.
+	 *
+	 * @param array $form_info Form configuration, taken from contribute.conf
+	 * 
+	 * @return array List of form element names, in the format used in the _formElements form parameter
+	 */
+	private function _getAllowedFormElements(array $form_info) : array {
+		$table = $this->subject->tableName();
+		$internal_fields = [
+			$this->subject->primaryKey(), 'deleted', 'access', 'status', 'source_id', 
+			'is_deaccessioned', 'locale_id', 'circulation_status_id', 'rank', 'view_count',
+			'submission_user_id', 'submission_group_id', 'submission_status_id', 'submission_via_form',
+			$this->subject->getProperty('HIERARCHY_ID_FLD'), $this->subject->getProperty('HIERARCHY_LEFT_INDEX_FLD'), $this->subject->getProperty('HIERARCHY_RIGHT_INDEX_FLD')
+		];
+		
+		$elements = [];
+		foreach(($this->view->getTagList($form_info['form_view']) ?? []) as $tag) {
+			if(strpos($tag, "^") !== false) { continue; }	// display template
+			$element = caParseTagOptions($tag)['tag'];
+			if(preg_match("!:(label|error)$!", $element)) { continue; }
+			
+			$tmp = explode('.', $element);
+			if((sizeof($tmp) < 2) || (($tmp[0] === $table) && in_array($tmp[1], $internal_fields, true))) { continue; }
+			
+			$elements[] = $element;
+			if(($t_element = ca_metadata_elements::getInstance($tmp[1])) && ($t_element->get('datatype') == 0) && is_array($sub_elements = $t_element->getElementsInSet())) {
+				foreach($sub_elements as $sub_element) {	// container sub-elements are submitted individually
+					if($sub_element['datatype'] > 0) { $elements[] = "{$tmp[0]}.{$tmp[1]}.{$sub_element['element_code']}"; }
+				}
+			}
+		}
+		return array_unique($elements);
 	}
 	# -------------------------------------------------------
 	/**
