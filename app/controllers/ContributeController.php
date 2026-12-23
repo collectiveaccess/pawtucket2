@@ -280,6 +280,10 @@ jQuery(document).ready(function() {
 		$vn_num_errors = 0;
 		
 		if (!($va_form_info = $this->_checkForm($ps_function))) { return; }
+		if (!caValidateCSRFToken($this->request, null, ['notifications' => $this->notification])) {
+			call_user_func_array(array($this, $ps_function), []);
+			return;
+		}
 		$va_related_form_item_config = caGetOption('related', $va_form_info, array());
 		
 		if(!($locale = caGetOption('alwaysUseLocale', $va_form_info, $g_ui_locale))) { $locale = __CA_DEFAULT_LOCALE__; }
@@ -841,8 +845,8 @@ jQuery(document).ready(function() {
 		}
 		
 		if ($id = $this->request->getParameter('id', pInteger)) {	// Try to load an existing submission
-			// Bail if id is not submitted by current user or has already been reviewed and approved.
-			if (!($this->subject = $table::find([$this->subject->primaryKey() => $id, 'submission_user_id' => $this->request->getUserID(), 'submission_status_id' => ['NOT IN', $this->completed_status_list]], ['returnAs' => 'firstModelInstance']))) {
+			// Bail if user is not logged in (guests all share an empty submission_user_id), or if id is not submitted by current user or has already been reviewed and approved.
+			if (!$this->request->isLoggedIn() || !($this->subject = $table::find([$this->subject->primaryKey() => $id, 'submission_user_id' => $this->request->getUserID(), 'submission_status_id' => ['NOT IN', $this->completed_status_list]], ['returnAs' => 'firstModelInstance']))) {
 				throw new ApplicationException("Invalid contribute item id");
 			}
 		}
