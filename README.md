@@ -1,4 +1,4 @@
-# README: Pawtucket2 version 2.0.12
+# README: Pawtucket2 version 2.0.13
 
 ### About CollectiveAccess
 
@@ -21,17 +21,13 @@ Pawtucket2 is meant to be customized. The download package includes a neutral de
 All CollectiveAccess components are freely available under the open source GNU Public License version 3.
 
 
-### About Pawtucket2 2.0.12
+### About Pawtucket2 2.0.13
 
-This version of CollectiveAccess is compatible with PHP versions 8.2, 8.3, 8.4 and 8.5. It cannot be run with PHP versions prior to 8.2. 
+This version of CollectiveAccess is compatible with PHP versions 8.4, 8.5 and 8.6. It cannot be run with PHP versions prior to 8.4. 
 
-Version 2.0.12 provides many bug fixes and improvements:
+Version 2.0.13 is a bug-fix and security release.
 
-* Address potential unauthorized disclosure of media housed in Media-type metadata elements (See https://github.com/collectiveaccess/pawtucket2/security/advisories/GHSA-fjpc-8pvw-mpjq). Access control for metadata element attribute download endpoints is now uniformly enforced, and elements offering downloads must now be explicitly enumerated in the theme `detail.conf` configuration file. (Note that this is a breaking change. If your theme offers downloads and media metadata elements you will have to modify your `detail.conf` file. Most themes do not offers such downloads, however).
-* Expanded display template system now supports display of previous metadata values and value histories.
-* Annotations are now possible for HEIC and WebP format images, and for additional video types.
-* New `enableAnnotations` option in `detail.conf` provides means to disable annotation features when they are not needed. Annotations are now disabled by default. If your theme requires annotations you must modify your theme to reënable them.
-
+*Note:* If you are running behind a reverse proxy you must set the new `request_ip_trusted_proxies` setting, otherwise the reported IP (which will be for the reverse proxy, not the user) will be used.
 
 ### Installing development versions
 

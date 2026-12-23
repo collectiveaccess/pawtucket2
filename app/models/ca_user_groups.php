@@ -241,7 +241,6 @@ class ca_user_groups extends BaseModel {
 	 */
 	public function update($options=null) {
 		if (!$this->get('code')) { $this->set('code', caGenerateRandomPassword(6, ['uppercase' => true])); }
-		
 		return parent::update($options);
 	}
 	# ------------------------------------------------------
