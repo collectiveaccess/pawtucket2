@@ -59,10 +59,6 @@ class ContributeController extends BasePawtucketController {
 			return;
 		}
 		
-		if ($this->request->config->get('pawtucket_requires_login') && !($this->request->isLoggedIn())) {
-			$this->response->setRedirect(caNavUrl($this->request, "", "LoginReg", "LoginForm"));
-		}
-		
 		$this->completed_status_list = $this->config->get('completed_status');
 		
 		caSetPageCSSClasses(array("contribute"));
@@ -140,8 +136,8 @@ class ContributeController extends BasePawtucketController {
 			if(!is_array($response_data['errors']['_general_'])) { $response_data['errors']['_general_'] = []; }
 			foreach($response_data['errors'] as $field => $errors_for_field) {
 				if (!isset($tag_list[$field])) { 
-					foreach($errors_for_field as $i => $error_for_field) {
-						$errors_for_field[$i] = "<strong>".$t_subject->getDisplayLabel($field)."</strong>: {$error_for_field}";
+					foreach($errors_for_field as $vn_i => $error_for_field) {
+						$errors_for_field[$vn_i] = "<strong>".$t_subject->getDisplayLabel($field)."</strong>: {$error_for_field}";
 					}
 					$response_data['errors']['_general_'] = array_merge($response_data['errors']['_general_'], $errors_for_field);
 				}	
@@ -304,9 +300,13 @@ class ContributeController extends BasePawtucketController {
 		$function = $this->request->getParameter('_contributeFormName', pString);
 		
 		$response_data = array('errors' => array(), 'numErrors' => 0, 'status' => 'OK');
-		$num_errors = 0;
+		$vn_num_errors = 0;
 		
 		if (!($form_info = $this->_checkForm($function))) { return; }
+		if (!caValidateCSRFToken($this->request, null, ['notifications' => $this->notification])) {
+			call_user_func_array(array($this, $function), []);
+			return;
+		}
 		$related_form_item_config = caGetOption('related', $form_info, array());
 		
 		if(!($locale = caGetOption('alwaysUseLocale', $form_info, $g_ui_locale))) { $locale = __CA_DEFAULT_LOCALE__; }
@@ -329,6 +329,8 @@ class ContributeController extends BasePawtucketController {
 		// Get list of form elements to process
 		$fields = explode(';', $this->request->getParameter('_formElements', pString));
 		$field_tags = explode(';', $this->request->getParameter('_formElementTags', pString));
+		
+		$fields = array_intersect(explode(';', $this->request->getParameter('_formElements', pString)), $this->_getAllowedFormElements($form_info));
 		
 		// Clean up field names, which PHP has mangled by replacing periods with underscores
 		if (is_array($fields) && (sizeof($fields) > 0)) {
@@ -375,7 +377,7 @@ class ContributeController extends BasePawtucketController {
 		}
 
 		// Set content from form
-		$vm_type = $idno = $status = $access = null;
+		$vm_type = $idno = $vn_status = $vn_access = null;
 		$has_media = false;
 		
 		$text_delimiters = caGetOption('text_delimiters', $form_info, []);
@@ -415,26 +417,26 @@ class ContributeController extends BasePawtucketController {
 									}
 									break;
 								case 'status':
-									$status = (int)$vals[0];
+									$vn_status = (int)$vals[0];
 									break;
 								case 'access':
-									$access = (int)$vals[0];
+									$vn_access = (int)$vals[0];
 									break;
 							}
 							
 						} elseif ($fld_bits[1] == 'preferred_labels') {	// preferred labels
 							if (!isset($fld_bits[2])) { $fld_bits[2] = $t_subject->getLabelDisplayField(); }
 							
-							foreach($vals as $i => $val) {
-								if (!strlen($vals[$i])) { continue; }
-								$content_tree[$subject_table]['preferred_labels'][$i][$fld_bits[2]] = $vals[$i]; 
+							foreach($vals as $vn_i => $val) {
+								if (!strlen($vals[$vn_i])) { continue; }
+								$content_tree[$subject_table]['preferred_labels'][$vn_i][$fld_bits[2]] = $vals[$vn_i]; 
 							}
 						} elseif ($fld_bits[1] == 'nonpreferred_labels') {	// preferred labels
 							if (!isset($fld_bits[2])) { $fld_bits[2] = $t_subject->getLabelDisplayField(); }
 							
-							foreach($vals as $i => $val) {
-								 if (!strlen($vals[$i])) { continue; }
-								$content_tree[$subject_table]['nonpreferred_labels'][$i][$fld_bits[2]] = $vals[$i]; 
+							foreach($vals as $vn_i => $val) {
+								 if (!strlen($vals[$vn_i])) { continue; }
+								$content_tree[$subject_table]['nonpreferred_labels'][$vn_i][$fld_bits[2]] = $vals[$vn_i]; 
 							}
 						} elseif ($t_subject->hasElement($fld_bits[1])) {
 							if (!isset($fld_bits[2])) { $fld_bits[2] = $fld_bits[1]; }
@@ -442,14 +444,14 @@ class ContributeController extends BasePawtucketController {
 							if(in_array(ca_metadata_elements::getDataTypeForElementCode($fld_bits[2]), [__CA_ATTRIBUTE_VALUE_MEDIA__, __CA_ATTRIBUTE_VALUE_FILE__], true)) {
 								$files = [];
 								if(is_array($_FILES[$field_proc]['tmp_name'])) {
-									foreach($_FILES[$field_proc]['tmp_name'] as $index => $tmp_name) {
+									foreach($_FILES[$field_proc]['tmp_name'] as $vn_index => $tmp_name) {
 										if (!trim($tmp_name)) { continue; }
-										$files[$index] = array(
+										$files[$vn_index] = array(
 											'tmp_name' => $tmp_name,
-											'name' => $_FILES[$field_proc]['name'][$index],
-											'type' => $_FILES[$field_proc]['type'][$index],
-											'error' => $_FILES[$field_proc]['error'][$index],
-											'size' => $_FILES[$field_proc]['size'][$index],
+											'name' => $_FILES[$field_proc]['name'][$vn_index],
+											'type' => $_FILES[$field_proc]['type'][$vn_index],
+											'error' => $_FILES[$field_proc]['error'][$vn_index],
+											'size' => $_FILES[$field_proc]['size'][$vn_index],
 											'_uploaded_file' => true
 										);
 									}
@@ -462,9 +464,9 @@ class ContributeController extends BasePawtucketController {
 						
 							$vals = self::_applyTextDelimiters($vals, $fld_tag_opts, $text_delimiters);
 					
-							foreach($vals as $i => $val) {
+							foreach($vals as $vn_i => $val) {
 								if((!is_array($val) && (strlen($val) === 0)) || (is_array($val) && !($val['tmp_name'] ?? null))) { continue; }
-								$content_tree[$subject_table][$fld_bits[1]][$i][$fld_bits[2]] = $vals[$i]; 
+								$content_tree[$subject_table][$fld_bits[1]][$vn_i][$fld_bits[2]] = $vals[$vn_i]; 
 							}
 						}
 						break;
@@ -482,69 +484,69 @@ class ContributeController extends BasePawtucketController {
 								if($t_instance->getFieldInfo($fld_bits[1], 'FIELD_TYPE') == FT_MEDIA) {
 									$files = [];
 									if(is_array($_FILES[$field_proc]['tmp_name'])) {
-										foreach($_FILES[$field_proc]['tmp_name'] as $index => $tmp_name) {
+										foreach($_FILES[$field_proc]['tmp_name'] as $vn_index => $tmp_name) {
 											if (!trim($tmp_name)) { continue; }
-											$files[$index] = array(
+											$files[$vn_index] = array(
 												'tmp_name' => $tmp_name,
-												'name' => $_FILES[$field_proc]['name'][$index],
-												'type' => $_FILES[$field_proc]['type'][$index],
-												'error' => $_FILES[$field_proc]['error'][$index],
-												'size' => $_FILES[$field_proc]['size'][$index],
+												'name' => $_FILES[$field_proc]['name'][$vn_index],
+												'type' => $_FILES[$field_proc]['type'][$vn_index],
+												'error' => $_FILES[$field_proc]['error'][$vn_index],
+												'size' => $_FILES[$field_proc]['size'][$vn_index],
 												'_uploaded_file' => true
 											);
 										}
-										foreach($files as $index => $file) {
-											$content_tree[$table][$index][$fld_bits[1]] = $file;
+										foreach($files as $vn_index => $file) {
+											$content_tree[$table][$vn_index][$fld_bits[1]] = $file;
 										}
 									}
 								} else {
-									foreach($vals as $index => $vm_val) {
+									foreach($vals as $vn_index => $vm_val) {
 									if (!strlen($vm_val)) { continue; }
-										$content_tree[$table][$index][$fld_bits[1]] = $vm_val;
+										$content_tree[$table][$vn_index][$fld_bits[1]] = $vm_val;
 									}
 								}
 							} elseif ($fld_bits[1] == 'preferred_labels') {	// preferred labels
 								if (!isset($fld_bits[2])) { $fld_bits[2] = $t_instance->getLabelDisplayField(); }
 							
-								foreach($vals as $i => $val) {
-									if (!strlen($vals[$i])) { continue; }
-									$content_tree[$table][$i]['preferred_labels'][$fld_bits[2]] = $vals[$i]; 
+								foreach($vals as $vn_i => $val) {
+									if (!strlen($vals[$vn_i])) { continue; }
+									$content_tree[$table][$vn_i]['preferred_labels'][$fld_bits[2]] = $vals[$vn_i]; 
 								}
 							} elseif ($fld_bits[1] == 'nonpreferred_labels') {	// nonpreferred labels
-								if (!strlen($vals[$i])) { break; }
+								if (!strlen($vals[$vn_i])) { break; }
 								if (!isset($fld_bits[2])) { $fld_bits[2] = $t_instance->getLabelDisplayField(); }
 							
-								foreach($vals as $i => $val) {
-									if (!strlen($vals[$i])) { continue; }
-									$content_tree[$table][$i]['nonpreferred_labels'][$fld_bits[2]] = $vals[$i]; 
+								foreach($vals as $vn_i => $val) {
+									if (!strlen($vals[$vn_i])) { continue; }
+									$content_tree[$table][$vn_i]['nonpreferred_labels'][$fld_bits[2]] = $vals[$vn_i]; 
 								}
 							} elseif ($t_instance->hasElement($fld_bits[1])) {
-								if (!strlen($vals[$i])) { break; }
+								if (!strlen($vals[$vn_i])) { break; }
 								if (!isset($fld_bits[2])) { $fld_bits[2] = $fld_bits[1]; }
 								
 								$vals = self::_applyTextDelimiters($vals, $fld_tag_opts, $text_delimiters);
-								foreach($vals as $i => $val) {
-									if (!strlen($vals[$i])) { continue; }
-									$content_tree[$table][$i][$fld_bits[1]][$fld_bits[2]] = $vals[$i]; 
+								foreach($vals as $vn_i => $val) {
+									if (!strlen($vals[$vn_i])) { continue; }
+									$content_tree[$table][$vn_i][$fld_bits[1]][$fld_bits[2]] = $vals[$vn_i]; 
 								}
 							} else {
-								foreach($vals as $i => $val) {
-									if (!strlen($vals[$i])) { continue; }
-									$content_tree[$table][$i][$t_instance->primaryKey()] = $vals[$i];
+								foreach($vals as $vn_i => $val) {
+									if (!strlen($vals[$vn_i])) { continue; }
+									$content_tree[$table][$vn_i][$t_instance->primaryKey()] = $vals[$vn_i];
 								}
 							}
 						}
 						
 						if (is_array($rel_types = $this->request->getParameter($field_proc.'_relationship_type', pArray))) {
-							foreach($rel_types as $i => $rel_type) {
-								if (!strlen($vals[$i])) { continue; }
-								$content_tree[$table][$i]['_relationship_type'] = $rel_type; 
+							foreach($rel_types as $vn_i => $rel_type) {
+								if (!strlen($vals[$vn_i])) { continue; }
+								$content_tree[$table][$vn_i]['_relationship_type'] = $rel_type; 
 							}
 						}
 						if (is_array($types = $this->request->getParameter($field_proc.'_type', pArray))) {
-							foreach($types as $i => $type) {
-									if (!strlen($vals[$i])) { continue; }
-								$content_tree[$table][$i]['_type'] = $type; 
+							foreach($types as $vn_i => $type) {
+									if (!strlen($vals[$vn_i])) { continue; }
+								$content_tree[$table][$vn_i]['_type'] = $type; 
 							}
 						}
 						break;
@@ -561,7 +563,7 @@ class ContributeController extends BasePawtucketController {
 				$varname = "vs_{$name}";
 				$t_subject->set($fld, $form_info[$name] ? $form_info[$name] : $$varname);
 			}
-			$this->_checkErrors($t_subject, $response_data, $num_errors); 
+			$this->_checkErrors($t_subject, $response_data, $vn_num_errors); 
 		}
 		
 		if (isset($form_info['access'])) { $t_subject->set('access', $form_info['access']); }
@@ -586,7 +588,7 @@ class ContributeController extends BasePawtucketController {
 		} else {
 			$t_subject->insert();
 		}
-		$this->_checkErrors($t_subject, $response_data, $num_errors); 
+		$this->_checkErrors($t_subject, $response_data, $vn_num_errors); 
 
 		// Set other content
 		$cleared_rels = [];
@@ -606,7 +608,7 @@ class ContributeController extends BasePawtucketController {
 				$l = $r;
 				if($t = Datamodel::getInstance($tmp[0], true)) { $l = $t->getDisplayLabel($r); }
 				$response_data['errors'][$r][] = _t('%1 must be set', trim($l));
-				$num_errors++;
+				$vn_num_errors++;
 			}
 		}
 		
@@ -617,13 +619,13 @@ class ContributeController extends BasePawtucketController {
 						case 'preferred_labels':
 							foreach($data_for_bundle as $data) {
 								$t_subject->replaceLabel($data, $locale_id, null, true);
-								$this->_checkErrors($t_subject, $response_data, $num_errors); 
+								$this->_checkErrors($t_subject, $response_data, $vn_num_errors); 
 							}
 							break;
 						case 'nonpreferred_labels':
 							foreach($data_for_bundle as $data) {
 								$t_subject->replaceLabel($data, $locale_id, null, false);
-								$this->_checkErrors($t_subject, $response_data, $num_errors); 
+								$this->_checkErrors($t_subject, $response_data, $vn_num_errors); 
 							}
 							break;
 						default:
@@ -648,7 +650,7 @@ class ContributeController extends BasePawtucketController {
 								}
 							}
 							
-							$this->_checkErrors($t_subject, $response_data, $num_errors); 
+							$this->_checkErrors($t_subject, $response_data, $vn_num_errors); 
 							break;
 					}
 				}
@@ -664,15 +666,15 @@ class ContributeController extends BasePawtucketController {
 				switch($table) {
 					case 'ca_object_representations':
 						$is_primary = true;
-						foreach($content_by_table as $index => $representation) {
+						foreach($content_by_table as $vn_index => $representation) {
 							if (!$representation['media']['tmp_name'] || ($representation['media']['size'] == 0)) { continue; }
 							if (isset($form_info['representation_type'])) { $representation['type_id']  = $form_info['representation_type']; }
 							if (isset($form_info['representation_access'])) { $representation['access']  = $form_info['representation_access']; }
 							if (isset($form_info['representation_status'])) { $representation['status']  = $form_info['representation_status']; }
-							$rc = $t_subject->addRepresentation($representation['media']['tmp_name'], $representation['type_id'], $locale_id, $representation['status'], $representation['access'], $is_primary, $representation, array('original_filename' => $representation['media']['name']));
+							$vn_rc = $t_subject->addRepresentation($representation['media']['tmp_name'], $representation['type_id'], $locale_id, $representation['status'], $representation['access'], $is_primary, $representation, array('original_filename' => $representation['media']['name']));
 							
 							if ($t_subject->numErrors()) {
-								$this->_checkErrors($t_subject, $response_data, $num_errors); 
+								$this->_checkErrors($t_subject, $response_data, $vn_num_errors); 
 							} else {
 								$has_media = true;
 								$is_primary = false;
@@ -681,134 +683,134 @@ class ContributeController extends BasePawtucketController {
 						break;
 					case 'ca_objects':
 						$rel_config = caGetOption('ca_objects', $related_form_item_config, array());
-						foreach($content_by_table as $index => $rel) {
+						foreach($content_by_table as $vn_index => $rel) {
 							if (!($rel_type = trim($rel['_relationship_type']))) { break; }
 							
 							$rel = array_merge($rel, $submission_values);
 							if(isset($rel['object_id']) && ((int)$rel['object_id'] > 0) && ca_objects::find(['object_id' => $rel['object_id']])) {
 									$t_subject->addRelationship($table, (int)$rel['object_id'], $rel_type);
 							
-									if ($t_subject->numErrors()) { $this->_checkErrors($t_subject, $response_data, $num_errors);} 
+									if ($t_subject->numErrors()) { $this->_checkErrors($t_subject, $response_data, $vn_num_errors);} 
 							} else {
 								if(isset($rel['object_id']) && !is_numeric($rel['object_id']) && !$rel['preferred_labels']['name']) {
 									$rel['preferred_labels']['name'] = $rel['object_id'];
 								}
 								foreach(array('idno', 'access', 'status') as $f) { $rel[$f] = $rel_config[$f]; }
 								if (!$rel['preferred_labels']['name']) { continue; }
-								if ($rel_id = DataMigrationUtils::getObjectID($rel['preferred_labels']['name'], $rel['_type'], $locale_id, $rel, array('transaction' => $o_trans, 'matchOn' => array('label'), 'IDNumberingConfig' => $this->config))) {
+								if ($vn_rel_id = DataMigrationUtils::getObjectID($rel['preferred_labels']['name'], $rel['_type'], $locale_id, $rel, array('transaction' => $o_trans, 'matchOn' => array('label'), 'IDNumberingConfig' => $this->config))) {
 									if (!($rel_type = trim($rel['_relationship_type']))) { break; }
 							
-									$t_subject->addRelationship($table, $rel_id, $rel_type);
+									$t_subject->addRelationship($table, $vn_rel_id, $rel_type);
 							
-									if ($t_subject->numErrors()) { $this->_checkErrors($t_subject, $response_data, $num_errors);} 
+									if ($t_subject->numErrors()) { $this->_checkErrors($t_subject, $response_data, $vn_num_errors);} 
 								}
 							}
 						}
 						break;
 					case 'ca_entities':
 						$rel_config = caGetOption('ca_entities', $related_form_item_config, array());
-						foreach($content_by_table as $index => $rel) {
+						foreach($content_by_table as $vn_index => $rel) {
 							if (!($rel_type = trim($rel['_relationship_type']))) { break; }
 			
 							$rel = array_merge($rel, $submission_values);
 							if(isset($rel['entity_id']) && ((int)$rel['entity_id'] > 0) && ca_entities::find(['entity_id' => $rel['entity_id']])) {
 									$t_subject->addRelationship($table, (int)$rel['entity_id'], $rel_type);
 							
-									if ($t_subject->numErrors()) { $this->_checkErrors($t_subject, $response_data, $num_errors);} 
+									if ($t_subject->numErrors()) { $this->_checkErrors($t_subject, $response_data, $vn_num_errors);} 
 							} else {
 								if(isset($rel['entity_id']) && !is_numeric($rel['entity_id']) && !$rel['preferred_labels']['displayname']) {
 									$rel['preferred_labels']['displayname'] = $rel['entity_id'];
 								}
 								foreach(array('idno', 'access', 'status') as $f) { $rel[$f] = $rel_config[$f]; }
 								if (!$rel['preferred_labels']['displayname']) { continue; }
-								if ($rel_id = DataMigrationUtils::getEntityID(DataMigrationUtils::splitEntityName($rel['preferred_labels']['displayname']), $rel['_type'], $locale_id, $rel, array('transaction' => $o_trans, 'matchOn' => array('label'), 'IDNumberingConfig' => $this->config))) {
-									$t_subject->addRelationship($table, $rel_id, $rel_type);
+								if ($vn_rel_id = DataMigrationUtils::getEntityID(DataMigrationUtils::splitEntityName($rel['preferred_labels']['displayname']), $rel['_type'], $locale_id, $rel, array('transaction' => $o_trans, 'matchOn' => array('label'), 'IDNumberingConfig' => $this->config))) {
+									$t_subject->addRelationship($table, $vn_rel_id, $rel_type);
 							
-									if ($t_subject->numErrors()) { $this->_checkErrors($t_subject, $response_data, $num_errors);} 
+									if ($t_subject->numErrors()) { $this->_checkErrors($t_subject, $response_data, $vn_num_errors);} 
 								}
 							}
 						}
 						break;
 					case 'ca_places':
 						$rel_config = caGetOption('ca_places', $related_form_item_config, array());
-						foreach($content_by_table as $index => $rel) {
+						foreach($content_by_table as $vn_index => $rel) {
 							
 							$rel = array_merge($rel, $submission_values);
 							foreach(array('idno', 'access', 'status') as $f) { $rel[$f] = $rel_config[$f]; }
-							if ($rel_id = DataMigrationUtils::getPlaceID($rel['preferred_labels']['name'], caGetOption('parent_id', $rel_config, null), $rel['_type'], $locale_id, null, $rel, array('transaction' => $o_trans, 'matchOn' => array('label'), 'IDNumberingConfig' => $this->config))) {
+							if ($vn_rel_id = DataMigrationUtils::getPlaceID($rel['preferred_labels']['name'], caGetOption('parent_id', $rel_config, null), $rel['_type'], $locale_id, null, $rel, array('transaction' => $o_trans, 'matchOn' => array('label'), 'IDNumberingConfig' => $this->config))) {
 								if (!($rel_type = trim($rel['_relationship_type']))) { break; }
 							
-								$t_subject->addRelationship($table, $rel_id, $rel_type);
+								$t_subject->addRelationship($table, $vn_rel_id, $rel_type);
 							
-								if ($t_subject->numErrors()) { $this->_checkErrors($t_subject, $response_data, $num_errors);} 
+								if ($t_subject->numErrors()) { $this->_checkErrors($t_subject, $response_data, $vn_num_errors);} 
 							} else {
 								if(isset($rel['place_id']) && !is_numeric($rel['place_id']) && !$rel['preferred_labels']['name']) {
 									$rel['preferred_labels']['name'] = $rel['place_id'];
 								}
 								foreach(array('idno', 'access', 'status') as $f) { $rel[$f] = $rel_config[$f]; }
 								if (!$rel['preferred_labels']['name']) { continue; }
-								if ($rel_id = DataMigrationUtils::getPlaceID($rel['preferred_labels']['name'], $rel['_type'], $locale_id, $rel, array('transaction' => $o_trans, 'matchOn' => array('label'), 'IDNumberingConfig' => $this->config))) {
+								if ($vn_rel_id = DataMigrationUtils::getPlaceID($rel['preferred_labels']['name'], $rel['_type'], $locale_id, $rel, array('transaction' => $o_trans, 'matchOn' => array('label'), 'IDNumberingConfig' => $this->config))) {
 									if (!($rel_type = trim($rel['_relationship_type']))) { break; }
 							
-									$t_subject->addRelationship($table, $rel_id, $rel_type);
+									$t_subject->addRelationship($table, $vn_rel_id, $rel_type);
 							
-									if ($t_subject->numErrors()) { $this->_checkErrors($t_subject, $response_data, $num_errors);} 
+									if ($t_subject->numErrors()) { $this->_checkErrors($t_subject, $response_data, $vn_num_errors);} 
 								}
 							}
 						}
 						break;
 					case 'ca_occurrences':
 						$rel_config = caGetOption('ca_occurrences', $related_form_item_config, array());
-						foreach($content_by_table as $index => $rel) {
+						foreach($content_by_table as $vn_index => $rel) {
 							
 							$rel = array_merge($rel, $submission_values);
 							foreach(array('idno', 'access', 'status') as $f) { $rel[$f] = $rel_config[$f]; }
-							if ($rel_id = DataMigrationUtils::getOccurrenceID($rel['preferred_labels']['name'], caGetOption('parent_id', $rel_config, null), $rel['_type'], $locale_id, $rel, array('transaction' => $o_trans, 'matchOn' => array('label'), 'IDNumberingConfig' => $this->config))) {
+							if ($vn_rel_id = DataMigrationUtils::getOccurrenceID($rel['preferred_labels']['name'], caGetOption('parent_id', $rel_config, null), $rel['_type'], $locale_id, $rel, array('transaction' => $o_trans, 'matchOn' => array('label'), 'IDNumberingConfig' => $this->config))) {
 								if (!($rel_type = trim($rel['_relationship_type']))) { break; }
 							
-								$t_subject->addRelationship($table, $rel_id, $rel_type);
+								$t_subject->addRelationship($table, $vn_rel_id, $rel_type);
 							
-								if ($t_subject->numErrors()) { $this->_checkErrors($t_subject, $response_data, $num_errors);} 
+								if ($t_subject->numErrors()) { $this->_checkErrors($t_subject, $response_data, $vn_num_errors);} 
 							} else {
 								if(isset($rel['occurrence_id']) && !is_numeric($rel['occurrence_id']) && !$rel['preferred_labels']['name']) {
 									$rel['preferred_labels']['name'] = $rel['occurrence_id'];
 								}
 								foreach(array('idno', 'access', 'status') as $f) { $rel[$f] = $rel_config[$f]; }
 								if (!$rel['preferred_labels']['name']) { continue; }
-								if ($rel_id = DataMigrationUtils::getOccurrenceID($rel['preferred_labels']['name'], $rel['_type'], $locale_id, $rel, array('transaction' => $o_trans, 'matchOn' => array('label'), 'IDNumberingConfig' => $this->config))) {
+								if ($vn_rel_id = DataMigrationUtils::getOccurrenceID($rel['preferred_labels']['name'], $rel['_type'], $locale_id, $rel, array('transaction' => $o_trans, 'matchOn' => array('label'), 'IDNumberingConfig' => $this->config))) {
 									if (!($rel_type = trim($rel['_relationship_type']))) { break; }
 							
-									$t_subject->addRelationship($table, $rel_id, $rel_type);
+									$t_subject->addRelationship($table, $vn_rel_id, $rel_type);
 							
-									if ($t_subject->numErrors()) { $this->_checkErrors($t_subject, $response_data, $num_errors);} 
+									if ($t_subject->numErrors()) { $this->_checkErrors($t_subject, $response_data, $vn_num_errors);} 
 								}
 							}
 						}
 						break;
 					case 'ca_collections':
 						$rel_config = caGetOption('ca_collections', $related_form_item_config, array());
-						foreach($content_by_table as $index => $rel) {
+						foreach($content_by_table as $vn_index => $rel) {
 							
 							$rel = array_merge($rel, $submission_values);
 							foreach(array('idno', 'access', 'status', 'parent_id') as $f) { $rel[$f] = $rel_config[$f]; }
-							if ($rel_id = DataMigrationUtils::getCollectionID($rel['preferred_labels']['name'], $rel['_type'], $locale_id, $rel, array('transaction' => $o_trans, 'matchOn' => array('label'), 'IDNumberingConfig' => $this->config))) {
+							if ($vn_rel_id = DataMigrationUtils::getCollectionID($rel['preferred_labels']['name'], $rel['_type'], $locale_id, $rel, array('transaction' => $o_trans, 'matchOn' => array('label'), 'IDNumberingConfig' => $this->config))) {
 								if (!($rel_type = trim($rel['_relationship_type']))) { break; }
 							
-								$t_subject->addRelationship($table, $rel_id, $rel_type);
+								$t_subject->addRelationship($table, $vn_rel_id, $rel_type);
 							
-								if ($t_subject->numErrors()) { $this->_checkErrors($t_subject, $response_data, $num_errors);} 
+								if ($t_subject->numErrors()) { $this->_checkErrors($t_subject, $response_data, $vn_num_errors);} 
 							} else {
 								if(isset($rel['collection_id']) && !is_numeric($rel['collection_id']) && !$rel['preferred_labels']['name']) {
 									$rel['preferred_labels']['name'] = $rel['collection_id'];
 								}
 								foreach(array('idno', 'access', 'status') as $f) { $rel[$f] = $rel_config[$f]; }
 								if (!$rel['preferred_labels']['name']) { continue; }
-								if ($rel_id = DataMigrationUtils::getCollectionID($rel['preferred_labels']['name'], $rel['_type'], $locale_id, $rel, array('transaction' => $o_trans, 'matchOn' => array('label'), 'IDNumberingConfig' => $this->config))) {
+								if ($vn_rel_id = DataMigrationUtils::getCollectionID($rel['preferred_labels']['name'], $rel['_type'], $locale_id, $rel, array('transaction' => $o_trans, 'matchOn' => array('label'), 'IDNumberingConfig' => $this->config))) {
 									if (!($rel_type = trim($rel['_relationship_type']))) { break; }
 							
-									$t_subject->addRelationship($table, $rel_id, $rel_type);
+									$t_subject->addRelationship($table, $vn_rel_id, $rel_type);
 							
-									if ($t_subject->numErrors()) { $this->_checkErrors($t_subject, $response_data, $num_errors);} 
+									if ($t_subject->numErrors()) { $this->_checkErrors($t_subject, $response_data, $vn_num_errors);} 
 								}
 							}
 						}
@@ -821,7 +823,7 @@ class ContributeController extends BasePawtucketController {
 		}
 		
 		$t_subject->update();
-		$this->_checkErrors($t_subject, $response_data, $num_errors); 
+		$this->_checkErrors($t_subject, $response_data, $vn_num_errors); 
 
 		# references -> links to table that are embeded in form/ not created by the user
 		# this is useful for cases where the contribute form is linked to from another record and you want to create a link to that record          	
@@ -830,12 +832,12 @@ class ContributeController extends BasePawtucketController {
 			$ref_config = caGetOption('references', $form_info, array());
 			if($rel_type = $ref_config[$ref_table]){
 				$t_subject->addRelationship($ref_table, $ref_row_id, $rel_type);
-				if ($t_subject->numErrors()) { $this->_checkErrors($t_subject, $response_data, $num_errors);} 
+				if ($t_subject->numErrors()) { $this->_checkErrors($t_subject, $response_data, $vn_num_errors);} 
 			}
 		}
 		
-		if($num_errors > 0) {            
-			$response_data['numErrors'] = $num_errors;
+		if($vn_num_errors > 0) {            
+			$response_data['numErrors'] = $vn_num_errors;
 			$response_data['status'] = 'ERR';
 			$response_data['formData'] = $_REQUEST;
 			$this->view->setVar('response', $response_data);
@@ -914,7 +916,7 @@ class ContributeController extends BasePawtucketController {
 		
 		if ($id = $this->request->getParameter('id', pInteger)) {	// Try to load an existing submission
 			// Bail if id is not submitted by current user or has already been reviewed and approved.
-			if (!($this->subject = $table::find([$this->subject->primaryKey() => $id, 'submission_user_id' => $this->request->getUserID(), 'submission_status_id' => ['NOT IN', $this->completed_status_list]], ['returnAs' => 'firstModelInstance']))) {
+			if (!$this->request->isLoggedIn() || !($this->subject = $table::find([$this->subject->primaryKey() => $id, 'submission_user_id' => $this->request->getUserID(), 'submission_status_id' => ['NOT IN', $this->completed_status_list]], ['returnAs' => 'firstModelInstance']))) {
 				throw new ApplicationException("Invalid contribute item id");
 			}
 		}
@@ -930,6 +932,42 @@ class ContributeController extends BasePawtucketController {
 	}
 	# -------------------------------------------------------
 	/**
+	 * Return list of form elements that may be submitted for a form, taken from the tags in the form's template. 
+	 * The primary key and internal fields of the submitted record are never returned, even when present in the template.
+	 *
+	 * @param array $form_info Form configuration, taken from contribute.conf
+	 * 
+	 * @return array List of form element names, in the format used in the _formElements form parameter
+	 */
+	private function _getAllowedFormElements(array $form_info) : array {
+		$table = $this->subject->tableName();
+		$internal_fields = [
+			$this->subject->primaryKey(), 'deleted', 'access', 'status', 'source_id', 
+			'is_deaccessioned', 'locale_id', 'circulation_status_id', 'rank', 'view_count',
+			'submission_user_id', 'submission_group_id', 'submission_status_id', 'submission_via_form',
+			$this->subject->getProperty('HIERARCHY_ID_FLD'), $this->subject->getProperty('HIERARCHY_LEFT_INDEX_FLD'), $this->subject->getProperty('HIERARCHY_RIGHT_INDEX_FLD')
+		];
+		
+		$elements = [];
+		foreach(($this->view->getTagList($form_info['form_view']) ?? []) as $tag) {
+			if(strpos($tag, "^") !== false) { continue; }	// display template
+			$element = caParseTagOptions($tag)['tag'];
+			if(preg_match("!:(label|error)$!", $element)) { continue; }
+			
+			$tmp = explode('.', $element);
+			if((sizeof($tmp) < 2) || (($tmp[0] === $table) && in_array($tmp[1], $internal_fields, true))) { continue; }
+			
+			$elements[] = $element;
+			if(($t_element = ca_metadata_elements::getInstance($tmp[1])) && ($t_element->get('datatype') == 0) && is_array($sub_elements = $t_element->getElementsInSet())) {
+				foreach($sub_elements as $sub_element) {	// container sub-elements are submitted individually
+					if($sub_element['datatype'] > 0) { $elements[] = "{$tmp[0]}.{$tmp[1]}.{$sub_element['element_code']}"; }
+				}
+			}
+		}
+		return array_unique($elements);
+	}
+	# -------------------------------------------------------
+	/**
 	 * Record errors posted in the subject instance for display in the form. Once processed errors are cleared from the subject.
 	 *
 	 * @param BundlableLabelableBaseModelWithAttributes $subject
@@ -939,7 +977,7 @@ class ContributeController extends BasePawtucketController {
 	 * @return int The number of errors processed 
 	 */
 	private function _checkErrors($subject, &$response_data, &$pn_num_errors) {
-		$c = 0;
+		$vn_c = 0;
 		if ($subject->numErrors()) { 
 			foreach($subject->errors as $o_error) {
 				if(!($source = $o_error->getErrorSource())) { $source = '_general_'; }
@@ -948,13 +986,13 @@ class ContributeController extends BasePawtucketController {
 				if(!in_array($error_desc = $o_error->getErrorDescription(), $response_data['errors'][$source])) {
 					$response_data['errors'][$source][] = $error_desc;
 					$pn_num_errors++;
-					$c++;
+					$vn_c++;
 				}
 			}
 			$subject->clearErrors(); 
 		}
 		
-		return $c;
+		return $vn_c;
 	}
 	# -------------------------------------------------------
 	/**
@@ -964,7 +1002,7 @@ class ContributeController extends BasePawtucketController {
 		if(($dt = caGetOption('useTextDelimiters', $fld_tag_opts, null)) && isset($text_delimiters[$dt]) && is_array($text_delimiters[$dt]) && sizeof($text_delimiters[$dt])) {
 			$exp_vals = [];
 			$regex_delimiters = join("|", array_map(function($v) { return preg_quote($v, "!"); }, $text_delimiters[$dt]));
-			foreach($vals as $i => $val) {
+			foreach($vals as $vn_i => $val) {
 				$exp_vals = array_merge($exp_vals, preg_split("!{$regex_delimiters}!", $val));
 			}
 			return array_map(function($v) { return trim($v); }, $exp_vals);
