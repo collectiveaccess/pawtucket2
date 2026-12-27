@@ -33,6 +33,9 @@ require_once(__CA_LIB_DIR__.'/pawtucket/BasePawtucketController.php');
 
 class LoginRegController extends BasePawtucketController {
 	# -------------------------------------------------------
+	/**
+	 *
+	 */
 	public function __construct(&$po_request, &$po_response, $pa_view_paths=null) {
 		parent::__construct($po_request, $po_response, $pa_view_paths);
 
@@ -47,12 +50,18 @@ class LoginRegController extends BasePawtucketController {
 		caSetPageCSSClasses(array("loginreg"));
 	}
 	# -------------------------------------------------------
-	function loginForm() {
+	/**
+	 *
+	 */
+	public function loginForm() {
 		MetaTagManager::setWindowTitle($this->request->config->get("app_display_name").$this->request->config->get("page_title_delimiter")._t("Login"));
 		$this->render("LoginReg/form_login_html.php");
 	}
 	# ------------------------------------------------------
-	function registerForm($t_user = "") {
+	/**
+	 *
+	 */
+	public function registerForm($t_user = "") {
 		if (
 			$this->request->config->get(['dontAllowRegistrationAndLogin', 'dont_allow_registration_and_login'])
 			||
@@ -82,7 +91,10 @@ class LoginRegController extends BasePawtucketController {
 		$this->render("LoginReg/form_register_html.php");
 	}
 	# ------------------------------------------------------
-	function profileForm($t_user = "") {
+	/**
+	 *
+	 */
+	public function profileForm($t_user = "") {
 		if(!$this->request->isLoggedIn()){
 			$this->notification->addNotification(_t("User is not logged in"), __NOTIFICATION_TYPE_ERROR__);
 			$this->redirect(caNavUrl($this->request, '', 'Front', 'Index'));
@@ -115,7 +127,10 @@ class LoginRegController extends BasePawtucketController {
 		$this->render("LoginReg/form_profile_html.php");
 	}
 	# ------------------------------------------------------
-	function profileSave() {
+	/**
+	 *
+	 */
+	public function profileSave() {
 		if (caValidateCSRFToken($this->request, null, ['notifications' => $this->notification])) {
 			if(!$this->request->isLoggedIn()){
 				$this->notification->addNotification(_t("User is not logged in"), __NOTIFICATION_TYPE_ERROR__);
@@ -252,12 +267,10 @@ class LoginRegController extends BasePawtucketController {
 		$this->profileForm();
 	}
 	# ------------------------------------------------------
-	function resetForm() {
-		MetaTagManager::setWindowTitle($this->request->config->get("app_display_name").$this->request->config->get("page_title_delimiter")._t("Reset Password"));
-		$this->render("LoginReg/form_reset_html.php");
-	}
-	# ------------------------------------------------------
-	function login() {
+	/**
+	 *
+	 */
+	public function login() {
 		$group_id = Session::getVar("join_user_group_id");
 		if (!$this->request->doAuthentication(array('dont_redirect' => true, 'user_name' => html_entity_decode($this->request->getParameter('username', pString)), 'password' => html_entity_decode($this->request->getParameter('password', pString))))) {
 			$this->view->setVar("message", _t("Login failed"));
@@ -295,7 +308,10 @@ class LoginRegController extends BasePawtucketController {
 		}
 	}
 	# -------------------------------------------------------
-	function logout() {
+	/**
+	 *
+	 */
+	public function logout() {
 		if ($vs_default_action = $this->request->config->get('default_action')) {
 			$va_tmp = explode('/', $vs_default_action);
 			$vs_action = array_pop($va_tmp);
@@ -314,7 +330,10 @@ class LoginRegController extends BasePawtucketController {
 		$this->loginForm();
 	}
 	# -------------------------------------------------------
-	function register() {
+	/**
+	 *
+	 */
+	public function register() {
 		if (!caValidateCSRFToken($this->request, null, ['notifications' => $this->notification])) {
 			$this->registerForm();
 			return;
@@ -378,8 +397,8 @@ class LoginRegController extends BasePawtucketController {
 		$co_security = $this->request->config->get('registration_security');
 		if($co_security == 'captcha'){
 			if(!(defined("__CA_GOOGLE_RECAPTCHA_SECRET_KEY__") && __CA_GOOGLE_RECAPTCHA_SECRET_KEY__) || !(defined("__CA_GOOGLE_RECAPTCHA_KEY__") && __CA_GOOGLE_RECAPTCHA_KEY__)){
-			//Then the captcha will not work and should not be implemenented.
-					$co_security = 'equation_sum';
+				//Then the captcha will not work and should not be implemenented.
+				$co_security = 'equation_sum';
 			}
 		}
 		if($co_security == 'captcha'){
@@ -588,8 +607,133 @@ class LoginRegController extends BasePawtucketController {
 			$this->registerForm($t_user);
 		}
 	}
+	# ------------------------------------------------------
+	/**
+	 *
+	 */
+	public function resetForm() {
+		if(!AuthenticationManager::supports(__CA_AUTH_ADAPTER_FEATURE_RESET_PASSWORDS__)) { die("Z");$this->loginForm(); return; }
+		
+		MetaTagManager::setWindowTitle($this->request->config->get("app_display_name").$this->request->config->get("page_title_delimiter")._t("Reset Password"));
+		$this->render("LoginReg/form_reset_html.php");
+	}
 	# -------------------------------------------------------
-	function joinGroup() {
+	/**
+	 *
+	 */
+	public function resetSend() {
+		if(!AuthenticationManager::supports(__CA_AUTH_ADAPTER_FEATURE_RESET_PASSWORDS__)) { $this->loginForm(); return; }
+		if (caValidateCSRFToken($this->request, null, ['notifications' => $this->notification])) {
+			$email = $this->request->getParameter('reset_email', pString);
+			$t_user = new ca_users();
+			if (!$t_user->load(["user_name" => $email])) {
+				$t_user->load(["email" => $email]);
+			}
+			if($t_user->getPrimaryKey() > 0) {
+				$t_user->requestPasswordReset();
+			} else {
+				sleep(2);
+			}
+		}
+		
+		$this->view->setVar('action', 'send');
+		$this->view->setVar('email', __CA_ADMIN_EMAIL__);
+					
+		// render the same static view no matter if something was actually done.
+		// otherwise you could figure out which user names exist and which don't
+		$this->render('LoginReg/form_reset_html.php');
+	}
+	# -------------------------------------------------------
+	/**
+	 *
+	 */
+	public function initReset() {
+		if(!AuthenticationManager::supports(__CA_AUTH_ADAPTER_FEATURE_RESET_PASSWORDS__)) { $this->Login(); return; }
+
+		$token = $this->getRequest()->getParameter('token',pString);
+		$username = $this->getRequest()->getParameter('username', pString);
+		$t_user = new ca_users();
+
+		$render_form = false;
+		if($t_user->load($username)) {
+			if($t_user->isValidToken($token)) {
+				$render_form = true;
+			}
+		}
+
+		$this->view->setVar('renderForm', $render_form);
+		$this->view->setVar('token', $token);
+		$this->view->setVar('username', $username);
+		
+		$this->view->setVar('email', __CA_ADMIN_EMAIL__);
+		
+		$this->view->setVar('action', 'reset');
+
+		$this->render('LoginReg/form_reset_html.php');
+	}
+	# -------------------------------------------------------
+	/**
+	 *
+	 */
+	public function DoReset() {
+		if(!AuthenticationManager::supports(__CA_AUTH_ADAPTER_FEATURE_RESET_PASSWORDS__)) { $this->Login(); return; }
+		if (!caValidateCSRFToken($this->request, null, ['notifications' => $this->notification])) {
+			$this->loginForm();
+			return;
+		}
+		$token = $this->getRequest()->getParameter('token', pString);
+		$username = $this->getRequest()->getParameter('username', pString);
+		$t_user = new ca_users();
+
+		$pw = $this->getRequest()->getParameter('password', pString);
+		$pw_check = $this->getRequest()->getParameter('password2', pString);
+		
+		$this->view->setVar('email', __CA_ADMIN_EMAIL__);
+
+		if($t_user->load($username)) {
+			if($t_user->isValidToken($token)) {
+				if($pw !== $pw_check) {
+					$this->view->setVar('token', $token);
+					$this->view->setVar('username', $username);
+					
+					$this->view->setVar('action', 'password_mismatch');
+				} else {
+					$password_errors = [];
+					if (!ca_users::applyPasswordPolicy($pw)) {
+						$password_errors[] = _t("Password must %1", ca_users::getPasswordPolicyAsText());
+					}					
+					if (!ca_users::checkPasswordComplexity($pw)) {
+						$password_errors[] = _t("Password is too easy to guess and was not set");
+					}
+					if(sizeof($password_errors) > 0) {
+						$this->view->setVar('action', 'password_failure');
+						$this->view->setVar('password_errors', $password_errors);
+					} else {
+						$t_user->set('password', $pw);
+						$t_user->update();
+						print "pw is $pw";
+						$this->notification->addNotification(_t("Password was successfully changed. You can now log in with your new password."), __NOTIFICATION_TYPE_INFO__);
+						$this->view->setVar('notifications', $this->notification->getNotifications());
+	
+						$this->view->setVar('action', 'reset_success');
+					}
+				}
+			} else {
+				$this->view->setVar('token', $token);
+				$this->view->setVar('username', $username);
+				
+				$this->view->setVar('action', 'reset_failure');
+			}
+		} else {
+			$this->view->setVar('action', 'reset_failure');
+		}
+		$this->render('LoginReg/form_reset_html.php');
+	}
+	# -------------------------------------------------------
+	/**
+	 *
+	 */
+	public function joinGroup() {
 		$t_user_group = $this->_validateGroup($group_code = $this->request->getParameter("group_code", pString));
 	
 		if (!$t_user_group) {
@@ -627,137 +771,6 @@ class LoginRegController extends BasePawtucketController {
 		$this->notification->addNotification($this->view->getVar('message'), __NOTIFICATION_TYPE_ERROR__);
 		$this->response->setRedirect(caNavUrl($this->request, '', 'Front', 'Index'));
 		return;
-	}
-	# -------------------------------------------------------
-	function resetSend(){
-		MetaTagManager::setWindowTitle($this->request->config->get("app_display_name").$this->request->config->get("page_title_delimiter")._t("Reset Password"));
-		$t_user = new ca_users();
-
-		$vs_message = "";
-		$va_errors = array();
-		$ps_email = $this->request->getParameter('reset_email', pString);
-		if (!caCheckEmailAddress($ps_email)) {
-			$this->view->setVar("message",_t("E-mail address is not valid"));
-			$this->resetForm();
-		}else{
-			$t_user->setErrorOutput(0);
-			if (!$t_user->load(array("user_name" => $ps_email))) {
-				$t_user->load(array("email" => $ps_email));
-			}
-			# verify user exists with this e-mail address
-			if ($t_user->getPrimaryKey()) {
-				# user with e-mail does exists...
-
-				if (sizeof($va_errors) == 0) {
-					$o_view = new View($this->request, array($this->request->getViewsDirectoryPath()));
-					$vs_reset_key = md5($t_user->get("user_id").'/'.$t_user->get("password"));
-					# --- get the subject of the email from template
-					$vs_subject_line = $o_view->render('mailTemplates/instructions_subject.tpl');
-
-					# -- generate mail text from template - get both the text and html versions
-					$vs_password_reset_url = $this->request->config->get("site_host").caNavUrl($this->request, '', 'LoginReg', 'resetSave', array('key' => $vs_reset_key));
-					$o_view->setVar("password_reset_url", $vs_password_reset_url);
-					$vs_mail_message_text = $o_view->render('mailTemplates/instructions.tpl');
-					$vs_mail_message_html = $o_view->render('mailTemplates/instructions_html.tpl');
-
-					caSendmail($t_user->get('email'), $this->request->config->get("ca_admin_email"), $vs_subject_line, $vs_mail_message_text, $vs_mail_message_html);
-
-					$this->view->setVar("email", $this->request->config->get("ca_admin_email"));
-					$this->view->setVar("action", "send");
-
-					$this->render('LoginReg/form_reset_html.php');
-				}
-			} else {
-				$this->view->setVar("message",_t("There is no registered user with the email address you provided"));
-				$this->resetForm();
-			}
-		}
-	}
-	# ------------------------------------------------------
-	function resetSave(){
-		MetaTagManager::setWindowTitle($this->request->config->get("app_display_name").$this->request->config->get("page_title_delimiter")._t("Reset Password"));
-		$ps_action = $this->request->getParameter('action', pString);
-		if(!$ps_action){
-			$ps_action = "reset";
-		}
-		$ps_key = $this->request->getParameter('key', pString);
-		$ps_key = preg_replace("/[^A-Za-z0-9]+/", "", $ps_key);
-		$this->view->setVar("key", $ps_key);
-
-		$this->view->setVar("email", $this->request->config->get("ca_admin_email"));
-
-		$o_check_key = new Db();
-		$qr_check_key = $o_check_key->query("
-				SELECT user_id 
-				FROM ca_users 
-				WHERE
-					md5(concat(concat(user_id, '/'), password)) = ?
-			", $ps_key);
-
-		#
-		# Check reset key
-		#
-		if ((!$qr_check_key->nextRow()) || (!$vs_user_id = $qr_check_key->get("user_id"))) {
-			$this->view->setVar("action", "reset_failure");
-			$this->view->setVar("message",_t("Your password could not be reset"));
-			$this->render('LoginReg/form_reset_html.php');
-		}else{
-
-			$ps_password = $this->request->getParameter('password', pString);
-			$ps_password_confirm = $this->request->getParameter('password_confirm', pString);
-
-			switch($ps_action) {
-				case 'reset_save':
-					if(!$ps_password || !$ps_password_confirm){
-						$this->view->setVar("message", _t("Please enter and re-type your password."));
-						$ps_action = "reset";
-						break;
-					}
-					if ($ps_password != $ps_password_confirm) {
-						$this->view->setVar("message", _t("Passwords do not match. Please try again."));
-						$ps_action = "reset";
-						break;
-					}
-					
-					if(strlen($ps_password) < 4){
-						$this->view->setVar("message", _t("Password must be at least 4 characters long."));
-						$ps_action = "reset";
-						break;
-					}
-					$t_user = new ca_users();
-					$t_user->purify(true);
-					$t_user->load($vs_user_id);
-					# verify user exists with this e-mail address
-					if ($t_user->getPrimaryKey()) {
-						# user with e-mail already exists...
-						$t_user->setMode(ACCESS_WRITE);
-						$t_user->set("password", $ps_password);
-						$t_user->update();
-
-						if ($t_user->numErrors()) {
-							$this->notification->addNotification(join("; ", $t_user->getErrors()), __NOTIFICATION_TYPE_INFO__);
-							$ps_action = "reset_failure";
-						} else {
-							$ps_action = "reset_success";
-							$o_view = new View($this->request, array($this->request->getViewsDirectoryPath()));
-							# -- generate email subject
-							$vs_subject_line = $o_view->render("mailTemplates/notification_subject.tpl");
-
-							# -- generate mail text from template - get both the html and text versions
-							$vs_mail_message_text = $o_view->render("mailTemplates/notification.tpl");
-							$vs_mail_message_html = $o_view->render("mailTemplates/notification_html.tpl");
-
-							caSendmail($t_user->get('email'), $this->request->config->get("ca_admin_email"), $vs_subject_line, $vs_mail_message_text, $vs_mail_message_html);
-						}
-						break;
-					} else {
-						$this->notification->addNotification(_t("Invalid user"), __NOTIFICATION_TYPE_INFO__);
-						$ps_action = "reset_failure";
-					}
-			}
-			$this->view->setVar("action", $ps_action);
-			$this->render('LoginReg/form_reset_html.php');
-		}
 	}
 	# -------------------------------------------------------
 	/**
