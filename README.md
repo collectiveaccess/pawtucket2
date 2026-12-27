@@ -1,4 +1,4 @@
-# README: Pawtucket2 version 2.0.13
+# README: Pawtucket2 version 2.0.14
 
 ### About CollectiveAccess
 
@@ -21,13 +21,15 @@ Pawtucket2 is meant to be customized. The download package includes a neutral de
 All CollectiveAccess components are freely available under the open source GNU Public License version 3.
 
 
-### About Pawtucket2 2.0.13
+### About Pawtucket2 2.0.14
 
 This version of CollectiveAccess is compatible with PHP versions 8.4, 8.5 and 8.6. It cannot be run with PHP versions prior to 8.4. 
 
-Version 2.0.13 is a bug-fix and security release. Thanks to @adhammomen for identifying and assisting with resolution of issues.
+Version 2.0.14 is a bug-fix and security release. 
 
-*Note:* If you are running behind a reverse proxy you must set the new `request_ip_trusted_proxies` setting, otherwise the reported IP (which will be for the reverse proxy, not the user) will be used. If you are operating in a trusted environment and do not wish to explicitly configure IPs for trusted proxies set the `__CA_TRUST_PROXY__` constant in `setup.php`.
+* Password reset system has been revised to use the same token system used by Providence. 
+* Resolved issue where IIIF image manifests could include media not marked as public attached to records marked as public.
+
 
 ### Installing development versions
 
