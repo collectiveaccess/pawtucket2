@@ -33,7 +33,6 @@
     "ext-iconv": "*",
     "ext-simplexml": "*",
     "phpseclib/phpseclib": ">=2.0.47",
-    "ankitpokhrel/tus-php": "^2.0",
     "tedivm/stash": "^1.0",
     "firebase/php-jwt": "^7.0",
     "softonic/graphql-client": "^2.1",
