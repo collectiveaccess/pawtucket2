@@ -50,6 +50,12 @@ if($collections_config->get("do_not_display_collection_browser")){
 }
 # --- get the collection hierarchy parent to use for exportin finding aid
 $top_level_collection_id = array_shift($t_item->get('ca_collections.hierarchy.collection_id', array("returnWithStructure" => true)));
+
+# Set dynamic content
+$this->setVar("restrict_to_relationship_types", array("contributor", "creator"));
+$this->setVar('~~~entities_by_rel_type~~~', $this->render("Details/snippets/related_entities_by_rel_type_html.php"));
+$this->setVar('~~~related_content_url~~~', caNavUrl($this->request, '', 'Search', 'files', array('search_refine' => 'ca_collections.parent_id:'.$t_item->get("ca_collections.collection_id"), 'sort' => 'Identifier', '_advanced' => 0)));
+$this->setVar('~~~media_viewer~~~', $this->getVar('media_viewer'));
 ?>
 <script>
 	pawtucketUIApps['mediaViewerManager'] = <?= json_encode($media_options); ?>;
@@ -103,7 +109,7 @@ $top_level_collection_id = array_shift($t_item->get('ca_collections.hierarchy.co
 {{{<ifdef code="ca_object_representations.media.large">
 	<div class="row justify-content-center mb-3 py-3 bg-light">
 		<div class="col-11 col-md-6 bg-white pt-3 pb-2">
-			<div><?= $this->getVar("media_viewer"); ?></div>
+			<div>~~~media_viewer~~~</div>
 		</div>
 	</div>
 </ifdef>}}}
@@ -114,10 +120,8 @@ $top_level_collection_id = array_shift($t_item->get('ca_collections.hierarchy.co
 					<dt>Part of</dt>
 					<dd><unit relativeTo="ca_collections.hierarchy" delimiter=" &gt; "><l>^ca_collections.preferred_labels.name</l></unit></dd>
 				</ifdef>
-<?php
-					$this->setVar("restrict_to_relationship_types", array("contributor", "creator"));
-					print $this->render("Details/snippets/related_entities_by_rel_type_html.php");
-?>
+				
+				~~~entities_by_rel_type~~~
 							
 				<ifdef code="ca_collections.date.date_value">
 					<dt><?= _t('Date'); ?></dt>
@@ -272,7 +276,7 @@ $top_level_collection_id = array_shift($t_item->get('ca_collections.hierarchy.co
 	<div class="col"><h2>Files in this ^ca_collections.type_id</h2><hr/></div>
 </div>
 <div class="row" id="browseResultsContainer">	
-	<div hx-trigger='load' hx-swap='outerHTML' hx-get="<?php print caNavUrl($this->request, '', 'Search', 'files', array('search_refine' => 'ca_collections.parent_id:'.$t_item->get("ca_collections.collection_id"), 'sort' => 'Identifier', '_advanced' => 0)); ?>">
+	<div hx-trigger='load' hx-swap='outerHTML' hx-get="~~~related_content_url~~~">
 		<div class="spinner-border htmx-indicator m-3" role="status" class="text-center"><span class="visually-hidden">Loading...</span></div>
 	</div>
 </ifcount>}}}

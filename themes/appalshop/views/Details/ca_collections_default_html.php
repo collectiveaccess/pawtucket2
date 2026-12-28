@@ -41,6 +41,8 @@ MetaTagManager::addMeta("og:description", $t_item->get("ca_collections.scope_con
 MetaTagManager::addMeta("og:title", $t_item->get("ca_collections.preferred_labels.name"));
 MetaTagManager::addMeta("og:image", $t_item->getWithTemplate("<unit relativeTo='ca_objects' limit='1'>^ca_object_representations.media.large.url</unit>", array("checkAccess" => $access_values)));		
 
+$this->setVar('~~~object_link~~~', caNavUrl($this->request, '', 'Search', 'objects', array('search' => 'ca_collections.collection_id:'.$t_item->get("ca_collections.collection_id"))));
+
 # --- get collections configuration
 $collections_config = caGetCollectionsConfig();
 $show_hierarchy_viewer = true;
@@ -240,7 +242,7 @@ $top_level_collection_id = array_shift($t_item->get('ca_collections.hierarchy.co
 	<div class="col"><h2>Related Objects</h2><hr/></div>
 </div>
 <div class="row" id="browseResultsContainer">	
-	<div hx-trigger='load' hx-swap='outerHTML' hx-get="<?php print caNavUrl($this->request, '', 'Search', 'objects', array('search' => 'ca_collections.collection_id:'.$t_item->get("ca_collections.collection_id"))); ?>">
+	<div hx-trigger='load' hx-swap='outerHTML' hx-get="~~~object_link~~~">
 		<div class="spinner-border htmx-indicator m-3" role="status" class="text-center"><span class="visually-hidden">Loading...</span></div>
 	</div>
 </ifcount>}}}

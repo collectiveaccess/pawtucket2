@@ -506,46 +506,32 @@ class LoginRegController extends BasePawtucketController {
 				$errors["email"] = _t("A user has already registered with this email address");
 			}
 		}
-
-		# get names of form fields
-		$fields = $t_user->getFormFields();
-
-		# loop through fields
-		foreach($fields as $f => $attr) {
-			switch($f){
-				case "user_name":
-					if (!$user_exists_but_is_deleted && !sizeof($errors)) {
-						# set field value
-						$t_user->set("user_name",$email);
-						if ($t_user->numErrors() > 0) {
-							$errors[$f] = join("; ", $t_user->getErrors());
-						}
-					}
-					break;
-				# -------------
-				case "active":
-					if($this->request->config->get('dont_approve_logins_on_registration')){
-						$t_user->set("active",0);
-					}else{
-						$t_user->set("active",1);
-					}
-					break;
-				# -------------
-				case "userclass":
-					$t_user->set("userclass",1);		// 1=public-only
-					break;
-				# -------------
-				default:
-					if(!$errors[$f]){
-						$t_user->set($f,$_REQUEST[$f]); # set field values
-						if ($t_user->numErrors() > 0) {
-							$errors[$f] = join("; ", $t_user->getErrors());
-						}
-					}
-					break;
-				# -------------
+		
+		if (!$user_exists_but_is_deleted && !sizeof($errors)) {
+			# set field value
+			$t_user->set("user_name",$email);
+			if ($t_user->numErrors() > 0) {
+				$errors[$f] = join("; ", $t_user->getErrors());
 			}
 		}
+		if($this->request->config->get('dont_approve_logins_on_registration')){
+			$t_user->set("active", 0);
+		}else{
+			$t_user->set("active", 1);
+		}
+		$t_user->set("entity_id", null);
+		$t_user->set("userclass", 1);		// 1=public-only
+		
+		# loop through fields
+		foreach(['fname', 'lname', 'email', 'password'] as $f) {
+			if(!($errors[$f] ?? null)) { 
+				$t_user->set($f, $_REQUEST[$f] ?? null); # set field values
+				if ($t_user->numErrors() > 0) {
+					$errors[$f] = join("; ", $t_user->getErrors());
+				}
+			}
+		}
+
 		$t_user->set("registered_on", _t("now"));
 
 		// Save user profile responses

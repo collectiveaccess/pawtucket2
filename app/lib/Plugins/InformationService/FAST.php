@@ -7,7 +7,7 @@
  * ----------------------------------------------------------------------
  *
  * Software by Whirl-i-Gig (http://www.whirl-i-gig.com)
- * Copyright 2025 Whirl-i-Gig
+ * Copyright 2025-2026 Whirl-i-Gig
  *
  * For more information visit http://www.CollectiveAccess.org
  *
@@ -64,7 +64,7 @@ $g_information_service_settings_fast = [
 		],
 		'default' => 'cql.any',
 		'width' => 90, 'height' => 1,
-		'label' => _t(''),
+		'label' => _t('Search on'),
 		'description' => _t('Search on')
 	]
 ];
@@ -94,10 +94,6 @@ class WLPlugInformationServiceFAST extends BaseInformationServicePlugin implemen
         $this->description = _t('Provides access to FAST service');
     }
 
-    public function getAvailableSettings() {
-        return WLPlugInformationServiceFAST::$s_settings;
-    }
-
     public function lookup($settings, $search, $options = null)  {
    		$search_on = caGetOption('searchOn', $settings, 'cql.any');
    		if(
@@ -121,7 +117,7 @@ class WLPlugInformationServiceFAST extends BaseInformationServicePlugin implemen
 
 		$n = $xml->numberOfRecords;
 		$records = $xml->records->record;
-        $return = [];
+        $return = ['results' => []];
         $primary = null;
     
     	$search_lc = mb_strtolower($search);

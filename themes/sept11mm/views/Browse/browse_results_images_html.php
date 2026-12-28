@@ -92,6 +92,14 @@ if ($start < $qr_res->numHits()) {
 	}
 	
 	$t_list_item = new ca_list_items();
+	if($ajax){
+?>
+		<div id="sr-announcer" hx-swap-oob="innerHTML">
+			<div class="text-center py-3" hx-on::load="setTimeout(() => this.remove(), 4000)">Content successfully loaded.
+		  </div>
+		</div>
+<?php
+	}
 	while($qr_res->nextHit()) {
 		if($c == $hits_per_block){
 			if($row_id_loaded){
@@ -162,8 +170,8 @@ if ($start < $qr_res->numHits()) {
 		$results_output++;
 	}
 	if(($start + $results_output) < $qr_res->numHits()) {
-		print "<div style='clear:both' class='text-center' hx-get='".caNavUrl($this->request, '*', '*', '*', array('s' => $start + $results_output, 'key' => $browse_key, 'view' => $current_view, 'sort' => $current_sort, '_advanced' => $this->getVar('is_advanced') ? 1  : 0))."' hx-trigger='revealed' hx-swap='outerHTML'>
-					<div class='spinner-border htmx-indicator m-3' role='status'><span class='visually-hidden'>Loading...</span></div>
+		print "<div style='clear:both' class='text-center' role='status' hx-get='".caNavUrl($this->request, '*', '*', '*', array('s' => $start + $results_output, 'key' => $browse_key, 'view' => $current_view, 'sort' => $current_sort, '_advanced' => $this->getVar('is_advanced') ? 1  : 0))."' hx-trigger='revealed' hx-swap='outerHTML'>
+					<div class='d-flex align-items-center w-100 mb-3 htmx-indicator'><div class='spinner-border me-3'></div> Loading More Results...</div>
 				</div>";
 	}
 }

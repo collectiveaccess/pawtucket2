@@ -75,11 +75,11 @@ if($id && $t_item->getPrimaryKey()){
 	<div class="row mt-2">
 		<div class="col-md-4 mb-4">
 			<label for="name" class="form-label"><?= _t("Name"); ?></label>
-			<input type="text" class="form-control<?= (($errors["name"]) ? " is-invalid" : ""); ?>" aria-label="enter name" placeholder="Enter name" name="name" value="{{{name}}}" id="name">
+			<input type="text" class="form-control<?= (($errors["name"]) ? " is-invalid" : ""); ?>" aria-label="enter name" placeholder="Enter name" name="name" value="{{{name}}}" id="name" autocomplete="name">
 		</div><!-- end col -->
 		<div class="col-md-4 mb-4">
 			<label for="email" class="form-label"><?= _t("Email address"); ?></label>
-			<input type="text" class="form-control<?= (($errors["email"]) ? " is-invalid" : ""); ?>" id="email" placeholder="Enter email" name="email" value="{{{email}}}">
+			<input type="text" class="form-control<?= (($errors["email"]) ? " is-invalid" : ""); ?>" id="email" placeholder="Enter email" name="email" value="{{{email}}}" autocomplete="email">
 		</div><!-- end col -->
 <?php
 	if(!$this->request->isLoggedIn() && defined("__CA_GOOGLE_RECAPTCHA_KEY__") && __CA_GOOGLE_RECAPTCHA_KEY__){

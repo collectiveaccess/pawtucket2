@@ -114,12 +114,12 @@ if($show_nav){
 			<div class="bg-light pt-3 px-4 mb-4">			
 				<div class="row">
 					<div class="col-md-4 pb-3">
-						{{{<dl class="mb-0">
-							<ifcount code="ca_entities" min="1" restrictToRelationshipTypes="artist">
+						<dl class="mb-0">
+							{{{<ifcount code="ca_entities" min="1" restrictToRelationshipTypes="artist">
 								<dt><?= _t('Artist'); ?></dt>
 								<dd><unit relativeTo="ca_entities" restrictToRelationshipTypes="artist" delimiter=", "><l>^ca_entities.preferred_labels</l></unit></dd>
-							</ifcount>
-							<ifdef code="ca_objects.dimensions">
+							</ifcount>}}}
+							{{{<ifdef code="ca_objects.dimensions">
 								<dt><?= _t('Dimensions'); ?></dt>
 								<dd><unit relativeTo="ca_objects.dimensions" delimiter="<br/>">
 									<ifdef code="ca_objects.dimensions.height">^ca_objects.dimensions.height</ifdef>
@@ -129,7 +129,7 @@ if($show_nav){
 									<ifdef code="ca_objects.dimensions.weight"><ifdef code="ca_objects.dimensions.height|ca_objects.dimensions.width|ca_objects.dimensions.length|ca_objects.dimensions.diameter"> X </ifdef>^ca_objects.dimensions.weight</ifdef>
 									<ifdef code="ca_objects.dimensions.measurement_notes"> (^ca_objects.dimensions.measurement_notes)</ifdef>
 								</unit></dd>
-							</ifdef>
+							</ifdef>}}}
 <?php
 								if($t_object->get("ca_objects.artwork_type")){
 									if($links = caGetBrowseLinks($t_object, 'ca_objects.artwork_type', ['template' => '<l>^ca_objects.artwork_type</l>', 'linkTemplate' => '^LINK'])) {
@@ -148,16 +148,16 @@ if($show_nav){
 									}
 								}
 ?>
-							<ifdef code="ca_objects.credit_line">
+							{{{<ifdef code="ca_objects.credit_line">
 								<dt><?= _t('Credit Line'); ?></dt>
 								<dd>^ca_objects.credit_line</dd>
-							</ifdef>
-							<ifdef code="ca_objects.idno">
+							</ifdef>}}}
+							{{{<ifdef code="ca_objects.idno">
 								<dt><?= _t('Accession Number'); ?></dt>
 								<dd>^ca_objects.idno</dd>
-							</ifdef>
+							</ifdef>}}}
 							
-						</dl>}}}
+						</dl>
 					</div>
 					<div class="col-md-4 pb-3">
 						{{{<dl>
