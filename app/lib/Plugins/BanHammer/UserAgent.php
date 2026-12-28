@@ -68,7 +68,7 @@ class WLPlugBanHammerUserAgent Extends BaseBanHammerPlugin  {
 		if(isset($ip_to_ua[$ip]) && ($ip_to_ua[$ip] !== $request_useragent) && !($config['disableUAChangeBan'] ?? false)) {
 			if($log) { $log->logInfo(_t('[BanHammer::UserAgent] Banned ip %1 because user agent changed from %2 to %3', $ip, $ip_to_ua[$ip], $request_useragent)); }
 			self::setDetails(['details' => _t('User agent changed from %1 to %2', $ip_to_ua[$ip], $request_useragent)]);
-			return 2.0;		// permanent ban
+			return 1.0;	
 		}
 		$ip_to_ua[$ip] = $request_useragent;
 		if(sizeof($ip_to_ua) > 10000) {
