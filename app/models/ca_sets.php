@@ -2095,16 +2095,16 @@ class ca_sets extends BundlableLabelableBaseModelWithAttributes implements IBund
 
 		$set_processed_templates = $va_processed_templates = null;
 		if($ps_template = caGetOption('template', $pa_options, null)) {
-			$va_processed_templates = caProcessTemplateForIDs($ps_template, $t_rel_table->tableName(), $qr_res->getAllFieldValues('row_id'), array('returnAsArray' => true));
+			$va_processed_templates = caProcessTemplateForIDs($ps_template, $t_rel_table->tableName(), $qr_res->getAllFieldValues('row_id'), array('returnAsArray' => true, 'indexWithIDs' => true));
 			$qr_res->seek(0);
 		}
 		if($set_item_template = caGetOption('setItemTemplate', $pa_options, null)) {
-			$set_processed_templates = caProcessTemplateForIDs($set_item_template, 'ca_set_items', $qr_res->getAllFieldValues('set_item_id'), array('returnAsArray' => true));
+			$set_processed_templates = caProcessTemplateForIDs($set_item_template, 'ca_set_items', $qr_res->getAllFieldValues('set_item_id'), array('returnAsArray' => true, 'indexWithIDs' => true));
 			$qr_res->seek(0);
 		}
 
 		if($ps_templateDescription = caGetOption('templateDescription', $pa_options, null)) {
-			$va_processed_templates_description = caProcessTemplateForIDs($ps_templateDescription, $t_rel_table->tableName(), $qr_res->getAllFieldValues('row_id'), array('returnAsArray' => true));
+			$va_processed_templates_description = caProcessTemplateForIDs($ps_templateDescription, $t_rel_table->tableName(), $qr_res->getAllFieldValues('row_id'), array('returnAsArray' => true, 'indexWithIDs' => true));
 			$qr_res->seek(0);
 		}
 		
@@ -2118,7 +2118,7 @@ class ca_sets extends BundlableLabelableBaseModelWithAttributes implements IBund
 
 		while($qr_res->nextRow()) {
 			$va_row = $qr_res->getRow();
-			$row_ids[] = $va_row['row_id'];
+			$row_ids[] = $row_id = $va_row['row_id'];
 			
 			unset($va_row['media']);
 			
@@ -2204,13 +2204,13 @@ class ca_sets extends BundlableLabelableBaseModelWithAttributes implements IBund
 
 			$va_row['displayTemplate'] = '';
 			if($ps_template) {
-				$va_row['displayTemplate'] = array_shift($va_processed_templates);
+				$va_row['displayTemplate'] = $va_processed_templates[$row_id];
 			}
 			if($set_item_template) {
-				$va_row['displayTemplate'] .= array_shift($set_processed_templates);
+				$va_row['displayTemplate'] .= $set_processed_templates[$row_id];
 			}
 			if($ps_templateDescription) {
-				$va_row['displayTemplateDescription'] = array_shift($va_processed_templates_description);
+				$va_row['displayTemplateDescription'] = $va_processed_templates_description[$row_id];
 			}
 		
 			$va_items[$qr_res->get('set_item_id')][($qr_res->get('rel_locale_id') ? $qr_res->get('rel_locale_id') : 0)] = $va_row;
@@ -2638,7 +2638,7 @@ class ca_sets extends BundlableLabelableBaseModelWithAttributes implements IBund
 						INNER JOIN ca_attributes as a ON av.attribute_id = a.attribute_id
 						INNER JOIN ca_set_items as si ON si.item_id = a.row_id
 						WHERE a.table_num = ? AND av.item_id = ? AND si.set_id = ?					
-						", array($t_set_item->tableNum(), $vn_is_primary_item_id, $vn_set_id));
+						", [$t_set_item->tableNum(), $vn_is_primary_item_id, $vn_set_id]);
 					if($qr_primary_items->numRows()){
 						$va_tmp = array();
 						while($qr_primary_items->nextRow()){
@@ -2646,16 +2646,16 @@ class ca_sets extends BundlableLabelableBaseModelWithAttributes implements IBund
 						}
 						$va_primary_set_item_ids_for_set[$vn_set_id] = $va_tmp;
 					} else {
-						$va_tmp = array();
+						$va_tmp = [];
 						$qr_any = $o_db->query("
 							SELECT si.item_id, si.row_id
 							FROM ca_set_items si 
 							INNER JOIN ca_objects as o on o.object_id = si.row_id
 							INNER JOIN ca_objects_x_object_representations as oxr on oxr.object_id = o.object_id
 							INNER JOIN ca_object_representations as r on r.representation_id = oxr.representation_id
-							WHERE si.set_id = ?		AND r.access = 1
-							ORDER BY rand()
-							", array($vn_set_id));
+							WHERE si.set_id = ?		AND r.access = 1 AND o.access = 1
+							ORDER BY rand() LIMIT 1
+							", [$vn_set_id]);
 						if($qr_any && $qr_any->nextRow()) {
 							$va_tmp[] = $qr_any->get("item_id");
 						}
@@ -2667,7 +2667,7 @@ class ca_sets extends BundlableLabelableBaseModelWithAttributes implements IBund
 		$t_set = new ca_sets();
 		foreach($pa_set_ids as $vn_set_id) {
 			if ($t_set->load($vn_set_id)) {
-				if(is_array($va_primary_set_item_ids_for_set[$vn_set_id])){
+				if(is_array($va_primary_set_item_ids_for_set[$vn_set_id]) && sizeof($va_primary_set_item_ids_for_set[$vn_set_id])){
 					$pa_options["item_ids"] = $va_primary_set_item_ids_for_set[$vn_set_id];
 					$pa_options["limit"] = null;
 				}else{
@@ -2971,7 +2971,9 @@ class ca_sets extends BundlableLabelableBaseModelWithAttributes implements IBund
 									FROM ca_sets cs
 									INNER JOIN ca_users AS cu ON cs.user_id = cu.user_id
 									INNER JOIN ca_set_labels AS csl ON csl.set_id = cs.set_id
+
 									LEFT JOIN ca_set_type_restrictions AS cstr ON cs.set_id = cstr.set_id
+
 									".(sizeof($va_sql_wheres) ? "WHERE " : "")." ".join(" AND ", $va_sql_wheres)."
 									{$sort_sql}
 									", $va_sql_params);
@@ -4037,15 +4039,20 @@ class ca_sets extends BundlableLabelableBaseModelWithAttributes implements IBund
 			}
 		}
 		
-		if (!($t_instance = Datamodel::getInstanceByTableNum($this->get('table_num')))) { return false; }
+		if (!($t_instance = Datamodel::getInstanceByTableNum($this->get('editor_type')))) { return false; }
 
-		$type_list = $t_instance->getTypeList();
+		if ($t_instance instanceof BaseRelationshipModel) { // interstitial type restrictions
+			$type_list = $t_instance->getRelationshipTypes();
+		} else { // "normal" (list-based) type restrictions
+			$type_list = $t_instance->getTypeList();
+		}
 		
 		$current_restrictions = $this->getTypeRestrictions();
 		$current_type_ids = [];
 		foreach($current_restrictions as $i => $restriction) {
 			$current_type_ids[$restriction['type_id']] = $restriction['restriction_id'];
 		}
+
 		foreach($type_list as $type_id => $type_info) {
 			if(in_array($type_id, $type_ids)) {
 				// need to set

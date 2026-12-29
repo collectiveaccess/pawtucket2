@@ -46,6 +46,9 @@ $in_lightboxes = $this->getVar('inLightboxes') ?? [];
 $media_options = array_merge($media_options, [
 	'id' => 'mediaviewer'
 ]);
+
+
+$curators_comment = $t_object->get('ca_objects.curators_comment', ['locale' => $locale]);
 ?>
 <script>
 	pawtucketUIApps['geoMapper'] = <?= json_encode($map_options); ?>;
@@ -90,29 +93,27 @@ if($show_nav){
 
 	<div class="row">
 		<div class="col-md-6 py-3">
-			{{{<ifdef code="ca_objects.ts_storyid"><iframe width="100%" height="720" src="https://share.theirstory.io/story/^ca_objects.ts_storyid?autoscroll=true" title="Karen Sandler interview with FOSSDA" frameborder="0" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share" allowfullscreen></iframe></ifdef>}}}
+			{{{<ifdef code="ca_objects.ts_storyid"><iframe width="100%" height="720" src="^ca_objects.ts_storyid?autoscroll=true" title="Interview" frameborder="0" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share" allowfullscreen></iframe></ifdef>}}}
 		</div>
 		<div class="col-md-6 pt-3">
 			<div class="bg-light py-3 px-4 mb-3 h-100"><!-- height is to make the gray background of box same height as the containing row -->			
-				{{{<dl class="mb-0">
-					<ifdef code="ca_objects.public_description">
+				<dl class="mb-0">
+					<?php if($desc = $t_object->get("ca_objects.public_description")) { ?>
 						<dt>Description</dt>
 						<dd class="externalLinks">
 <?php
-						if(mb_strlen($t_object->get("ca_objects.public_description")) > 1650){
+						if(mb_strlen($desc) > 1650){
 ?>
-							<div id="readMoreDiv_public_description" class="readMore readMoreOralHistory">^ca_objects.public_description</div>
+							<div id="readMoreDiv_public_description" class="readMore readMoreOralHistory"><?= $desc; ?></div>
 							<button id="readMoreBtn" class="btn btn-white btn-sm mt-2 readMoreButton" hx-on:click="htmx.toggleClass(htmx.find('#readMoreDiv_public_description'), 'readMoreExpanded'); htmx.toggleClass(htmx.find('#readMoreBtn'), 'readMoreButtonExpanded');" aria-label="Read More / Less"></button>		
 <?php
 						}else{
-?>
-							^ca_objects.public_description		
-<?php						
+							print $desc;						
 						}
 ?>
 						</dd>
-					</ifdef>
-				</dl>}}}
+					<?php } ?>
+				</dl>
 
 
 			</div>
@@ -122,7 +123,6 @@ if($show_nav){
 	<div class="row">
 		<div class="col-md-6 offset-md-6 text-center">
 			<div class="pt-4">
-				{{{<ifdef code="ca_objects.curators_comment"><span id="curatorCommentsButton" class="curatorCommentsShowHide collapse show"><button class="btn btn-primary me-4 mb-2" type="button" data-bs-toggle="collapse" data-bs-target=".curatorCommentsShowHide" aria-expanded="false" aria-controls="curatorComments curatorCommentsButton"><i class='bi bi-justify'></i> Curator's Comment</button></span></ifdef>}}}
 <?php
 				if($inquire_enabled) {
 					print caNavLink($this->request, "<i class='bi bi-chat-left'></i> "._t("Feedback"), "btn btn-primary me-4 mb-2", "", "Contact", "Form", array("inquire_type" => "item_inquiry", "table" => "ca_objects", "id" => $id));
@@ -134,15 +134,6 @@ if($show_nav){
 			</div>
 		</div>
 	</div>
-{{{<ifdef code="ca_objects.curators_comment">
-	<div id="curatorComments" class="row curatorCommentsShowHide collapse pt-3">
-		<div class="fw-bold">Curator's Comment</div>
-		<div class="pt-2 externalLinks">
-			^ca_objects.curators_comment
-			<div class="pt-2"><button class="btn btn-primary" type="button" data-bs-toggle="collapse" data-bs-target=".curatorCommentsShowHide" aria-expanded="false" aria-controls="curatorCommentsLabel curatorComments curatorCommentsButton">Hide</button></div>
-		</div>
-	</div>
-</ifdef>}}}
 	<div class="row mb-5">
 		<div class="col-md-6 mt-4">
 			<div class="bg-light py-3 px-4 mb-3">
@@ -223,21 +214,30 @@ if($show_nav){
 							#$va_popover = array("data-container" => "body", "data-toggle" => "popover", "data-placement" => "auto", "data-html" => "true", "data-title" => $va_subject["name_singular"], "data-content" => $t_list_item->get("ca_list_item_labels.description"),  "data-trigger" => "hover");
 							$va_popover = array("data-container" => "body", "data-bs-toggle" => "tooltip", "data-bs-placement" => "top", "data-bs-html" => "true", "title" => $t_list_item->get("ca_list_item_labels.description"));							
 						}
-						$va_subjects_sorted[$va_subject["name_singular"]] = caNavLink($this->request, $va_subject["name_singular"], "btn btn-small btn-light me-2 mb-2", "", "Browse", "objects", array("facet" => "term_facet", "id" => $va_subject["item_id"]), $va_popover);
+						#$va_subjects_sorted[$va_subject["name_singular"]] = caNavLink($this->request, $va_subject["name_singular"], "btn btn-small btn-light me-2 mb-2", "", "Browse", "objects", array("facet" => "term_facet", "id" => $va_subject["item_id"]), $va_popover);
+						$va_subjects_sorted[$va_subject["name_singular"]] = caNavLink($this->request, $va_subject["name_singular"], "btn btn-small btn-light me-2 mb-2", "", "Browse", "objects", array("facet" => "term_facet", "id" => $va_subject["item_id"]));
 						$va_list_ids[] = $va_subject["item_id"];
 					}
 					ksort($va_subjects_sorted);
-					print "<div class='pb-3'><div class='fw-bold mb-2'>Keyword".((sizeof($va_subjects) > 1) ? "s" : "")." ".caNavLink($this->request, "<i class='bi bi-info-circle'></i>", "", "", "About", "keywords", null, array("target" => "_blank", "data-container" => "body", "data-toggle" => "popover", "data-placement" => "auto", "data-html" => "true", "data-content" => _t("Click for keyword definitions"),  "data-trigger" => "hover"))."</div>";
+					print "<div class='pb-3'><div class='fw-bold mb-2'>Keyword".((sizeof($va_subjects) > 1) ? "s" : "")." ".caNavLink($this->request, "<i class='bi bi-info-circle' role='img' aria-label='Keyword definitions'></i>", "", "", "About", "keywords", null, array("target" => "_blank", "data-container" => "body", "data-toggle" => "popover", "data-placement" => "auto", "data-html" => "true", "data-content" => _t("Click for keyword definitions"),  "data-trigger" => "hover"))."</div>";
 					print join("", $va_subjects_sorted);
 					print "</div>";
 				}
 			}
 ?>								
-			<div><div class='fw-bold mb-2'>This item is protected by copyright and/or related rights. <a data-bs-toggle="collapse" href="#rightsStatement" role="button" aria-expanded="false" aria-controls="rightsStatement"><i class='bi bi-info-circle'></i></a></div>
+			<div><div class='fw-bold mb-2'>This item is protected by copyright and/or related rights. <a data-bs-toggle="collapse" href="#rightsStatement" role="button" aria-expanded="false" aria-controls="rightsStatement"><i class='bi bi-info-circle' role='img' aria-label='Copyright and rights information'></i></a></div>
 				<div id="rightsStatement" class="collapse">{{{detail_rights_statement}}}</div>
 			</div>
 		</div>
 	</div>
+	<?php if($curators_comment) { ?>
+		<div id="curatorComments" class="row mb-5">
+			<div class="fw-bold"><?= ($locale == 'es_ES') ? "Comentario del curador" :  "Curator's Comment"; ?></div>
+			<div class="pt-2 externalLinks">
+				<?= $curators_comment; ?>
+			</div>
+		</div>
+	<?php } ?>
 <?php
 	# --- Related Items
 	# --- items from same donor (source set above) - if not anonymous

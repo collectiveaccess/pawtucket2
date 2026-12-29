@@ -116,14 +116,12 @@ $subject = $this->getVar("subject");
 </div>
 <!-- END: Primary media display <div>'s -->
 <!-- START: Media viewer caption -->
-
+<?php #print ($subject->tableName() == "ca_places") ? "<div id='mediaviewer-caption'></div>" : ""; ?>
+<div id='mediaviewer-caption'></div>
 <!-- END: Media viewer caption -->
 <!-- START: Media viewer controls -->
 <div class="row pt-1">
-	<div class="col-10">
-		<div id="mediaviewer-caption"></div>
-	</div>
-	<div class="col-2">
+	<div class="col-12">
 		<button class='btn btn-lg btn-white ps-0 ms-0 pe-2 me-1 mediaviewer-control pt-0' id="mediaviewer-previous" hx-on:click='window.mediaViewerManagers["mediaviewer"].renderPrevious();' aria-label='previous slide'><i class="bi bi-arrow-left"></i></button>
 		<button class='btn btn-lg btn-white ps-0 ms-0 mediaviewer-control pt-0' id="mediaviewer-next" hx-on:click='window.mediaViewerManagers["mediaviewer"].renderNext();' aria-label='next slide'><i class="bi bi-arrow-right"></i></button>
 	</div>
@@ -133,13 +131,13 @@ $subject = $this->getVar("subject");
 <!-- START: Full-window media overlay display <div>'s -->
 <dialog id="mediaviewer-overlay" class="mediaviewer-overlay position-fixed w-100 h-100 mw-100 mh-100 top-0 start-0 bg-white bg-opacity-75 p-0 m-0 overflow-hidden">
 	<div class="mediaviewer-overlay-controls bg-dark">
-		<div class="mediaviewer-overlay-navigation">
+		<div class="mediaviewer-overlay-navigation pt-2">
 			<button type="button" id="mediaviewer-overlay-previous" class="btn btn-link btn-lg p-0 text-light mediaviewer-control" hx-on:click='window.mediaViewerManagers["mediaviewer"].renderPrevious(true);' role='button' aria-label='previous slide'><i class="bi bi-arrow-left"></i></button>
 			<button type="button" id="mediaviewer-overlay-next" class="btn btn-link btn-lg p-0 text-light mediaviewer-control" hx-on:click='window.mediaViewerManagers["mediaviewer"].renderNext(true);' role='button' aria-label='next slide'><i class="bi bi-arrow-right"></i></button>
 			<span id="media-count" class="fs-5 ps-3"></span>
 		</div>
 		<div id="mediaviewer-overlay-caption" class="mediaviewer-caption"></div>
-		<div class="mediaviewer-overlay-close">
+		<div class="mediaviewer-overlay-close pt-2">
 			<button type="button" class="btn btn-link btn-lg p-0 text-light" hx-on:click='window.mediaViewerManagers["mediaviewer"].hideOverlay();' role='button' aria-label='close dialog'><i class="bi bi-x-lg"></i></button>
 		</div>
 	</div>

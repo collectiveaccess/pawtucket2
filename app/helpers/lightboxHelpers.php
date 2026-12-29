@@ -114,6 +114,7 @@ function caGetLightboxesForItem(BaseModel $t_subject) {
  *
  */
 function caItemIsInUserLightbox(BaseModel|SearchResult $t_subject, ?int $user_id, ?array $options=null) {
+	if(!caDisplayLightbox()) { return false; }
 	$t_set = new ca_sets();
 	$item_set_ids = $t_set->getSetIDsForItem($t_subject->tableName(), $t_subject->getPrimaryKey(), []);
 	

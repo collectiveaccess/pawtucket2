@@ -65,7 +65,7 @@ function makeMap(options) {
 								return el;
 							}, { minWidth: 400, maxWidth : 560, maxHeight: 300, keepInView: true, autoPan: true });
 				} else {
-					m.bindPopup((typeof myVar === "string") ? Object.values(data[index].info).join("<br>") : data[index].info); 
+					m.bindPopup((typeof data[index].info === "string") ? data[index].info : Object.values(data[index].info).join("<br>")); 
 				}
 			}
 		}

@@ -65,7 +65,7 @@ foreach($va_facet_content as $vn_id => $va_item) {
 	$vn_c++;
 }
 print '<div class="position-absolute end-0 w-auto pe-3"><button type="button" class="btn-close" aria-label="'._t("Close").'" data-bs-toggle="collapse" data-bs-target="#bMorePanel" aria-controls="bMorePanel" hx-on:click="htmx.toggleClass(htmx.find(\'#bRefine\'), \'d-none\')"></button></div>';
-print "<div id='bMoreHeading' class='flex-shrink-0'><div class='fw-semibold fs-4 text-capitalize pe-4 me-2 lh-sm'>".$va_facet_info["label_plural"]."<span class='fw-normal  fs-5'> (".sizeof($va_facet_content)." total)</span></div>";
+print "<div id='bMoreHeading' class='flex-shrink-0'><H2 class='fw-semibold fs-4 text-capitalize pe-4 me-2 lh-sm'>".$va_facet_info["label_plural"]."<span class='fw-normal  fs-5'> (".sizeof($va_facet_content)." total)</span></H2>";
 if($va_facet_info["group_mode"]== "alphabetical"){
 	print "<div class='text-center bRefineLetterBar'><nav class='nav nav-pills lh-1' id='bRefineLetterBar' aria-label='"._t("Skip to sections by letter")."'>";
 	foreach($va_letter_bar as $vs_letter){

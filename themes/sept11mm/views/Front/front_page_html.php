@@ -41,7 +41,7 @@
 <div class="container-flex">
 	<div class="hpHeroWrapper position-relative h-100 ">
 		<div class="hpHeroSlideshow h-100 w-100 z-1">
-			<div id="carouselExampleSlidesOnly" class="carousel slide carousel-fade h-100" data-bs-ride="carousel">
+			<div id="carouselSlidesOnly" class="carousel slide carousel-fade h-100" data-bs-ride="carousel" data-bs-pause="false">
 				<div class="carousel-inner h-100">
 					<div class="carousel-item h-100">
 						<div class="h-100 hpHero hpHero1 py-5"></div>
@@ -76,11 +76,44 @@
 					
 					
 				</div>
+				<div id="carouselButton" class="z-1 position-relative w-auto d-inline-block">
+					<button id="carouselToggleBtn" class="btn btn-white py-0 px-1 fs-6">
+						<span class="btn-icon">⏸</span> <span class="btn-text">Pause</span>
+					</button>
+				</div>
 			</div>
 		</div>
 		
-		
-		
+<script>
+document.addEventListener('DOMContentLoaded', function () {
+  const thecarousel = document.getElementById('carouselSlidesOnly')
+  const carousel = bootstrap.Carousel.getOrCreateInstance(thecarousel);
+
+  // 2. Setup Toggle Button Elements
+  const toggleBtn = document.querySelector('#carouselToggleBtn');
+  const btnIcon = toggleBtn.querySelector('.btn-icon');
+  const btnText = toggleBtn.querySelector('.btn-text');
+  
+  let isPlaying = true; // State tracker
+
+  // 3. Click Event Listener
+  toggleBtn.addEventListener('click', function () {
+    if (isPlaying) {
+      // Pause the carousel
+      carousel.pause();
+      btnIcon.textContent = '▶';
+      btnText.textContent = 'Play';
+      isPlaying = false;
+    } else {
+      // Resume the carousel
+      carousel.cycle();
+      btnIcon.textContent = '⏸';
+      btnText.textContent = 'Pause';
+      isPlaying = true;
+    }
+  });
+});
+</script>		
 		
 		
 		<div class="container py-5 position-relative z-3">

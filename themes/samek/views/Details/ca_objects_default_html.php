@@ -97,23 +97,23 @@ if($show_nav){
 			<div class="bg-body-tertiary py-3 px-4 mb-3">
 				<div class="row">
 					<div class="col">				
-						{{{<dl class="mb-0">
+						<dl class="mb-0">
 
-							<H1 class="fs-3">^ca_objects.preferred_labels.name</H1>
+							<H1 class="fs-3">{{{^ca_objects.preferred_labels.name}}}</H1>
 							<hr class="mb-3">
 
 							<?= $this->render("Details/snippets/related_entities_by_rel_type_html.php"); ?>
-							<if rule="length(^ca_objects.creation_date_display) > 0">
+							{{{<if rule="length(^ca_objects.creation_date_display) > 0">
 								<ifdef code="ca_objects.creation_date_display">
 									<dt><?= _t('Date'); ?></dt>
 									<dd>^ca_objects.creation_date_display</dd>
 								</ifdef>
-							</if>
+							</if>}}}
 		
-							<ifdef code="ca_objects.medium_container.display_medium_support">
+							{{{<ifdef code="ca_objects.medium_container.display_medium_support">
 								<dt><?= _t('Medium'); ?></dt>
 								<dd>^ca_objects.medium_container.display_medium_support</dd>
-							</ifdef>
+							</ifdef>}}}
 							<?php
 								if($t_object->get("ca_objects.style")){
 									if($acc_links = caGetBrowseLinks($t_object, 'ca_objects.style', ['template' => '<l>^ca_objects.style</l>', 'linkTemplate' => '^LINK'])) {
@@ -124,10 +124,10 @@ if($show_nav){
 									}
 								}
 							?>
-							<ifdef code="ca_objects.dimensions.display_dimensions">
+							{{{<ifdef code="ca_objects.dimensions.display_dimensions">
 								<dt><?= _t('Dimensions'); ?></dt>
 								<dd><unit delimiter="<br>">^ca_objects.dimensions.display_dimensions (^ca_objects.dimensions.Type)</unit></dd>
-							</ifdef>
+							</ifdef>}}}
 <?php
 	$credits = $t_object->get('ca_objects.credit_line', ['returnWithStructure' => true]);
 	if(is_array($credits)) { $credits = array_shift($credits); }
@@ -150,27 +150,27 @@ if($show_nav){
 		}
 	}
 ?>
-							<ifdef code="ca_objects.idno">
+							{{{<ifdef code="ca_objects.idno">
 								<dt><?= _t('Accession Number'); ?></dt>
 								<dd>^ca_objects.idno</dd>
-							</ifdef>
+							</ifdef>}}}
 
 							<hr>
 
-							<ifdef code="ca_objects.on_view.on_view_type">
+							{{{<ifdef code="ca_objects.on_view.on_view_type">
 								<dt><?= _t('On View/Off View'); ?></dt>
 								<dd>^ca_objects.on_view.on_view_type</dd>
-							</ifdef>
+							</ifdef>}}}
 
-							<ifdef code="ca_objects.on_view.view_location">
+							{{{<ifdef code="ca_objects.on_view.view_location">
 								<dt><?= _t('View Location'); ?></dt>
 								<dd>^ca_objects.on_view.view_location</dd>
-							</ifdef>
+							</ifdef>}}}
 
-							<ifdef code="ca_objects.copyright_text">
+							{{{<ifdef code="ca_objects.copyright_text">
 								<dt><?= _t('Copyright'); ?></dt>
 								<dd>^ca_objects.copyright_type ^ca_objects.copyright_text</dd>
-							</ifdef>
+							</ifdef>}}}
 
 							<?php
 								if($t_object->get("ca_objects.academic_tags")){
@@ -205,22 +205,22 @@ if($show_nav){
 								}
 							?>
 
-							<ifdef code="ca_objects.marks_inscription.marks_text">
+							{{{<ifdef code="ca_objects.marks_inscription.marks_text">
 								<dt><?= _t('Marks/Inscription'); ?></dt>
 								<dd>^ca_objects.marks_inscription.marks_text</dd>
-							</ifdef>
+							</ifdef>}}}
 
-							<ifdef code="ca_objects.related_resources.resource_citation | ca_objects.related_resources.resource_url">
+							{{{<ifdef code="ca_objects.related_resources.resource_citation | ca_objects.related_resources.resource_url">
 								<dt><?= _t('Related Resources'); ?></dt>
 								<dd><unit delimiter="<br>">^ca_objects.related_resources.resource_citation, <a href="^ca_objects.related_resources.resource_url" target="_blank" rel="noopener noreferrer">^ca_objects.related_resources.resource_url</a></unit></dd>
-							</ifdef>
+							</ifdef>}}}
 
-							<ifdef code="ca_objects.label_copy.label_copy_text">
+							{{{<ifdef code="ca_objects.label_copy.label_copy_text">
 								<dt><?= _t('Label'); ?></dt>
 								<dd>^ca_objects.label_copy.label_copy_text</dd>
-							</ifdef>
+							</ifdef>}}}
 
-						</dl>}}}
+						</dl>
 
 						{{{<dl class="mb-0">
 							<ifcount code="ca_collections" min="1">
