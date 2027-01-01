@@ -36,15 +36,15 @@ class LoginRegController extends BasePawtucketController {
 	/**
 	 *
 	 */
-	public function __construct(&$po_request, &$po_response, $pa_view_paths=null) {
-		parent::__construct($po_request, $po_response, $pa_view_paths);
+	public function __construct(&$request, &$response, $view_paths=null) {
+		parent::__construct($request, $response, $view_paths);
 
-		if ($po_request->getAppConfig()->get(['dontAllowRegistrationAndLogin', 'dont_allow_registration_and_login'])) {
+		if ($request->getAppConfig()->get(['dontAllowRegistrationAndLogin', 'dont_allow_registration_and_login'])) {
 			throw new ApplicationException('Login/registration not allowed');
 		}
 		
 		if (AuthenticationManager::supports(__CA_AUTH_ADAPTER_FEATURE_USE_ADAPTER_LOGIN_FORM__)) {
-		    $vb_auth_success = $po_request->doAuthentication(array('dont_redirect' => true, 'noPublicUsers' => false, 'allow_external_auth' => ($po_request->getController() == 'LoginReg')));
+		    $auth_success = $request->doAuthentication(array('dont_redirect' => true, 'noPublicUsers' => false, 'allow_external_auth' => ($request->getController() == 'LoginReg')));
 		}
 		
 		caSetPageCSSClasses(array("loginreg"));
@@ -53,7 +53,14 @@ class LoginRegController extends BasePawtucketController {
 	/**
 	 *
 	 */
-	public function loginForm() {
+	function loginForm() {
+		if (AuthenticationManager::supports(__CA_AUTH_ADAPTER_FEATURE_USE_ADAPTER_LOGIN_FORM__)) {
+			if($this->request->isLoggedIn()) {
+				$this->notification->addNotification(_t("You have been logged in"), __NOTIFICATION_TYPE_INFO__);
+			}
+			$this->redirect(caNavUrl($this->request, '', 'Front', 'Index'));
+			return;
+		}
 		MetaTagManager::setWindowTitle($this->request->config->get("app_display_name").$this->request->config->get("page_title_delimiter")._t("Login"));
 		$this->render("LoginReg/form_login_html.php");
 	}
@@ -166,17 +173,11 @@ class LoginRegController extends BasePawtucketController {
 				if($ps_email != $t_user->get("user_name")){
 					# --- does deleted user login record for this user already exist?
 					# --- (look for active records only; inactive records will effectively block reregistration)
-					$t_user_check = new ca_users();
-					$vb_user_exists_but_is_deleted = false;
-					if ($t_user_check->load(array('user_name' => $ps_email))) {
-						if ((int)$t_user_check->get('userclass') == 255) {
-							if ($t_user_check->get('active') == 1) {
-								// yeah... so allow registration
-								$vb_user_exists_but_is_deleted = true;
-							} else {
-								// existing inactive user record blocks registration
-								$va_errors["email"] = _t("User cannot register");
-							}
+					if ($t_user_check = ca_users::find(['user_name' => $ps_email, 'userclass' => ['IN' => [1, 255]]], ['returnAs' => 'firstModelInstance'])) {
+						if ($t_user_check->get('userclass') == 255) {
+							$va_errors["email"] = _t("This email address has been used aleady");
+						} elseif ((int)$t_user_check->get('active') === 0) {
+							$va_errors["email"] = _t("Tis email address cannot ve used");
 						} else {
 							// already valid login with this user name
 							$va_errors["email"] = _t("A user has already registered with this email address");
@@ -447,34 +448,25 @@ class LoginRegController extends BasePawtucketController {
 			}
 		}
 
-		# --- does deleted user login record for this user already exist?
-		# --- (look for active records only; inactive records will effectively block reregistration)
-		$vb_user_exists_but_is_deleted = false;
-		if ($t_user->load(array('user_name' => $ps_email))) {
+		# --- does user login record for this address already exist?
+		if ($t_user = ca_users::find(['user_name' => $ps_email, 'userclass' => ['IN' => [1, 255]]], ['returnAs' => 'firstModelInstance'])) { 
 			if ((int)$t_user->get('userclass') == 255) {
-				if ($t_user->get('active') == 1) {
-					// yeah... so allow registration
-					$vb_user_exists_but_is_deleted = true;
-				} else {
-					// existing inactive user record blocks registration
-					$va_errors["email"] = _t("User cannot register");
-				}
+				// existing inactive user record blocks registration
+				$va_errors["email"] = _t("User cannot register");
+			} elseif((int)$t_user->get('active') === 0) {
+				$va_errors["email"] = _t("Account is disabled");
 			} else {
 				// already valid login with this user name
 				$va_errors["email"] = _t("A user has already registered with this email address");
 			}
 		}
-		if (!$vb_user_exists_but_is_deleted && !sizeof($va_errors)) {
+		if (!sizeof($va_errors)) {
 			$t_user->set("user_name", $ps_email);
 			if ($t_user->numErrors() > 0) {
 				$va_errors[$vs_f] = join("; ", $t_user->getErrors());
 			}
 		}
-		if($this->request->config->get('dont_approve_logins_on_registration')){
-			$t_user->set("active", 0);
-		} else {
-			$t_user->set("active", 1);
-		}
+		$t_user->set("active", $this->request->config->get('dont_approve_logins_on_registration') ? 0 : 1);
 		$t_user->set("entity_id", null);
 		$t_user->set("userclass", 1);		// 1=public-only
 
@@ -499,11 +491,7 @@ class LoginRegController extends BasePawtucketController {
 
 		if(sizeof($va_errors) == 0){
 			# --- there are no errors so make new user record
-			if ($vb_user_exists_but_is_deleted) {
-				$t_user->update();
-			} else {
-				$t_user->insert();
-			}
+			$t_user->insert();
 			$pn_user_id = $t_user->get("user_id");
 			if($t_user->numErrors()) {
 				$va_errors["register"] = join("; ", $t_user->getErrors());
@@ -626,8 +614,8 @@ class LoginRegController extends BasePawtucketController {
 		if (caValidateCSRFToken($this->request, null, ['notifications' => $this->notification])) {
 			$email = $this->request->getParameter('reset_email', pString);
 			$t_user = new ca_users();
-			if (!$t_user->load(["user_name" => $email])) {
-				$t_user->load(["email" => $email]);
+			if (!$t_user->load(["user_name" => $email, 'userclass' => 1, 'active' => 1])) {
+				$t_user->load(["email" => $email, 'userclass' => 1, 'active' => 1]);
 			}
 			if($t_user->getPrimaryKey() > 0) {
 				$t_user->requestPasswordReset();
@@ -690,7 +678,7 @@ class LoginRegController extends BasePawtucketController {
 		
 		$this->view->setVar('email', __CA_ADMIN_EMAIL__);
 
-		if($t_user->load($username)) {
+		if($t_user = ca_users::find(['user_name' => $username, 'userclass' => 1], ['returnAs' => 'firstModelInstance'])) { // only allow resets for front-end users
 			if($t_user->isValidToken($token)) {
 				if($pw !== $pw_check) {
 					$this->view->setVar('token', $token);
@@ -711,7 +699,6 @@ class LoginRegController extends BasePawtucketController {
 					} else {
 						$t_user->set('password', $pw);
 						$t_user->update();
-						print "pw is $pw";
 						$this->notification->addNotification(_t("Password was successfully changed. You can now log in with your new password."), __NOTIFICATION_TYPE_INFO__);
 						$this->view->setVar('notifications', $this->notification->getNotifications());
 	
