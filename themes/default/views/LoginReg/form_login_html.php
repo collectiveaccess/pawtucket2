@@ -7,7 +7,7 @@
  * ----------------------------------------------------------------------
  *
  * Software by Whirl-i-Gig (http://www.whirl-i-gig.com)
- * Copyright 2013-2024 Whirl-i-Gig
+ * Copyright 2013-2026 Whirl-i-Gig
  *
  * For more information visit http://www.CollectiveAccess.org
  *
@@ -62,7 +62,9 @@
 	if (!$this->request->config->get(['dontAllowRegistrationAndLogin', 'dont_allow_registration_and_login']) && !$this->request->config->get('dontAllowRegistration')) {
 		print '<div class="col-12 mb-2">'.caNavLink($this->request, _t("Click here to register"), "", "", "LoginReg", "registerForm", array()).'</div>';
 	}
-	print "<div class='col-12 mb-2'>".caNavLink($this->request, _t("Forgot your password?"), "", "", "LoginReg", "resetForm", array()).'</div>';
+	if(AuthenticationManager::supports(__CA_AUTH_ADAPTER_FEATURE_RESET_PASSWORDS__)) {
+		print "<div class='col-12 mb-2'>".caNavLink($this->request, _t("Forgot your password?"), "", "", "LoginReg", "resetForm", array()).'</div>';
+	}
 ?>
 	</div>
 </form>
