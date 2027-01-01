@@ -2746,6 +2746,10 @@ class BaseEditorController extends ActionController {
 			$this->response->setRedirect($this->request->config->get('error_display_url').'/n/2320?r='.urlencode($this->request->getFullUrlPath()));
 			return;
 		}
+		if (!caValidateCSRFToken($this->request, null, ['notifications' => $this->notification])) {
+			throw new ApplicationException(_t('CSRF check failed'));
+			return;
+		}
 		
 		$this->response->setContentType("application/json");
 
@@ -2755,19 +2759,21 @@ class BaseEditorController extends ActionController {
 		$stored_files = [];
 		
 		$user_dir = caGetMediaUploadPathForUser($user_id);
-
 		if(is_array($_FILES['files'])) {
 			// used by ca_object_representations bundle file uploader and media importer drag-and-drop file uploads
 			foreach($_FILES['files']['tmp_name'] as $i => $f) {
 				if(!strlen($f)) { continue; }
 				
 				$dest_filename = caEscapeFilenameForDownload(isset($_FILES['files']['name'][$i]) ? $_FILES['files']['name'][$i] : pathinfo($f, PATHINFO_FILENAME));
-				
-				if(caUsesExcludedFileExtension($f, $dest_filename)) { 
-					continue; 
+				if(!caIsAcceptableUploadedFileName($dest_filename)) {
+					continue;
+				}
+				$dest_path = "{$user_dir}/{$dest_filename}";
+				if(!caIsValidMediaImportDirectory(pathinfo($dest_path, PATHINFO_DIRNAME), ['user_id' => $user_id, 'userDirectoryOnly' => true])) { 
+					continue;
 				}
 				
-				if(!@copy($f, $dest_path = "{$user_dir}/{$dest_filename}")) { continue; }
+				if(!@copy($f, $dest_path)) { continue; }
 
 				$stored_files[$dest_filename] = caGetUserDirectoryName($this->request->getUserID())."/{$dest_filename}"; // only return the user directory and file name, not the entire path
 			}
@@ -2777,13 +2783,16 @@ class BaseEditorController extends ActionController {
 			foreach($_FILES as $k => $info) {
 				if(!is_array($info) || !array_key_exists('tmp_name', $info) || !strlen($info['tmp_name'])) { continue; }
 				
-				$dest_filename = isset($info['name']) ? $info['name'] : pathinfo($info['tmp_name'], PATHINFO_FILENAME);
-				
-				if(caUsesExcludedFileExtension($info['tmp_name'], $dest_filename)) { 
-					continue; 
+				$dest_filename = caEscapeFilenameForDownload(isset($info['name']) ? $info['name'] : pathinfo($info['tmp_name'], PATHINFO_FILENAME));
+				if(!caIsAcceptableUploadedFileName($dest_filename)) {
+					continue;
+				}
+				$dest_path = "{$user_dir}/{$dest_filename}";
+				if(!caIsValidMediaImportDirectory($dest_path, ['user_id' => $user_id, 'userDirectoryOnly' => true])) { 
+					continue;
 				}
 				
-				if(!@copy($info['tmp_name'], $dest_path = "{$user_dir}/{$dest_filename}")) { continue; }
+				if(!@copy($info['tmp_name'], $dest_path)) { continue; }
 
 				$stored_files[$k] = caGetUserDirectoryName($this->request->getUserID())."/{$dest_filename}"; // only return the user directory and file name, not the entire path
 			}
