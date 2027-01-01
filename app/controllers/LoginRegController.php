@@ -27,8 +27,6 @@
  */
 require_once(__CA_LIB_DIR__."/ApplicationError.php");
 require_once(__CA_APP_DIR__.'/helpers/accessHelpers.php');
-require_once(__CA_MODELS_DIR__."/ca_users.php");
-require_once(__CA_MODELS_DIR__."/ca_user_groups.php");
 require_once(__CA_LIB_DIR__.'/pawtucket/BasePawtucketController.php');
 
 class LoginRegController extends BasePawtucketController {
@@ -54,6 +52,7 @@ class LoginRegController extends BasePawtucketController {
 	 *
 	 */
 	function loginForm() {
+		if(!$this->_loginIsEnabled()) { return; }
 		if (AuthenticationManager::supports(__CA_AUTH_ADAPTER_FEATURE_USE_ADAPTER_LOGIN_FORM__)) {
 			if($this->request->isLoggedIn()) {
 				$this->notification->addNotification(_t("You have been logged in"), __NOTIFICATION_TYPE_INFO__);
@@ -69,30 +68,22 @@ class LoginRegController extends BasePawtucketController {
 	 *
 	 */
 	public function registerForm($t_user = "") {
-		if (
-			$this->request->config->get(['dontAllowRegistrationAndLogin', 'dont_allow_registration_and_login'])
-			||
-			$this->request->config->get('dontAllowRegistration')
-		) {
-			$this->notification->addNotification(_t("Registration is not enabled"), __NOTIFICATION_TYPE_ERROR__);
-			$this->redirect(caNavUrl($this->request, '', 'Front', 'Index'));
-			return;
-		}
+		if(!$this->_registrationIsEnabled()) { return; }
 		MetaTagManager::setWindowTitle($this->request->config->get("app_display_name").$this->request->config->get("page_title_delimiter")._t("Register"));
 		if(!is_object($t_user)){
 			$t_user = new ca_users();
 		}
 		$this->view->setVar("t_user", $t_user);
 
-		$va_profile_prefs = $t_user->getValidPreferences('profile');
-		if (is_array($va_profile_prefs) && sizeof($va_profile_prefs)) {
-			$va_elements = array();
-			foreach($va_profile_prefs as $vs_pref) {
-				$va_pref_info = $t_user->getPreferenceInfo($vs_pref);
-				$va_elements[$vs_pref] = array('element' => $t_user->preferenceHtmlFormElement($vs_pref), 'formatted_element' => $t_user->preferenceHtmlFormElement($vs_pref, "<div><b>".$va_pref_info['label']."</b><br/>^ELEMENT</div>"), 'bs_formatted_element' => $t_user->preferenceHtmlFormElement($vs_pref, "<label for='pref_{$vs_pref}' class='col-sm-4 control-label'>".$va_pref_info['label']."</label><div class='col-sm-7'>^ELEMENT</div><!-- end col-sm-7 -->\n", array("classname" => "form-control")), 'info' => $va_pref_info, 'label' => $va_pref_info['label']);
+		$profile_prefs = $t_user->getValidPreferences('profile');
+		if (is_array($profile_prefs) && sizeof($profile_prefs)) {
+			$elements = [];
+			foreach($profile_prefs as $pref) {
+				$pref_info = $t_user->getPreferenceInfo($pref);
+				$elements[$pref] = array('element' => $t_user->preferenceHtmlFormElement($pref), 'formatted_element' => $t_user->preferenceHtmlFormElement($pref, "<div><b>".$pref_info['label']."</b><br/>^ELEMENT</div>"), 'bs_formatted_element' => $t_user->preferenceHtmlFormElement($pref, "<label for='pref_{$pref}' class='col-sm-4 control-label'>".$pref_info['label']."</label><div class='col-sm-7'>^ELEMENT</div><!-- end col-sm-7 -->\n", array("classname" => "form-control")), 'info' => $pref_info, 'label' => $pref_info['label']);
 			}
 
-			$this->view->setVar("profile_settings", $va_elements);
+			$this->view->setVar("profile_settings", $elements);
 		}
 
 		$this->render("LoginReg/form_register_html.php");
@@ -101,16 +92,10 @@ class LoginRegController extends BasePawtucketController {
 	/**
 	 *
 	 */
-	public function profileForm($t_user = "") {
+	function profileForm(?ca_users $t_user=null) {
+		if(!$this->_loginIsEnabled()) { return; }
 		if(!$this->request->isLoggedIn()){
 			$this->notification->addNotification(_t("User is not logged in"), __NOTIFICATION_TYPE_ERROR__);
-			$this->redirect(caNavUrl($this->request, '', 'Front', 'Index'));
-			return;
-		}
-		if (
-			$this->request->config->get(['dontAllowRegistrationAndLogin', 'dont_allow_registration_and_login'])
-		) {
-			$this->notification->addNotification(_t("Login/registration not allowed"), __NOTIFICATION_TYPE_ERROR__);
 			$this->redirect(caNavUrl($this->request, '', 'Front', 'Index'));
 			return;
 		}
@@ -118,17 +103,22 @@ class LoginRegController extends BasePawtucketController {
 		if(!is_object($t_user)){
 			$t_user = $this->request->user;
 		}
+		if((int)$t_user->get('userclass') !== 1) { 
+			$this->notification->addNotification(_t("User cannot set profile"), __NOTIFICATION_TYPE_ERROR__);
+			$this->redirect(caNavUrl($this->request, '', 'Front', 'Index'));
+			return;
+		}
 		$this->view->setVar("t_user", $t_user);
 	
-		$va_profile_prefs = $t_user->getValidPreferences('profile');
-		if (is_array($va_profile_prefs) && sizeof($va_profile_prefs)) {
-			$va_elements = array();
-			foreach($va_profile_prefs as $vs_pref) {
-				$va_pref_info = $t_user->getPreferenceInfo($vs_pref);
-				$va_elements[$vs_pref] = array('element' => $t_user->preferenceHtmlFormElement($vs_pref), 'formatted_element' => $t_user->preferenceHtmlFormElement($vs_pref, "<div><b>".$va_pref_info['label']."</b><br/>^ELEMENT</div>"), 'bs_formatted_element' => $t_user->preferenceHtmlFormElement($vs_pref, "<label for='".$vs_pref."' class='col-sm-4 control-label'>".$va_pref_info['label']."</label><div class='col-sm-7'>^ELEMENT</div><!-- end col-sm-7 -->\n", array("classname" => "form-control")), 'info' => $va_pref_info, 'label' => $va_pref_info['label']);
+		$profile_prefs = $t_user->getValidPreferences('profile');
+		if (is_array($profile_prefs) && sizeof($profile_prefs)) {
+			$elements = [];
+			foreach($profile_prefs as $pref) {
+				$pref_info = $t_user->getPreferenceInfo($pref);
+				$elements[$pref] = array('element' => $t_user->preferenceHtmlFormElement($pref), 'formatted_element' => $t_user->preferenceHtmlFormElement($pref, "<div><b>".$pref_info['label']."</b><br/>^ELEMENT</div>"), 'bs_formatted_element' => $t_user->preferenceHtmlFormElement($pref, "<label for='".$pref."' class='col-sm-4 control-label'>".$pref_info['label']."</label><div class='col-sm-7'>^ELEMENT</div><!-- end col-sm-7 -->\n", array("classname" => "form-control")), 'info' => $pref_info, 'label' => $pref_info['label']);
 			}
 
-			$this->view->setVar("profile_settings", $va_elements);
+			$this->view->setVar("profile_settings", $elements);
 		}
 
 		$this->render("LoginReg/form_profile_html.php");
@@ -138,131 +128,126 @@ class LoginRegController extends BasePawtucketController {
 	 *
 	 */
 	public function profileSave() {
+		if(!$this->_loginIsEnabled()) { return; }
 		if (caValidateCSRFToken($this->request, null, ['notifications' => $this->notification])) {
 			if(!$this->request->isLoggedIn()){
 				$this->notification->addNotification(_t("User is not logged in"), __NOTIFICATION_TYPE_ERROR__);
 				$this->redirect(caNavUrl($this->request, '', 'Front', 'Index'));
 				return;
 			}
-			if (
-				$this->request->config->get(['dontAllowRegistrationAndLogin', 'dont_allow_registration_and_login'])
-			) {
-				$this->notification->addNotification(_t("Login/registration not allowed"), __NOTIFICATION_TYPE_ERROR__);
-				$this->redirect(caNavUrl($this->request, '', 'Front', 'Index'));
-				return;
-			}
 			MetaTagManager::setWindowTitle(_t("User Profile"));
 			$t_user = $this->request->user;
-			$t_user->purify(true);
+			
+			if((int)$t_user->get('userclass') === 1) { 
+				$t_user->purify(true);
+		
+				$email = html_entity_decode(strip_tags($this->request->getParameter("email", pString)));
+				$fname = strip_tags($this->request->getParameter("fname", pString));
+				$lname = strip_tags($this->request->getParameter("lname", pString));
+				$password = html_entity_decode(strip_tags($this->request->getParameter("password", pString)));
+				$password2 = html_entity_decode(strip_tags($this->request->getParameter("password2", pString)));
+	  
+				$security = strip_tags($this->request->getParameter("security", pString));
+				$group_code = strip_tags($this->request->getParameter("group_code", pString));
 	
-			$ps_email = html_entity_decode(strip_tags($this->request->getParameter("email", pString)));
-			$ps_fname = strip_tags($this->request->getParameter("fname", pString));
-			$ps_lname = strip_tags($this->request->getParameter("lname", pString));
-			$ps_password = html_entity_decode(strip_tags($this->request->getParameter("password", pString)));
-			$ps_password2 = html_entity_decode(strip_tags($this->request->getParameter("password2", pString)));
-  
-			$ps_security = strip_tags($this->request->getParameter("security", pString));
-			$ps_group_code = strip_tags($this->request->getParameter("group_code", pString));
-
-			$va_errors = [];
-
-			if (!caCheckEmailAddress($ps_email)) {
-				$va_errors["email"] = _t("E-mail address is not valid.");
-			}else{
-				# --- if the username is changing, make sure there isn't an account uwith the same user name already
-				if($ps_email != $t_user->get("user_name")){
-					# --- does deleted user login record for this user already exist?
-					# --- (look for active records only; inactive records will effectively block reregistration)
-					if ($t_user_check = ca_users::find(['user_name' => $ps_email, 'userclass' => ['IN' => [1, 255]]], ['returnAs' => 'firstModelInstance'])) {
-						if ($t_user_check->get('userclass') == 255) {
-							$va_errors["email"] = _t("This email address has been used aleady");
-						} elseif ((int)$t_user_check->get('active') === 0) {
-							$va_errors["email"] = _t("Tis email address cannot ve used");
+				$errors = [];
+	
+				if (!caCheckEmailAddress($email)) {
+					$errors["email"] = _t("E-mail address is not valid.");
+				} else {
+					# --- if the username is changing, make sure there isn't an account uwith the same user name already
+					if($email != $t_user->get("user_name")){
+						# --- does user login record for this email already exist?
+						if ($t_user_check = ca_users::find(['email' => $email], ['returnAs' => 'firstModelInstance'])) {
+							$errors["email"] = _t("A user has already registered with this email address");
+						}
+					}
+					if(!$errors["email"]) {
+						if($t_user->get('userclass') == 1) { 
+							$t_user->set("user_name", $email); 	// only set for public users
+							$t_user->set("email", $email);
 						} else {
-							// already valid login with this user name
-							$va_errors["email"] = _t("A user has already registered with this email address");
+							$errors["email"] = _t("Cannot set email address");
 						}
 					}
 				}
-				if(!$va_errors["email"]){
-					if($t_user->get('userclass') == 1) { $t_user->set("user_name", $ps_email); }	// only set for public users
-					$t_user->set("email", $ps_email);
+				if(!$fname) {
+					$errors["fname"] = _t("Please enter your first name");
+				} else {
+					$t_user->set("fname", $fname);
 				}
-			}
-			if (!$ps_fname) {
-				$va_errors["fname"] = _t("Please enter your first name");
-			}else{
-				$t_user->set("fname", $ps_fname);
-			}
-			if (!$ps_lname) {
-				$va_errors["lname"] = _t("Please enter your last name");
-			}else{
-				$t_user->set("lname", $ps_lname);
-			}
-			if ($ps_password) {
-				if($ps_password != $ps_password2){
-					$va_errors["password"] = _t("Passwords do not match");
+				if (!$lname) {
+					$errors["lname"] = _t("Please enter your last name");
+				} else {
+					$t_user->set("lname", $lname);
 				}
-				if(strlen($ps_password) < 4){
-					$va_errors["password"] = _t("Password must be at least 4 characters long");
-				}
-				if(!$va_errors["password"]){
-					$t_user->set("password", $ps_password);
-				}
-			}
-			
-			$t_group_to_join = null;
-			if (strlen($ps_group_code) && !($t_group_to_join = $this->_validateGroup($ps_group_code))){
-				$va_errors["group_code"] = _t("Group code %1 is not valid", $ps_group_code);
-			}
-			
-			// Check user profile responses
-			$va_profile_prefs = $t_user->getValidPreferences('profile');
-			if (is_array($va_profile_prefs) && sizeof($va_profile_prefs)) {
-				foreach($va_profile_prefs as $vs_pref) {
-					$vs_pref_value = $this->request->getParameter('pref_'.$vs_pref, pString);
-					if (!$t_user->isValidPreferenceValue($vs_pref, $vs_pref_value)) {
-						$va_errors[$vs_pref] = join("; ", $t_user->getErrors());
-
-						$t_user->clearErrors();
-					}else{
-						$t_user->setPreference($vs_pref, $this->request->getParameter('pref_'.$vs_pref, pString));
+				if ($password) {
+					if($password != $password2){
+						$errors["password"] = _t("Passwords do not match");
+					} elseif (!ca_users::applyPasswordPolicy($password)) {
+						$errors["password"] = _t("Password must %1", ca_users::getPasswordPolicyAsText());
+					} elseif (!ca_users::checkPasswordComplexity($password)) {
+						$errors["password"] = _t("Password is too easy to guess and was not set");
+					}
+					if(!$errors["password"]){
+						$t_user->set("password", $password);
 					}
 				}
-			}		
+				
+				$t_group_to_join = null;
+				if (strlen($group_code) && !($t_group_to_join = $this->_validateGroup($group_code))){
+					$errors["group_code"] = _t("Group code %1 is not valid", $group_code);
+				}
+				
+				// Check user profile responses
+				$profile_prefs = $t_user->getValidPreferences('profile');
+				if (is_array($profile_prefs) && sizeof($profile_prefs)) {
+					foreach($profile_prefs as $pref) {
+						$pref_value = $this->request->getParameter('pref_'.$pref, pString);
+						if (!$t_user->isValidPreferenceValue($pref, $pref_value)) {
+							$errors[$pref] = join("; ", $t_user->getErrors());
 	
-			if(sizeof($va_errors) == 0){
-				# --- there are no errors so update new user record
-				$t_user->update();
-				if($t_user->numErrors()) {
-					$va_errors["general"] = join("; ", $t_user->getErrors());
-				}else{
-					#success
-					
-					# User has provided a group code
-					if ($t_group_to_join && ($group_id = $t_group_to_join->getPrimaryKey())) {
-						if(!$t_user->inGroup($group_id)){
-							$t_user->addToGroups($group_id);
-							$vs_group_message = _t("You were added to group <em>%1</em>", $t_group_to_join->get('name'));
+							$t_user->clearErrors();
 						}else{
-							$vs_group_message = _t("You are already a member of group <em>%1</em>", $t_group_to_join->get('name'));
+							$t_user->setPreference($pref, $this->request->getParameter('pref_'.$pref, pString));
 						}
 					}
-
-					
-					$this->notification->addNotification(_t("Updated profile").($vs_group_message ? "<br/>{$vs_group_message}" : ""), __NOTIFICATION_TYPE_INFO__);
-					// If we are editing the user record of the currently logged in user
-					// we have a problem: the request object flushes out changes to its own user object
-					// for the logged-in user at the end of the request overwriting any changes we've made.
-					//
-					// To avoid this we check here to see if we're editing the currently logged-in
-					// user and reload the request's copy if needed.
-					$this->request->user->load($t_user->getPrimaryKey());
+				}		
+		
+				if(sizeof($errors) == 0){
+					# --- there are no errors so update new user record
+					$t_user->update();
+					if($t_user->numErrors()) {
+						$errors["general"] = join("; ", $t_user->getErrors());
+					} else {
+						#success
+						
+						# User has provided a group code
+						if ($t_group_to_join && ($group_id = $t_group_to_join->getPrimaryKey())) {
+							if(!$t_user->inGroup($group_id)){
+								$t_user->addToGroups($group_id);
+								$group_message = _t("You were added to group <em>%1</em>", $t_group_to_join->get('name'));
+							}else{
+								$group_message = _t("You are already a member of group <em>%1</em>", $t_group_to_join->get('name'));
+							}
+						}
+	
+						$this->notification->addNotification(_t("Updated profile").($group_message ? "<br/>{$group_message}" : ""), __NOTIFICATION_TYPE_INFO__);
+						// If we are editing the user record of the currently logged in user
+						// we have a problem: the request object flushes out changes to its own user object
+						// for the logged-in user at the end of the request overwriting any changes we've made.
+						//
+						// To avoid this we check here to see if we're editing the currently logged-in
+						// user and reload the request's copy if needed.
+						$this->request->user->load($t_user->getPrimaryKey());
+					}
 				}
+			} else {
+				$errors["general"] = _t('Cannot change profile');
 			}
-			if(sizeof($va_errors)){
+			if(sizeof($errors)){
 				$this->notification->addNotification(_t("There were errors, your profile could not be updated"), __NOTIFICATION_TYPE_ERROR__);
-				$this->view->setVar("errors", $va_errors);
+				$this->view->setVar("errors", $errors);
 			}
 		}
 		$this->profileForm();
@@ -272,6 +257,7 @@ class LoginRegController extends BasePawtucketController {
 	 *
 	 */
 	public function login() {
+		if(!$this->_loginIsEnabled()) { return; }
 		$group_id = Session::getVar("join_user_group_id");
 		if (!$this->request->doAuthentication(array('dont_redirect' => true, 'user_name' => html_entity_decode($this->request->getParameter('username', pString)), 'password' => html_entity_decode($this->request->getParameter('password', pString))))) {
 			$this->view->setVar("message", _t("Login failed"));
@@ -281,7 +267,7 @@ class LoginRegController extends BasePawtucketController {
 			if($group_id && $this->_validateGroup($group_id)){
 				if(!$this->request->user->inGroup($group_id)){
 					$this->request->user->addToGroups($group_id);
-					$vs_group_message = _t(" and added to the group");
+					$group_message = _t(" and added to the group");
 				}
 				Session::setVar('join_user_group_id', '');
 			}
@@ -289,22 +275,22 @@ class LoginRegController extends BasePawtucketController {
 				$this->view->setVar("message", _t("You are now logged in"));
 				$this->render("Form/reload_html.php");
 			}else{
-				$vs_controller = $vs_module_path = '';
-				if ($vs_default_action = $this->request->config->get('default_action')) {
-					$va_tmp = explode('/', $vs_default_action);
-					$vs_action = array_pop($va_tmp);
-					if (sizeof($va_tmp)) { $vs_controller = array_pop($va_tmp); }
-					if (sizeof($va_tmp)) { $vs_module_path = join('/', $va_tmp); }
+				$controller = $module_path = '';
+				if ($default_action = $this->request->config->get('default_action')) {
+					$tmp = explode('/', $default_action);
+					$action = array_pop($tmp);
+					if (sizeof($tmp)) { $controller = array_pop($tmp); }
+					if (sizeof($tmp)) { $module_path = join('/', $tmp); }
 				} else {
-					$vs_controller = 'Splash';
-					$vs_action = 'Index';
+					$controller = 'Front';
+					$action = 'Index';
 				}
-				$vs_url = caNavUrl($this->request, $vs_module_path, $vs_controller, $vs_action);
-				$this->notification->addNotification(_t("You have been logged in").($vs_group_message ? "<br/>{$vs_group_message}" : ""), __NOTIFICATION_TYPE_INFO__);
+				$url = caNavUrl($this->request, $module_path, $controller, $action);
+				$this->notification->addNotification(_t("You have been logged in").($group_message ? "<br/>{$group_message}" : ""), __NOTIFICATION_TYPE_INFO__);
 				
 				ca_ip_whitelist::whitelist($this->request, 24*60*60, 'Login');
 				
-				$this->response->setRedirect($vs_url);
+				$this->response->setRedirect($url);
 			}
 		}
 	}
@@ -313,20 +299,21 @@ class LoginRegController extends BasePawtucketController {
 	 *
 	 */
 	public function logout() {
-		if ($vs_default_action = $this->request->config->get('default_action')) {
-			$va_tmp = explode('/', $vs_default_action);
-			$vs_action = array_pop($va_tmp);
-			if (sizeof($va_tmp)) { $vs_controller = array_pop($va_tmp); }
-			if (sizeof($va_tmp)) { $vs_module_path = join('/', $va_tmp); }
+		if(!$this->_loginIsEnabled()) { return; }
+		if ($default_action = $this->request->config->get('default_action')) {
+			$tmp = explode('/', $default_action);
+			$action = array_pop($tmp);
+			if (sizeof($tmp)) { $controller = array_pop($tmp); }
+			if (sizeof($tmp)) { $module_path = join('/', $tmp); }
 		} else {
-			$vs_controller = 'Front';
-			$vs_action = 'Index';
+			$controller = 'Front';
+			$action = 'Index';
 		}
-		$vs_url = caNavUrl($this->request, $vs_module_path, $vs_controller, $vs_action);
+		$url = caNavUrl($this->request, $module_path, $controller, $action);
 
 		$this->request->deauthenticate();
 		$this->notification->addNotification(_t("You have been logged out"), __NOTIFICATION_TYPE_INFO__);
-		$this->response->setRedirect($vs_url);
+		$this->response->setRedirect($url);
 
 		$this->loginForm();
 	}
@@ -335,17 +322,9 @@ class LoginRegController extends BasePawtucketController {
 	 *
 	 */
 	public function register() {
+		if(!$this->_registrationIsEnabled()) { return; }
 		if (!caValidateCSRFToken($this->request, null, ['notifications' => $this->notification])) {
 			$this->registerForm();
-			return;
-		}
-		if (
-			$this->request->config->get(['dontAllowRegistrationAndLogin', 'dont_allow_registration_and_login'])
-			||
-			$this->request->config->get('dontAllowRegistration')
-		) {
-			$this->notification->addNotification(_t("Registration is not enabled"), __NOTIFICATION_TYPE_ERROR__);
-			$this->redirect(caNavUrl($this->request, '', 'Front', 'Index'));
 			return;
 		}
 		MetaTagManager::setWindowTitle($this->request->config->get("app_display_name").$this->request->config->get("page_title_delimiter")._t("Register"));
@@ -356,43 +335,43 @@ class LoginRegController extends BasePawtucketController {
 		$t_user->purify(true);
 
 		# --- process incoming registration attempt
-		$ps_email = html_entity_decode(strip_tags($this->request->getParameter("email", pString)));
-		$ps_fname = strip_tags($this->request->getParameter("fname", pString));
-		$ps_lname = strip_tags($this->request->getParameter("lname", pString));
-		$ps_password = html_entity_decode(strip_tags($this->request->getParameter("password", pString)));
-		$ps_password2 = html_entity_decode(strip_tags($this->request->getParameter("password2", pString)));
-		$ps_security = strip_tags($this->request->getParameter("security", pString));
-		$ps_captcha = strip_tags($this->request->getParameter("g-recaptcha-response", pString));
-		$ps_group_code = strip_tags($this->request->getParameter("group_code", pString));
+		$email = html_entity_decode(strip_tags($this->request->getParameter("email", pString)));
+		$fname = strip_tags($this->request->getParameter("fname", pString));
+		$lname = strip_tags($this->request->getParameter("lname", pString));
+		$password = html_entity_decode(strip_tags($this->request->getParameter("password", pString)));
+		$password2 = html_entity_decode(strip_tags($this->request->getParameter("password2", pString)));
+		$security = strip_tags($this->request->getParameter("security", pString));
+		$captcha = strip_tags($this->request->getParameter("g-recaptcha-response", pString));
+		$group_code = strip_tags($this->request->getParameter("group_code", pString));
 
-		$va_errors = array();
+		$errors = [];
 
-		if (!caCheckEmailAddress($ps_email)) {
-			$va_errors["email"] = _t("E-mail address is not valid.");
+		if (!caCheckEmailAddress($email)) {
+			$errors["email"] = _t("E-mail address is not valid.");
 		}else{
-			$t_user->set("email", $ps_email);
+			$t_user->set("email", $email);
 		}
-		if (!$ps_fname) {
-			$va_errors["fname"] = _t("Please enter your first name");
+		if (!$fname) {
+			$errors["fname"] = _t("Please enter your first name");
 		}else{
-			$t_user->set("fname", $ps_fname);
+			$t_user->set("fname", $fname);
 		}
-		if (!$ps_lname) {
-			$va_errors["lname"] = _t("Please enter your last name");
+		if (!$lname) {
+			$errors["lname"] = _t("Please enter your last name");
 		}else{
-			$t_user->set("lname", $ps_lname);
+			$t_user->set("lname", $lname);
 		}
-		if ((!$ps_password) || (!$ps_password2)) {
-			$va_errors["password"] = _t("Please enter and re-type your password.");
+		if ((!$password) || (!$password2)) {
+			$errors["password"] = _t("Please enter and re-type your password.");
 		}else{
-			if($ps_password != $ps_password2){
-				$va_errors["password"] = _t("Passwords do not match");
+			if($password != $password2){
+				$errors["password"] = _t("Passwords do not match");
 			}
-			if(strlen($ps_password) < 4){
-				$va_errors["password"] = _t("Password must be at least 4 characters long");
+			if(strlen($password) < 4){
+				$errors["password"] = _t("Password must be at least 4 characters long");
 			}
-			if(!$va_errors["password"]){
-				$t_user->set("password", $ps_password);
+			if(!$errors["password"]){
+				$t_user->set("password", $password);
 			}
 		}
 		$co_security = $this->request->config->get('registration_security');
@@ -403,45 +382,45 @@ class LoginRegController extends BasePawtucketController {
 			}
 		}
 		if($co_security == 'captcha'){
-			if(!$ps_captcha){
-					$va_errors["recaptcha"] = _t("Please complete the captcha");
+			if(!$captcha){
+					$errors["recaptcha"] = _t("Please complete the captcha");
 			} else {
-				$va_request = curl_init();
-				curl_setopt($va_request, CURLOPT_URL, 'https://www.google.com/recaptcha/api/siteverify');
-				curl_setopt($va_request, CURLOPT_HEADER, 0);
-				curl_setopt($va_request, CURLOPT_RETURNTRANSFER, 1);
-				curl_setopt($va_request, CURLOPT_POST, 1);
-				$va_request_params = ['secret'=>__CA_GOOGLE_RECAPTCHA_SECRET_KEY__, 'response'=>$ps_captcha];
-				curl_setopt($va_request, CURLOPT_POSTFIELDS, $va_request_params);
-				$va_captcha_resp = curl_exec($va_request);
-				$captcha_json = json_decode($va_captcha_resp, true);
+				$request = curl_init();
+				curl_setopt($request, CURLOPT_URL, 'https://www.google.com/recaptcha/api/siteverify');
+				curl_setopt($request, CURLOPT_HEADER, 0);
+				curl_setopt($request, CURLOPT_RETURNTRANSFER, 1);
+				curl_setopt($request, CURLOPT_POST, 1);
+				$request_params = ['secret'=>__CA_GOOGLE_RECAPTCHA_SECRET_KEY__, 'response'=>$captcha];
+				curl_setopt($request, CURLOPT_POSTFIELDS, $request_params);
+				$captcha_resp = curl_exec($request);
+				$captcha_json = json_decode($captcha_resp, true);
 				if(!$captcha_json['success']){
-						$va_errors["recaptcha"] = _t("Your Captcha was rejected, please try again");
+						$errors["recaptcha"] = _t("Your Captcha was rejected, please try again");
 				}
 			}
 		} else {
-			if ((!$ps_security)) {
-				$va_errors["security"] = _t("Please answer the security question.");
+			if ((!$security)) {
+				$errors["security"] = _t("Please answer the security question.");
 			}else{
-				if($ps_security != $_REQUEST["sum"]){
-					$va_errors["security"] = _t("Your answer was incorrect, please try again");
+				if($security != $_REQUEST["sum"]){
+					$errors["security"] = _t("Your answer was incorrect, please try again");
 				}
 			}
 		}
 		
 		// check that group code exists if specified
 		$t_group_to_join = null;
-		if (strlen($ps_group_code) && !($t_group_to_join = $this->_validateGroup($ps_group_code))) {
-			$va_errors["group_code"] = _t("Group code %1 is not valid", $ps_group_code);
+		if (strlen($group_code) && !($t_group_to_join = $this->_validateGroup($group_code))) {
+			$errors["group_code"] = _t("Group code %1 is not valid", $group_code);
 		}
 		
 		// Check user profile responses
-		$va_profile_prefs = $t_user->getValidPreferences('profile');
-		if (is_array($va_profile_prefs) && sizeof($va_profile_prefs)) {
-			foreach($va_profile_prefs as $vs_pref) {
-				$vs_pref_value = $this->request->getParameter('pref_'.$vs_pref, pString);
-				if (!$t_user->isValidPreferenceValue($vs_pref, $vs_pref_value)) {
-					$va_errors[$vs_pref] = join("; ", $t_user->getErrors());
+		$profile_prefs = $t_user->getValidPreferences('profile');
+		if (is_array($profile_prefs) && sizeof($profile_prefs)) {
+			foreach($profile_prefs as $pref) {
+				$pref_value = $this->request->getParameter('pref_'.$pref, pString);
+				if (!$t_user->isValidPreferenceValue($pref, $pref_value)) {
+					$errors[$pref] = join("; ", $t_user->getErrors());
 
 					$t_user->clearErrors();
 				}
@@ -449,66 +428,62 @@ class LoginRegController extends BasePawtucketController {
 		}
 
 		# --- does user login record for this address already exist?
-		if ($t_user = ca_users::find(['user_name' => $ps_email, 'userclass' => ['IN' => [1, 255]]], ['returnAs' => 'firstModelInstance'])) { 
-			if ((int)$t_user->get('userclass') == 255) {
-				// existing inactive user record blocks registration
-				$va_errors["email"] = _t("User cannot register");
-			} elseif((int)$t_user->get('active') === 0) {
-				$va_errors["email"] = _t("Account is disabled");
-			} else {
-				// already valid login with this user name
-				$va_errors["email"] = _t("A user has already registered with this email address");
-			}
+		if ($t_user = ca_users::find(['email' => $email], ['returnAs' => 'firstModelInstance'])) { 
+			$errors["email"] = _t("A user has already registered with this email address");
+		} else {
+			$t_user = new ca_users();
 		}
-		if (!sizeof($va_errors)) {
-			$t_user->set("user_name", $ps_email);
+		if (!sizeof($errors)) {
+			$t_user->set("user_name", $email);
 			if ($t_user->numErrors() > 0) {
-				$va_errors[$vs_f] = join("; ", $t_user->getErrors());
+				$errors[$f] = join("; ", $t_user->getErrors());
 			}
 		}
-		$t_user->set("active", $this->request->config->get('dont_approve_logins_on_registration') ? 0 : 1);
-		$t_user->set("entity_id", null);
-		$t_user->set("userclass", 1);		// 1=public-only
-
-		# loop through fields
-		foreach(['fname', 'lname', 'email', 'password'] as $vs_f) {
-			if(!($va_errors[$vs_f] ?? null)) { 
-				$t_user->set($vs_f, $_REQUEST[$vs_f] ?? null); # set field values
-				if ($t_user->numErrors() > 0) {
-					$va_errors[$vs_f] = join("; ", $t_user->getErrors());
+		if (!sizeof($errors)) {
+			$t_user->set("active", $this->request->config->get('dont_approve_logins_on_registration') ? 0 : 1);
+			$t_user->set("entity_id", null);
+			$t_user->set("userclass", 1);		// 1=public-only
+	
+			# loop through fields
+			foreach(['fname', 'lname', 'email', 'password'] as $f) {
+				if(!($errors[$f] ?? null)) { 
+					$t_user->set($f, $_REQUEST[$f] ?? null); # set field values
+					if ($t_user->numErrors() > 0) {
+						$errors[$f] = join("; ", $t_user->getErrors());
+					}
 				}
 			}
 		}
-		
-		$t_user->set("registered_on", _t('now'));
-
-		// Save user profile responses
-		if (is_array($va_profile_prefs) && sizeof($va_profile_prefs)) {
-			foreach($va_profile_prefs as $vs_pref) {
-				$t_user->setPreference($vs_pref, $this->request->getParameter('pref_'.$vs_pref, pString));
+		if (!sizeof($errors)) {
+			$t_user->set("registered_on", _t('now'));
+	
+			// Save user profile responses
+			if (is_array($profile_prefs) && sizeof($profile_prefs)) {
+				foreach($profile_prefs as $pref) {
+					$t_user->setPreference($pref, $this->request->getParameter('pref_'.$pref, pString));
+				}
 			}
 		}
-
-		if(sizeof($va_errors) == 0){
+		if(sizeof($errors) == 0){
 			# --- there are no errors so make new user record
 			$t_user->insert();
 			$pn_user_id = $t_user->get("user_id");
 			if($t_user->numErrors()) {
-				$va_errors["register"] = join("; ", $t_user->getErrors());
+				$errors["register"] = join("; ", $t_user->getErrors());
 			}else{
 				# --- add default roles
-				if (($va_default_roles = $this->request->config->getList('registration_default_roles')) && sizeof($va_default_roles)) {
-					$t_user->addRoles($va_default_roles);
+				if (($default_roles = $this->request->config->getList('registration_default_roles')) && sizeof($default_roles)) {
+					$t_user->addRoles($default_roles);
 				}
 				# --- user is joining a user group from a supplied link
 				if(Session::getVar("join_user_group_id") && $this->_validateGroup(Session::getVar("join_user_group_id"))) {
 					if(!$t_user->inGroup(Session::getVar("join_user_group_id"))){
 						$t_user->addToGroups(Session::getVar("join_user_group_id"));
 						Session::setVar('join_user_group_id', '');
-						$vs_group_message = _t(" You were added to the group");
+						$group_message = _t(" You were added to the group");
 					}else{
 						Session::setVar('join_user_group_id', '');
-						$vs_group_message = _t(" You are already a member of the group");
+						$group_message = _t(" You are already a member of the group");
 					}
 				}
 				
@@ -516,9 +491,9 @@ class LoginRegController extends BasePawtucketController {
 				if ($t_group_to_join && ($group_id = $t_group_to_join->getPrimaryKey())) {
 					if(!$t_user->inGroup($group_id)){
 						$t_user->addToGroups($group_id);
-						$vs_group_message = _t("You were added to group <em>%1</em>", $t_group_to_join->get('name'));
+						$group_message = _t("You were added to group <em>%1</em>", $t_group_to_join->get('name'));
 					}else{
-						$vs_group_message = _t("You are already a member of group <em>%1</em>", $t_group_to_join->get('name'));
+						$group_message = _t("You are already a member of group <em>%1</em>", $t_group_to_join->get('name'));
 					}
 				}
 
@@ -527,12 +502,12 @@ class LoginRegController extends BasePawtucketController {
 				$o_view->setVar("t_user", $t_user);
 				
 				# -- generate email subject line from template
-				$vs_subject_line = $o_view->render("mailTemplates/reg_conf_subject.tpl");
+				$subject_line = $o_view->render("mailTemplates/reg_conf_subject.tpl");
 
 				# -- generate mail text from template - get both the text and the html versions
-				$vs_mail_message_text = $o_view->render("mailTemplates/reg_conf.tpl");
-				$vs_mail_message_html = $o_view->render("mailTemplates/reg_conf_html.tpl");
-				caSendmail($t_user->get('email'), $this->request->config->get("ca_admin_email"), $vs_subject_line, $vs_mail_message_text, $vs_mail_message_html);
+				$mail_message_text = $o_view->render("mailTemplates/reg_conf.tpl");
+				$mail_message_html = $o_view->render("mailTemplates/reg_conf_html.tpl");
+				caSendmail($t_user->get('email'), $this->request->config->get("ca_admin_email"), $subject_line, $mail_message_text, $mail_message_html);
 
 				if($this->request->config->get("email_notification_for_new_registrations")){
 					# --- send email to admin
@@ -540,58 +515,58 @@ class LoginRegController extends BasePawtucketController {
 
 					$o_view->setVar("t_user", $t_user);
 					# -- generate email subject line from template
-					$vs_subject_line = $o_view->render("mailTemplates/reg_admin_notification_subject.tpl");
+					$subject_line = $o_view->render("mailTemplates/reg_admin_notification_subject.tpl");
 
 					# -- generate mail text from template - get both the text and the html versions
-					$vs_mail_message_text = $o_view->render("mailTemplates/reg_admin_notification.tpl");
-					$vs_mail_message_html = $o_view->render("mailTemplates/reg_admin_notification_html.tpl");
+					$mail_message_text = $o_view->render("mailTemplates/reg_admin_notification.tpl");
+					$mail_message_html = $o_view->render("mailTemplates/reg_admin_notification_html.tpl");
 				
-					caSendmail($this->request->config->get("ca_admin_email"), $this->request->config->get("ca_admin_email"), $vs_subject_line, $vs_mail_message_text, $vs_mail_message_html);
+					caSendmail($this->request->config->get("ca_admin_email"), $this->request->config->get("ca_admin_email"), $subject_line, $mail_message_text, $mail_message_html);
 				}
 
-				$vs_action = $vs_controller = $vs_module_path = '';
-				if ($vs_default_action = $this->request->config->get('default_action')) {
-					$va_tmp = explode('/', $vs_default_action);
-					$vs_action = array_pop($va_tmp);
-					if (sizeof($va_tmp)) { $vs_controller = array_pop($va_tmp); }
-					if (sizeof($va_tmp)) { $vs_module_path = join('/', $va_tmp); }
+				$action = $controller = $module_path = '';
+				if ($default_action = $this->request->config->get('default_action')) {
+					$tmp = explode('/', $default_action);
+					$action = array_pop($tmp);
+					if (sizeof($tmp)) { $controller = array_pop($tmp); }
+					if (sizeof($tmp)) { $module_path = join('/', $tmp); }
 				} else {
-					$vs_controller = 'Splash';
-					$vs_action = 'Index';
+					$controller = 'Front';
+					$action = 'Index';
 				}
-				$vs_url = caNavUrl($this->request, $vs_module_path, $vs_controller, $vs_action);
+				$url = caNavUrl($this->request, $module_path, $controller, $action);
 				if($t_user->get("active")){
 					# log in the new user
-					$this->request->doAuthentication(array('dont_redirect' => true, 'user_name' => $ps_email, 'password' => $ps_password));
+					$this->request->doAuthentication(array('dont_redirect' => true, 'user_name' => $email, 'password' => $password));
 
 					if($this->request->isLoggedIn()){
 						if($this->request->isAjax()){
-							$this->view->setVar("message", _t('Thank you for registering!  You are now logged in.').$vs_group_message);
+							$this->view->setVar("message", _t('Thank you for registering!  You are now logged in.').$group_message);
 							$this->render("Form/reload_html.php");
 							return;
 						}else{
-							$this->notification->addNotification(_t('Thank you for registering!  You are now logged in.').$vs_group_message, __NOTIFICATION_TYPE_INFO__);
-							$this->response->setRedirect($vs_url);
+							$this->notification->addNotification(_t('Thank you for registering!  You are now logged in.').$group_message, __NOTIFICATION_TYPE_INFO__);
+							$this->response->setRedirect($url);
 						}
 					}else{
-						$va_errors["register"] = _t("Login failed.");
+						$errors["register"] = _t("Login failed.");
 					}
 				}else{
 					# --- registration needs approval
 					if($this->request->isAjax()){
-						$this->view->setVar("message", _t('Thank you for registering!  Your account will be activated after review.').$vs_group_message);
+						$this->view->setVar("message", _t('Thank you for registering!  Your account will be activated after review.').$group_message);
 						$this->render("Form/reload_html.php");
 						return;
 					}else{
-						$this->notification->addNotification(_t('Thank you for registering!  Your account will be activated after review.').$vs_group_message, __NOTIFICATION_TYPE_INFO__);
-						$this->response->setRedirect($vs_url);
+						$this->notification->addNotification(_t('Thank you for registering!  Your account will be activated after review.').$group_message, __NOTIFICATION_TYPE_INFO__);
+						$this->response->setRedirect($url);
 					}
 				}
 			}
 		}
 
-		if(sizeof($va_errors) > 0) {
-			$this->view->setVar('errors', $va_errors);
+		if(sizeof($errors) > 0) {
+			$this->view->setVar('errors', $errors);
 			$this->registerForm($t_user);
 		}
 	}
@@ -600,7 +575,8 @@ class LoginRegController extends BasePawtucketController {
 	 *
 	 */
 	public function resetForm() {
-		if(!AuthenticationManager::supports(__CA_AUTH_ADAPTER_FEATURE_RESET_PASSWORDS__)) { die("Z");$this->loginForm(); return; }
+		if(!$this->_loginIsEnabled()) { return; }
+		if(!AuthenticationManager::supports(__CA_AUTH_ADAPTER_FEATURE_RESET_PASSWORDS__)) { $this->loginForm(); return; }
 		
 		MetaTagManager::setWindowTitle($this->request->config->get("app_display_name").$this->request->config->get("page_title_delimiter")._t("Reset Password"));
 		$this->render("LoginReg/form_reset_html.php");
@@ -610,17 +586,15 @@ class LoginRegController extends BasePawtucketController {
 	 *
 	 */
 	public function resetSend() {
+		if(!$this->_loginIsEnabled()) { return; }
 		if(!AuthenticationManager::supports(__CA_AUTH_ADAPTER_FEATURE_RESET_PASSWORDS__)) { $this->loginForm(); return; }
 		if (caValidateCSRFToken($this->request, null, ['notifications' => $this->notification])) {
 			$email = $this->request->getParameter('reset_email', pString);
-			$t_user = new ca_users();
-			if (!$t_user->load(["user_name" => $email, 'userclass' => 1, 'active' => 1])) {
-				$t_user->load(["email" => $email, 'userclass' => 1, 'active' => 1]);
-			}
-			if($t_user->getPrimaryKey() > 0) {
+			
+			$t_user = ca_users::find(['email' => $email, 'userclass' => 1, 'active' => 1], ['returnAs' => 'firstModelInstance']);
+			sleep(2);
+			if($t_user && ($t_user->getPrimaryKey() > 0)) {
 				$t_user->requestPasswordReset();
-			} else {
-				sleep(2);
 			}
 		}
 		
@@ -664,6 +638,7 @@ class LoginRegController extends BasePawtucketController {
 	 *
 	 */
 	public function DoReset() {
+		if(!$this->_loginIsEnabled()) { return; }
 		if(!AuthenticationManager::supports(__CA_AUTH_ADAPTER_FEATURE_RESET_PASSWORDS__)) { $this->Login(); return; }
 		if (!caValidateCSRFToken($this->request, null, ['notifications' => $this->notification])) {
 			$this->loginForm();
@@ -678,7 +653,7 @@ class LoginRegController extends BasePawtucketController {
 		
 		$this->view->setVar('email', __CA_ADMIN_EMAIL__);
 
-		if($t_user = ca_users::find(['user_name' => $username, 'userclass' => 1], ['returnAs' => 'firstModelInstance'])) { // only allow resets for front-end users
+		if($t_user = ca_users::find(['email' => $username, 'userclass' => 1, 'active' => 1], ['returnAs' => 'firstModelInstance'])) { // only allow resets for front-end users
 			if($t_user->isValidToken($token)) {
 				if($pw !== $pw_check) {
 					$this->view->setVar('token', $token);
@@ -721,6 +696,7 @@ class LoginRegController extends BasePawtucketController {
 	 *
 	 */
 	public function joinGroup() {
+		if(!$this->_registrationIsEnabled()) { return; }
 		$t_user_group = $this->_validateGroup($group_code = $this->request->getParameter("group_code", pString));
 	
 		if (!$t_user_group) {
@@ -780,6 +756,40 @@ class LoginRegController extends BasePawtucketController {
 			return false;
 		}
 		return $t_user_group;
+	}
+	# -------------------------------------------------------
+	/**
+	 *
+	 */
+	private function _loginIsEnabled() {
+		if (
+			(bool)$this->request->config->get('dontAllowRegistrationAndLogin')
+			||
+			(bool)$this->request->config->get('dont_allow_registration_and_login')
+		) {
+			$this->notification->addNotification(_t("Login is not enabled"), __NOTIFICATION_TYPE_ERROR__);
+			$this->redirect(caNavUrl($this->request, '', 'Front', 'Index'));
+			return false;
+		}
+		return true;
+	}
+	# -------------------------------------------------------
+	/**
+	 *
+	 */
+	private function _registrationIsEnabled() {
+		if (
+			(bool)$this->request->config->get('dontAllowRegistrationAndLogin')
+			||
+			(bool)$this->request->config->get('dont_allow_registration_and_login')
+			||
+			(bool)$this->request->config->get('dontAllowRegistration')
+		) {
+			$this->notification->addNotification(_t("Login/registration is not enabled"), __NOTIFICATION_TYPE_ERROR__);
+			$this->redirect(caNavUrl($this->request, '', 'Front', 'Index'));
+			return false;
+		}
+		return true;
 	}
 	# -------------------------------------------------------
 }
