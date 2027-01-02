@@ -1,4 +1,4 @@
-# README: Pawtucket2 version 2.0.14
+# README: Pawtucket2 version 2.0.15
 
 ### About CollectiveAccess
 
@@ -21,14 +21,17 @@ Pawtucket2 is meant to be customized. The download package includes a neutral de
 All CollectiveAccess components are freely available under the open source GNU Public License version 3.
 
 
-### About Pawtucket2 2.0.14
+### About Pawtucket2 2.0.15
 
 This version of CollectiveAccess is compatible with PHP versions 8.4, 8.5 and 8.6. It cannot be run with PHP versions prior to 8.4. 
 
-Version 2.0.14 is a bug-fix and security release. 
+Version 2.0.15 provides important security fixes and minor improvements:
 
-* Password reset system has been revised to use the same token system used by Providence. 
-* Resolved issue where IIIF image manifests could include media not marked as public attached to records marked as public.
+* Added support for Weasyprint (https://weasyprint.org) for generation of PDF output. Weasyprint is now the preferred PDF generator, with DOMPDF as the fallback if Weasyprint is not available. The previous preferred PDF generator, wkhtmltopdf, has been deprecated and will only be used if `use_pdf_renderer` in `app.conf` is specifically set to the value "wkhtmltopdf". wkhtmltopdf is no longer developed, has security issues and should no longer be used unless absolutely necessary. 
+* Introduced additional checks to prevent upload of potentially dangerous files by logged in users.
+* Introduced additional checks to prevent potential reading and writing of arbitrary files on the server by logged in users.
+* Remove obsolete support for login using HTTP basic authentication.
+* Added missing CSRF checks for several handlers.
 
 
 ### Installing development versions
